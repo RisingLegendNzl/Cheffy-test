@@ -137,6 +137,10 @@ export function cachePlan(planData, meta = {}) {
     };
 
     const ok1 = writeStorage(localStorage, KEYS.PLAN_DATA, payload);
+    if (!ok1) {
+        clearCachedPlan(); // the storage is full, and the plan from before would come back under this one's name
+        return false;
+    }
 
     // Store form data and targets separately (smaller, less volatile)
     if (planData.formData) {
@@ -153,10 +157,8 @@ export function cachePlan(planData, meta = {}) {
     };
     writeStorage(localStorage, KEYS.PLAN_META, metaObj);
 
-    if (ok1) {
-        console.log('[LOCAL_CACHE] Plan cached to localStorage');
-    }
-    return ok1;
+    console.log('[LOCAL_CACHE] Plan cached to localStorage');
+    return true;
 }
 
 /**
@@ -179,6 +181,15 @@ export function getCachedPlan() {
         nutritionalTargets: readStorage(localStorage, KEYS.TARGETS, null),
         meta: readStorage(localStorage, KEYS.PLAN_META, {}),
     };
+}
+
+/**
+ * Which plan that is and when it was kept, without reading the plan itself.
+ *
+ * @returns {{ savedAt: string, planId: string|null, planName: string|null } | null}
+ */
+export function getCachedMeta() {
+    return readStorage(localStorage, KEYS.PLAN_META, null);
 }
 
 /**

@@ -17,7 +17,9 @@ const { parseSize } = require('./product-checker');
 const { readColesLabel, readWoolworthsLabel } = require('./nutrition-label');
 
 const TIMEOUT_MS = 15000;
-const SLOW_MS = 5000;     // most answers are there in a second, and now and then one never comes
+// Most answers are there in 1 to 2 seconds, and some take nearly 4. But about one call in four hangs for ten seconds or more,
+// and asking again nearly always helps (from a real plan on 24 December 2026). Each time counts towards the month.
+const LATE_MS = 4000, MOST_ASKS = 3;
 const APART_MS = 230;     // the free plan allows 5 calls a second
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,24 +81,23 @@ function errorFrom(error) {
   return new ShopError('failed', status ? `status ${status}${said ? `: ${said}` : ''}` : error.message, quota);
 }
 
-/** Asks, and once more when there's still no answer after SLOW_MS. The first answer counts. */
-function askTwice(ask) {
+/** Asks, and asks again when there's no answer after LATE_MS, up to MOST_ASKS times. The first answer counts. */
+function keepAsking(store, ask) {
   return new Promise((resolve, reject) => {
-    const stop = new AbortController();
-    let going = 0, timer = null;
-    const go = (timeout) => {
-      going += 1;
-      ask(timeout, stop.signal).then((answer) => { clearTimeout(timer); resolve(answer); stop.abort(); }, (error) => {
-        going -= 1;
-        if (going === 0) { clearTimeout(timer); reject(error); }
-      });
+    const stop = new AbortController(), until = Date.now() + TIMEOUT_MS;
+    let asks = 0, going = 0, timer = null;
+    const over = (settle, value) => { clearTimeout(timer); stop.abort(); settle(value); };
+    const go = () => {
+      asks += 1; going += 1;
+      if (asks < MOST_ASKS) timer = setTimeout(async () => { await takeTurn(store); if (!stop.signal.aborted) go(); }, LATE_MS);
+      ask(Math.max(1, until - Date.now()), stop.signal)
+        .then((answer) => over(resolve, answer), (error) => { going -= 1; if (going === 0) over(reject, error); });
     };
-    timer = setTimeout(() => go(TIMEOUT_MS - SLOW_MS), SLOW_MS);
-    go(TIMEOUT_MS);
+    go();
   });
 }
 
-/** One call. Only tries again with another key, or when there were too many in one second: the rest count. */
+/** One call. When it's refused or fails, it's only made again with another key, or if there were too many in one second. */
 async function call(store, path, params = {}) {
   const { host } = SHOPS[store], keys = keysFor(store);
   if (keys.length === 0) throw new ShopError('refused', 'There is no RapidAPI key.');
@@ -104,7 +105,7 @@ async function call(store, path, params = {}) {
   for (let busy = 0; ;) {
     await takeTurn(store);
     try {
-      const { data, headers } = await askTwice((timeout, signal) => axios.get(`https://${host}${path}`, { params, timeout, signal, headers: { 'x-rapidapi-host': host, 'x-rapidapi-key': keys[at] } }));
+      const { data, headers } = await keepAsking(store, (timeout, signal) => axios.get(`https://${host}${path}`, { params, timeout, signal, headers: { 'x-rapidapi-host': host, 'x-rapidapi-key': keys[at] } }));
       accepted[store] = at;
       return { data: data || {}, quota: quotaFrom(headers) };
     } catch (error) {

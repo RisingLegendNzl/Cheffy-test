@@ -1,6 +1,7 @@
 // web/src/hooks/useAppLogic.js
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { getFirestore, doc, setDoc, getDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import usePlanPersistence from './usePlanPersistence';
 import { authMessage } from '../helpers/authErrors';
 import { getUnitsToBuy } from '../helpers/packs';
@@ -34,6 +35,11 @@ const MOCK_PRODUCT_TEMPLATE = {
     url: "#api_down_mock_product", 
     unit_price_per_100: 1.59,
 };
+
+/** Lets the server finish a stream that has nothing more to say, so it doesn't look like the app has gone. */
+async function readToEnd(reader) {
+    try { while (!(await reader.read()).done); } catch { /* the plan is here already */ }
+}
 
 // --- SSE Stream Parser ---
 function processSseChunk(value, buffer, decoder) {
@@ -82,6 +88,35 @@ function processSseChunk(value, buffer, decoder) {
     return { events, newBuffer };
 }
 
+/** What the account keeps of the setup form and the day's targets. */
+const profileOf = (form, targets) => ({
+    name: form.name,
+    height: form.height,
+    weight: form.weight,
+    age: form.age,
+    gender: form.gender,
+    bodyFat: form.bodyFat,
+    activityLevel: form.activityLevel,
+    goal: form.goal,
+    dietary: form.dietary,
+    cuisine: form.cuisine,
+    days: form.days,
+    eatingOccasions: form.eatingOccasions,
+    store: form.store,
+    costPriority: form.costPriority,
+    mealVariety: form.mealVariety,
+    measurementUnits: form.measurementUnits || 'metric',
+    nutritionalTargets: {
+        calories: targets.calories,
+        protein: targets.protein,
+        fat: targets.fat,
+        carbs: targets.carbs
+    }
+});
+
+const SETTINGS = ['showOrchestratorLogs', 'showMatchTraceLogs', 'showMacroDebugLog', 'showProductMatchTrace', 'selectedModel', 'look', 'measurementUnits'];
+const settingsText = (settings) => JSON.stringify(SETTINGS.map((name) => settings[name] ?? null));
+
 /**
  * Custom hook that encapsulates all business logic from App.jsx
  * Handles plan generation, profile management, auth, and UI interactions
@@ -102,6 +137,11 @@ const useAppLogic = ({
     const currentRunIdRef = useRef(null);
     const planRef = useRef({}); // the plan as it is now, for answers that come in later
     const pickedRef = useRef({}); // the product picked last for a food
+    // What the account has of the profile and the settings, as text. Null until that's known: nothing is saved before then,
+    // or a slow connection would have the standard form saved over the user's own.
+    const savedProfile = useRef(null);
+    const savedSettings = useRef(null);
+    const hadSettings = useRef(localStorage.getItem('cheffy_show_orchestrator_logs') !== null); // on this device, before today
     
     // --- State ---
     const [results, setResults] = useState({});
@@ -315,12 +355,22 @@ const useAppLogic = ({
       localStorage.setItem('cheffy_show_macro_debug_log', JSON.stringify(showMacroDebugLog));
     }, [showMacroDebugLog]);
 
-    // --- PERSISTENCE FIX: Persist diagnostic logs to sessionStorage ---
+    // Diagnostic logs survive a refresh. A plan sends hundreds of lines, so they're written down once a second at most.
+    const logsRef = useRef(diagnosticLogs);
+    const logsTimer = useRef(null);
+    logsRef.current = diagnosticLogs;
     useEffect(() => {
-        if (diagnosticLogs.length > 0) {
-            cacheLogs(diagnosticLogs);
-        }
+        if (diagnosticLogs.length === 0 || logsTimer.current) return;
+        logsTimer.current = setTimeout(() => {
+            logsTimer.current = null;
+            cacheLogs(logsRef.current);
+        }, 1000);
     }, [diagnosticLogs]);
+    useEffect(() => {
+        const writeNow = () => { if (logsTimer.current) cacheLogs(logsRef.current); };
+        window.addEventListener('pagehide', writeNow);
+        return () => window.removeEventListener('pagehide', writeNow);
+    }, []);
 
     // Persist selected AI model
     useEffect(() => {
@@ -349,17 +399,33 @@ const useAppLogic = ({
         setTotalCost(newTotal);
     }, []);
 
+    const addLog = useCallback((entry) => setDiagnosticLogs(prev => [...prev, entry]), []);
+
+    /** Asks for a name again when Cheffy was closed before the last plan got one. */
+    const handleUnsavedPlan = useCallback(({ mealPlan: days, uniqueIngredients: items }) => {
+        if (getCachedRunState().runId) return; // a newer plan is on its way
+        setPlanStats([
+            { label: 'Days', value: days.length },
+            { label: 'Meals', value: days.reduce((sum, day) => sum + (day?.meals?.length || 0), 0) },
+            { label: 'Items', value: items?.length || 0 },
+        ]);
+        setShowSuccessModal(true);
+    }, []);
+
     // --- Plan Persistence Hook Call ---
     const planPersistence = usePlanPersistence({
         userId: userId || null,
         isAuthReady: isAuthReady || false,
         db: db || null,
+        auth: auth || null,
         mealPlan: mealPlan || [],
         results: results || {},
         uniqueIngredients: uniqueIngredients || [],
         formData: formData || {},
         nutritionalTargets: nutritionalTargets || {},
         showToast: showToast || (() => {}),
+        onLog: addLog,
+        onUnsavedPlan: handleUnsavedPlan,
         setMealPlan: setMealPlan || (() => {}),
         setResults: setResults || (() => {}),
         setUniqueIngredients: setUniqueIngredients || (() => {}),
@@ -385,7 +451,7 @@ const useAppLogic = ({
             if (profileSnap.exists()) {
                 const data = profileSnap.data();
                 
-                setFormData({
+                const form = {
                     name: data.name || '',
                     height: data.height || '180',
                     weight: data.weight || '75',
@@ -402,11 +468,14 @@ const useAppLogic = ({
                     costPriority: data.costPriority || 'Best Value',
                     mealVariety: data.mealVariety || 'Balanced Variety',
                     measurementUnits: data.measurementUnits || 'metric', // Load measurement units
-                });
+                };
+                setFormData(form);
                 
                 if (data.nutritionalTargets) {
-                    setNutritionalTargets(data.nutritionalTargets);
+                    // A plan that's already on screen keeps its own
+                    setNutritionalTargets(prev => (planRef.current.mealPlan?.length > 0 && prev.calories > 0 ? prev : data.nutritionalTargets));
                 }
+                savedProfile.current = JSON.stringify(profileOf(form, data.nutritionalTargets || {}));
                 
                 console.log("[PROFILE] Profile loaded successfully");
                 if (!silent) {
@@ -417,6 +486,7 @@ const useAppLogic = ({
                 
             } else {
                 console.log("[PROFILE] No saved profile found");
+                savedProfile.current = '';
                 if (!silent) {
                     showToast('No saved profile found', 'info');
                 }
@@ -437,26 +507,30 @@ const useAppLogic = ({
             return;
         }
 
-        try {
-            const settingsData = {
-                showOrchestratorLogs: showOrchestratorLogs,
-                showMatchTraceLogs: showMatchTraceLogs, // Legacy
-                showMacroDebugLog: showMacroDebugLog,
-                showProductMatchTrace: showProductMatchTrace, // ADDED
-                selectedModel: selectedModel,
-                look: localStorage.getItem('cheffy-look') || 'light', // light or dark, see ThemeContext
-                measurementUnits: formData.measurementUnits || 'metric', // Persist units in settings
-                lastUpdated: new Date().toISOString()
-            };
+        const settings = {
+            showOrchestratorLogs: showOrchestratorLogs,
+            showMatchTraceLogs: showMatchTraceLogs, // Legacy
+            showMacroDebugLog: showMacroDebugLog,
+            showProductMatchTrace: showProductMatchTrace,
+            selectedModel: selectedModel,
+            look: localStorage.getItem('cheffy-look') || 'light', // light or dark, see ThemeContext
+            measurementUnits: formData.measurementUnits || 'metric',
+        };
+        const text = settingsText(settings);
+        if (savedSettings.current === null || savedSettings.current === text) return; // not known yet, or nothing new
 
-            await setDoc(doc(db, 'settings', userId), settingsData);
+        try {
+            await setDoc(doc(db, 'settings', userId), { ...settings, lastUpdated: new Date().toISOString() });
+            savedSettings.current = text;
             console.log("[SETTINGS] Settings saved successfully");
-            
         } catch (error) {
             console.error("[SETTINGS] Error saving settings:", error);
         }
     }, [showOrchestratorLogs, showMatchTraceLogs, showMacroDebugLog, showProductMatchTrace, selectedModel, userId, db, isAuthReady, formData.measurementUnits]);
+    const saveSettingsRef = useRef(handleSaveSettings);
+    saveSettingsRef.current = handleSaveSettings;
 
+    /** On a new device the settings come from the account. A device that has its own keeps them, and the account gets those. */
     const handleLoadSettings = useCallback(async () => {
         if (!isAuthReady || !userId || !db || userId.startsWith('local_')) {
             return;
@@ -465,35 +539,31 @@ const useAppLogic = ({
         try {
             const settingsRef = doc(db, 'settings', userId);
             const settingsSnap = await getDoc(settingsRef);
+            const data = settingsSnap.exists() ? settingsSnap.data() : null;
+            savedSettings.current = data ? settingsText(data) : '';
 
-            if (settingsSnap.exists()) {
-                const data = settingsSnap.data();
-                setShowOrchestratorLogs(data.showOrchestratorLogs ?? true);
-                
-                // UPDATED: Load showMatchTraceLogs, fallback to old key if missing, default to FALSE
-                setShowMatchTraceLogs(data.showMatchTraceLogs ?? data.showFailedIngredientsLogs ?? false);
-                
-                setShowMacroDebugLog(data.showMacroDebugLog ?? false);
-                setShowProductMatchTrace(data.showProductMatchTrace ?? false); // ADDED
-                
-
-                if (data.selectedModel) setSelectedModel(data.selectedModel);
-                
-                // Load measurement units from settings if available
-                if (data.measurementUnits) {
-                    setFormData(prev => ({ ...prev, measurementUnits: data.measurementUnits }));
-                }
-
-                // --- Theme Sync ---
-                const localLook = localStorage.getItem('cheffy-look');
-                if (!localLook && data.look) {
-                    localStorage.setItem('cheffy-look', data.look);
-                    document.documentElement.setAttribute('data-theme', data.look);
-                }
-
-                console.log("[SETTINGS] Settings loaded successfully");
+            if (!data || hadSettings.current) {
+                saveSettingsRef.current();
+                return;
             }
-            
+            hadSettings.current = true;
+
+            setShowOrchestratorLogs(data.showOrchestratorLogs ?? true);
+
+            // UPDATED: Load showMatchTraceLogs, fallback to old key if missing, default to FALSE
+            setShowMatchTraceLogs(data.showMatchTraceLogs ?? data.showFailedIngredientsLogs ?? false);
+
+            setShowMacroDebugLog(data.showMacroDebugLog ?? false);
+            setShowProductMatchTrace(data.showProductMatchTrace ?? false);
+
+            if (data.selectedModel) setSelectedModel(data.selectedModel);
+
+            // Load measurement units from settings if available
+            if (data.measurementUnits) {
+                setFormData(prev => ({ ...prev, measurementUnits: data.measurementUnits }));
+            }
+
+            console.log("[SETTINGS] Settings loaded successfully");
         } catch (error) {
             console.error("[SETTINGS] Error loading settings:", error);
         }
@@ -508,33 +578,9 @@ const useAppLogic = ({
         }
 
         try {
-            const profileData = {
-                name: formData.name,
-                height: formData.height,
-                weight: formData.weight,
-                age: formData.age,
-                gender: formData.gender,
-                bodyFat: formData.bodyFat,
-                activityLevel: formData.activityLevel,
-                goal: formData.goal,
-                dietary: formData.dietary,
-                cuisine: formData.cuisine,
-                days: formData.days,
-                eatingOccasions: formData.eatingOccasions,
-                store: formData.store,
-                costPriority: formData.costPriority,
-                mealVariety: formData.mealVariety,
-                measurementUnits: formData.measurementUnits || 'metric', // Save measurement units
-                nutritionalTargets: {
-                    calories: nutritionalTargets.calories,
-                    protein: nutritionalTargets.protein,
-                    fat: nutritionalTargets.fat,
-                    carbs: nutritionalTargets.carbs
-                },
-                lastUpdated: new Date().toISOString()
-            };
-
-            await setDoc(doc(db, 'profile', userId), profileData);
+            const profile = profileOf(formData, nutritionalTargets);
+            await setDoc(doc(db, 'profile', userId), { ...profile, lastUpdated: new Date().toISOString() });
+            savedProfile.current = JSON.stringify(profile);
             
             console.log("[PROFILE] Profile saved successfully");
             if (!silent) {
@@ -555,7 +601,8 @@ const useAppLogic = ({
         if (!userId || userId.startsWith('local_') || !isAuthReady) return;
         
         const timeoutId = setTimeout(() => {
-            handleSaveProfile(true);
+            const isNew = savedProfile.current !== null && savedProfile.current !== JSON.stringify(profileOf(formData, nutritionalTargets));
+            if (isNew) handleSaveProfile(true);
         }, 2000);
         
         return () => clearTimeout(timeoutId);
@@ -568,11 +615,35 @@ const useAppLogic = ({
     }, [showOrchestratorLogs, showMatchTraceLogs, showMacroDebugLog, showProductMatchTrace, userId, isAuthReady, handleSaveSettings, formData.measurementUnits]);
 
     useEffect(() => {
-        if (userId && !userId.startsWith('local_') && isAuthReady && db) {
-            handleLoadProfile(true);
-            handleLoadSettings();
-        }
+        if (!userId || userId.startsWith('local_') || !isAuthReady || !db) return undefined;
+        savedProfile.current = null;
+        savedSettings.current = null;
+
+        // Keeps trying when there's no answer, since nothing is saved until both are known
+        let isOver = false, timer = null;
+        const load = async (pause) => {
+            await Promise.all([savedProfile.current === null && handleLoadProfile(true), savedSettings.current === null && handleLoadSettings()]);
+            if (!isOver && (savedProfile.current === null || savedSettings.current === null)) timer = setTimeout(() => load(Math.min(pause * 2, 60000)), pause);
+        };
+        load(3000);
+        return () => { isOver = true; clearTimeout(timer); };
     }, [userId, isAuthReady, db, handleLoadProfile, handleLoadSettings]);
+
+    // Another account, or none: nothing of the last one stays on screen
+    const lastUser = useRef(userId);
+    useEffect(() => {
+        if (lastUser.current && lastUser.current !== userId) {
+            setMealPlan([]);
+            setResults({});
+            setUniqueIngredients([]);
+            setTotalCost(0);
+            setEatenMeals({});
+            setSelectedDay(1);
+            setSelectedMeal(null);
+            setShowSuccessModal(false);
+        }
+        lastUser.current = userId;
+    }, [userId]);
 
     // --- App Feature Handlers ---
     const handleRefresh = useCallback(async () => {
@@ -863,6 +934,11 @@ const useAppLogic = ({
                                 throw new Error(eventData.message || 'Unknown backend error');
                         }
                     }
+
+                    if (planComplete) {
+                        readToEnd(reader); // the server is only putting its copy away, so nothing waits for that
+                        break;
+                    }
                 }
                 
             } catch (err) {
@@ -1128,7 +1204,6 @@ const useAppLogic = ({
                 throw new Error("Firebase not initialized");
             }
 
-            const { createUserWithEmailAndPassword, updateProfile } = await import('firebase/auth');
             const userCredential = await createUserWithEmailAndPassword(auth, email, password);
             const user = userCredential.user;
             
@@ -1175,7 +1250,6 @@ const useAppLogic = ({
                 throw new Error("Firebase not initialized");
             }
 
-            const { signInWithEmailAndPassword } = await import('firebase/auth');
             const userCredential = await signInWithEmailAndPassword(auth, email, password);
             const user = userCredential.user;
             
@@ -1328,6 +1402,8 @@ const useAppLogic = ({
         
         // Plan persistence additions
         savedPlans: planPersistence.savedPlans,
+        plansState: planPersistence.plansState,
+        finishSaving: planPersistence.finishSaving,
         activePlanId: planPersistence.activePlanId,
         handleSavePlan: planPersistence.savePlan,
         handleLoadPlan: planPersistence.loadPlan,

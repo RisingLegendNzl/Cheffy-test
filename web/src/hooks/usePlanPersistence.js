@@ -1,51 +1,50 @@
 // web/src/hooks/usePlanPersistence.js
+// Saving, opening, renaming and deleting the user's plans, and bringing the last one back when the app opens.
+//
+// The user never waits for more than they have to:
+// - The plan on screen is kept in localStorage (services/localPlanCache.js) and is back as soon as the app opens.
+// - A plan that's saved is kept on the device first (services/keptPlans.js), then goes to the account in the background.
+//   When that doesn't work out, or Cheffy is closed before it's done, it's sent again on the next visit.
+// - A plan that was saved or opened on this device before opens from there. Others are downloaded once.
+// - The list (services/planPersistence.js) has names, dates and which plan is open, not the plans themselves.
+
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import * as planService from '../services/planPersistence';
-import { cachePlan, getCachedPlan, clearCachedPlan, clearAll as clearLocalCache } from '../services/localPlanCache';
+import { cachePlan, getCachedPlan, getCachedMeta, clearCachedPlan, clearAll as clearLocalCache } from '../services/localPlanCache';
+import { keepPlan, keptPlan, dropPlan, waitingPlans, setWaiting, doneWaiting } from '../services/keptPlans';
 
-/**
- * Custom hook for managing meal plan persistence.
- *
- * FIXES APPLIED:
- * - autoSavePlan accepts an optional explicit planData argument so callers
- *   can pass SSE/recovery payloads directly, avoiding stale-closure bugs.
- * - loadPlan now restores formData and nutritionalTargets (requires
- *   setFormData and setNutritionalTargets to be passed in).
- * - loadPlan now resets selectedDay to 1 to prevent out-of-bounds crashes.
- * - loadPlan now synchronously updates activePlanId and persists active status.
- * - The loadActivePlan mount effect uses a ref guard instead of mealPlan
- *   in its dependency array, preventing skip-on-stale-value and re-trigger
- *   loops.
- * - recalculateTotalCost is called after loading to fix the $0 total bug.
- *
- * PERSISTENCE FIX:
- * - Every successful save/load/autoSave also writes a plan snapshot to
- *   localStorage via localPlanCache, providing instant restore on refresh.
- * - The mount effect tries localStorage FIRST (synchronous, no network)
- *   before falling back to the Firestore active-plan load.
- * - Exposes clearLocalCache for sign-out cleanup.
- *
- * WHITE-SCREEN FIX (v14.1):
- * - loadPlan now uses flushSync to batch selectedDay reset with mealPlan
- *   update, preventing intermediate renders where selectedDay is out-of-bounds.
- * - Added a transitioning flag exposed as `loadingPlan` to let MainApp
- *   show a loading fallback during the async load window.
- *
- * RENAME FEATURE:
- * - Added renamePlan callback that updates only the name field in Firestore
- *   and optimistically updates local state.
- */
+const SIGN_OUT_WAIT_MS = 8000;
+
+const newestFirst = (plans) => [...plans].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+const idsOfOpen = (plans) => plans.filter((plan) => plan.isActive).map((plan) => plan.planId);
+
+/** The one the account has as open. When there are two, as after a save that was cut off, it's the one that changed last. */
+const openInAccount = (plans) => plans.filter((plan) => plan.isActive).sort((a, b) => (a.age ?? 1e15) - (b.age ?? 1e15))[0] || null;
+
+/** Whether the account's open plan was opened after `here`, the plan this device had on screen last. Both ages are by their own clock. */
+const isNewerThan = (open, here) => (open.age ?? (here.planId ? 0 : Infinity)) < Date.now() - Date.parse(here.savedAt || 0);
+
+/** Which plan is open: what the account says, unless this device has opened another one since. */
+function openPlanOf(plans) {
+    const open = openInAccount(plans), here = getCachedMeta();
+    const own = here?.planId && here.planId !== open?.planId && plans.find((plan) => plan.planId === here.planId);
+    return own && !(open && isNewerThan(open, here)) ? own : open;
+}
+
 const usePlanPersistence = ({
     userId,
     isAuthReady,
     db,
+    auth,
     mealPlan,
     results,
     uniqueIngredients,
     formData,
     nutritionalTargets,
     showToast,
+    onLog,
+    onUnsavedPlan,
     setMealPlan,
     setResults,
     setUniqueIngredients,
@@ -56,452 +55,325 @@ const usePlanPersistence = ({
 }) => {
     const [savedPlans, setSavedPlans] = useState([]);
     const [activePlanId, setActivePlanId] = useState(null);
+    const [plansState, setPlansState] = useState('loading'); // of the list: 'loading', 'ready' or 'failed'
     const [savingPlan, setSavingPlan] = useState(false);
     const [loadingPlan, setLoadingPlan] = useState(false);
-    const [loadingPlansList, setLoadingPlansList] = useState(false);
 
-    // Guard ref: ensures the mount-load runs exactly once per auth session
-    const hasAttemptedLoadRef = useRef(false);
+    // As they are now, for what comes back later
+    const now = useRef({});
+    now.current = { mealPlan, savedPlans, userId };
+    const changes = useRef(0);         // goes up when a plan is saved, opened, renamed or deleted here
+    const sending = useRef(new Set()); // saves on their way to the account
+    const startedFor = useRef(null);
 
-    // Reset the guard when user identity changes (sign-out → sign-in)
-    useEffect(() => {
-        hasAttemptedLoadRef.current = false;
-    }, [userId]);
+    const say = useCallback((message, type, duration) => { if (showToast) showToast(message, type, duration); }, [showToast]);
+    /** A line in the developer logs, with how long it took. */
+    const note = useCallback((message, since, level = 'INFO') => {
+        const text = since ? `${message} in ${((Date.now() - since) / 1000).toFixed(1)} s` : message;
+        console.log(`[PLANS] ${text}`);
+        if (onLog) onLog({ timestamp: new Date().toISOString(), level, tag: 'PLANS', message: text });
+    }, [onLog]);
 
-    // ── listPlans ──────────────────────────────────────────────────────
+    /** Changes the list on screen. An answer from the account that was asked for before this no longer counts. */
+    const changeList = useCallback((change) => {
+        changes.current += 1;
+        setSavedPlans((prev) => change(prev));
+    }, []);
+
+    // ── The list ───────────────────────────────────────────────────────
+    /** @returns {Promise<object[]|null>} Null when it couldn't be loaded */
     const listPlans = useCallback(async () => {
-        if (!userId || !db) {
-            return [];
-        }
-
-        setLoadingPlansList(true);
+        if (!userId || !db || !auth) return [];
+        const began = Date.now();
+        setPlansState((prev) => (prev === 'ready' ? prev : 'loading'));
         try {
-            const plans = await planService.listPlans({ userId, db });
+            let found, onTheirWay, at;
+            do { // once more when something was saved, opened, renamed or deleted in the meantime
+                at = changes.current;
+                onTheirWay = waitingPlans(userId);
+                found = await planService.listPlans({ userId, db, auth });
+                if (now.current.userId !== userId) return [];
+            } while (at !== changes.current);
+
+            // The ones being saved aren't in there yet
+            const stillWaiting = new Set(waitingPlans(userId).map(({ planId }) => planId)), openHere = getCachedMeta()?.planId;
+            const added = onTheirWay.filter(({ planId }) => !found.some((plan) => plan.planId === planId))
+                .map((plan) => ({ ...plan, waiting: stillWaiting.has(plan.planId), isActive: plan.planId === openHere, age: 0 }));
+            const plans = newestFirst([...added, ...found]);
+            note(found.slow ? `The short list of saved plans didn't work (${found.slow}). Downloaded all ${found.length} of them` : `Listed ${plans.length} saved ${plans.length === 1 ? 'plan' : 'plans'}`, began, found.slow ? 'WARN' : 'INFO');
             setSavedPlans(plans);
-
-            const active = plans.find(p => p.isActive);
-            setActivePlanId(active ? active.planId : null);
-
+            setActivePlanId(openPlanOf(plans)?.planId ?? null);
+            setPlansState('ready');
             return plans;
         } catch (error) {
-            console.error('[PLAN_HOOK] Error listing plans:', error);
-            return [];
-        } finally {
-            setLoadingPlansList(false);
-        }
-    }, [userId, db]);
-
-    // ── savePlan (manual, user-triggered) ──────────────────────────────
-    const savePlan = useCallback(async (planName) => {
-        if (!userId || !db) {
-            showToast && showToast('Please sign in to save plans', 'warning');
+            console.error('[PLANS] The list couldn\'t be loaded:', error);
+            note(`The saved plans couldn't be listed: ${error.message}`, null, 'WARN');
+            setPlansState((prev) => (prev === 'ready' ? prev : 'failed'));
             return null;
         }
+    }, [userId, db, auth, note]);
 
-        if (!mealPlan || mealPlan.length === 0) {
-            showToast && showToast('No meal plan to save', 'warning');
-            return null;
-        }
-
+    // ── Saving ─────────────────────────────────────────────────────────
+    /** Sends a plan to the account. It's on the device by now, unless isKept is false. */
+    const sendPlan = useCallback(async (plan, { open = [], isKept = true } = {}) => {
+        const began = Date.now(), job = planService.savePlan({ userId, db, plan, open });
+        sending.current.add(job);
         setSavingPlan(true);
         try {
-            const savedPlan = await planService.savePlan({
-                userId,
-                db,
-                planName: planName || `Plan ${new Date().toLocaleDateString()}`,
-                mealPlan,
-                results,
-                uniqueIngredients,
-                formData,
-                nutritionalTargets
-            });
-
-            // ── PERSISTENCE FIX: write-through to localStorage ──
-            cachePlan(
-                { mealPlan, results, uniqueIngredients, formData, nutritionalTargets },
-                { planId: savedPlan?.planId, planName: savedPlan?.name }
-            );
-
-            // The plan being saved is the one on screen, so it becomes the open one. An older plan
-            // would otherwise stay marked as open, and come back after a refresh.
-            await planService.setActivePlan({ userId, db, planId: savedPlan.planId })
-                .catch(err => console.warn('[PLAN_HOOK] Plan saved, but not marked as open:', err));
-
-            await listPlans();
-            showToast && showToast('Plan saved successfully!', 'success');
-            return savedPlan;
+            await job;
+            doneWaiting(plan.planId);
+            setSavedPlans((prev) => prev.map((one) => (one.planId === plan.planId ? { ...one, waiting: false } : one)));
+            note(`Saved "${plan.name}"`, began, 'SUCCESS');
+            say('Plan saved successfully!', 'success');
+            return true;
         } catch (error) {
-            console.error('[PLAN_HOOK] Error saving plan:', error);
-            showToast && showToast('Failed to save plan', 'error');
-            return null;
+            console.error('[PLANS] Not saved:', error);
+            note(`"${plan.name}" couldn't be saved: ${error.message}`, null, 'ERROR');
+            if (isKept) say("Your plan is on this device, but it couldn't be saved to your account yet. Cheffy tries again next time you open it.", 'error', 9000);
+            else say('Failed to save plan', 'error');
+            return false;
         } finally {
-            setSavingPlan(false);
+            sending.current.delete(job);
+            setSavingPlan(sending.current.size > 0);
         }
-    }, [userId, db, mealPlan, results, uniqueIngredients, formData, nutritionalTargets, showToast, listPlans]);
+    }, [userId, db, note, say]);
 
-    // ── autoSavePlan ───────────────────────────────────────────────────
-    /**
-     * Automatically saves a plan and marks it active.
-     *
-     * @param {object} [planData] - Optional explicit data to save. When
-     *   provided, these values are used instead of hook closure state.
-     *   Expected shape: { mealPlan, results, uniqueIngredients, formData,
-     *   nutritionalTargets }
-     * @returns {Promise<string|null>} The planId if saved, or null.
-     */
-    const autoSavePlan = useCallback(async (planData) => {
+    const savePlan = useCallback(async (planName) => {
         if (!userId || !db) {
-            console.warn('[PLAN_HOOK] autoSavePlan skipped: no userId or db');
-            // ── PERSISTENCE FIX: even without auth, cache locally ──
-            if (planData && planData.mealPlan && planData.mealPlan.length > 0) {
-                cachePlan(planData);
+            say('Please sign in to save plans', 'warning');
+            return null;
+        }
+        if (!mealPlan || mealPlan.length === 0) {
+            say('No meal plan to save', 'warning');
+            return null;
+        }
+
+        const plan = planService.planToSave({ planName, mealPlan, results, uniqueIngredients, formData, nutritionalTargets });
+        const { planId, name, createdAt, days } = plan, open = idsOfOpen(now.current.savedPlans);
+        const isKept = await keepPlan(userId, plan) && setWaiting(userId, plan);
+        const add = () => {
+            changeList((prev) => [{ planId, name, createdAt, days, isActive: true, waiting: isKept }, ...prev.map((one) => (one.isActive ? { ...one, isActive: false } : one))]);
+            setActivePlanId(planId);
+            cachePlan(plan, { planId, planName: name });
+        };
+
+        if (isKept) {
+            add();
+            sendPlan(plan, { open });
+            return plan;
+        }
+        // Nothing to fall back on, so wait until the account has it
+        if (!await sendPlan(plan, { open, isKept })) return null;
+        add();
+        return plan;
+    }, [userId, db, mealPlan, results, uniqueIngredients, formData, nutritionalTargets, say, changeList, sendPlan]);
+
+    /** Plans that didn't make it to the account last time. */
+    const sendWaiting = useCallback(async () => {
+        for (const { planId, name, createdAt, days } of waitingPlans(userId)) {
+            const isOpen = getCachedMeta()?.planId === planId;
+            let plan = await keptPlan(userId, planId);
+            if (!plan && isOpen) { // the browser made room, but it's still the plan on screen
+                const { meta, ...cached } = getCachedPlan() || {};
+                if (cached.mealPlan) plan = { planId, createdAt, days, ...cached };
             }
-            return null;
+            if (plan) await sendPlan({ ...plan, name, isActive: isOpen });
+            else doneWaiting(planId);
         }
+    }, [userId, sendPlan]);
 
-        // Use explicit data if provided, otherwise fall back to closure state
-        const mp   = planData?.mealPlan          ?? mealPlan;
-        const res  = planData?.results           ?? results;
-        const ui   = planData?.uniqueIngredients ?? uniqueIngredients;
-        const fd   = planData?.formData          ?? formData;
-        const nt   = planData?.nutritionalTargets ?? nutritionalTargets;
+    /** Waits for saves that are on their way, before signing out. */
+    const finishSaving = useCallback(async () => {
+        if (sending.current.size === 0) return;
+        await Promise.race([Promise.allSettled([...sending.current]), new Promise((resolve) => setTimeout(resolve, SIGN_OUT_WAIT_MS))]);
+    }, []);
 
-        if (!mp || mp.length === 0) {
-            console.warn('[PLAN_HOOK] autoSavePlan skipped: no meal plan data');
-            return null;
-        }
+    // ── Opening ────────────────────────────────────────────────────────
+    /** Puts a plan on screen. withForm: also fills in the setup form the way it was for this plan. */
+    const showPlan = useCallback((plan, { withForm = true } = {}) => {
+        // The first day goes in together with the meals: another day may not exist in this plan
+        if (setSelectedDay) setSelectedDay(1);
+        if (setMealPlan && plan.mealPlan) setMealPlan(plan.mealPlan);
+        if (setResults && plan.results) setResults(plan.results);
+        if (setUniqueIngredients && plan.uniqueIngredients) setUniqueIngredients(plan.uniqueIngredients);
+        if (withForm && setFormData && plan.formData && Object.keys(plan.formData).length > 0) setFormData((prev) => ({ ...prev, ...plan.formData }));
+        if (setNutritionalTargets && plan.nutritionalTargets?.calories) setNutritionalTargets(plan.nutritionalTargets);
+        if (recalculateTotalCost && plan.results) recalculateTotalCost(plan.results);
+    }, [setSelectedDay, setMealPlan, setResults, setUniqueIngredients, setFormData, setNutritionalTargets, recalculateTotalCost]);
 
-        // ── PERSISTENCE FIX: always cache locally first (synchronous, instant) ──
-        cachePlan({ mealPlan: mp, results: res, uniqueIngredients: ui, formData: fd, nutritionalTargets: nt });
+    /** From this device, or else from the account. */
+    const fetchPlan = useCallback(async (planId) => {
+        const began = Date.now(), kept = await keptPlan(userId, planId);
+        const plan = kept || await planService.loadPlan({ userId, db, planId });
+        if (!kept) keepPlan(userId, plan);
+        const name = now.current.savedPlans.find((one) => one.planId === planId)?.name || plan.name;
+        note(`Opened "${name}" from ${kept ? 'this device' : 'your account'}`, began);
+        return { ...plan, planId, name };
+    }, [userId, db, note]);
 
-        try {
-            const now = new Date();
-            const planName = `Plan - ${now.toLocaleDateString()} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-
-            const savedPlan = await planService.autoSavePlan({
-                userId,
-                db,
-                planName,
-                mealPlan: mp,
-                results: res,
-                uniqueIngredients: ui,
-                formData: fd,
-                nutritionalTargets: nt
-            });
-
-            if (savedPlan && savedPlan.planId) {
-                await planService.setActivePlan({ userId, db, planId: savedPlan.planId });
-                setActivePlanId(savedPlan.planId);
-                console.log('[PLAN_HOOK] Auto-saved and activated plan:', savedPlan.planId);
-
-                // Update localStorage meta with the Firestore planId
-                cachePlan(
-                    { mealPlan: mp, results: res, uniqueIngredients: ui, formData: fd, nutritionalTargets: nt },
-                    { planId: savedPlan.planId, planName }
-                );
-
-                // Refresh plans list in background
-                listPlans().catch(() => {});
-
-                return savedPlan.planId;
-            }
-
-            return null;
-        } catch (error) {
-            console.error('[PLAN_HOOK] autoSavePlan error:', error);
-            // localStorage cache was already written above -- plan is safe locally
-            return null;
-        }
-    }, [userId, db, mealPlan, results, uniqueIngredients, formData, nutritionalTargets, listPlans]);
-
-    // ── loadPlan ───────────────────────────────────────────────────────
-    /**
-     * Loads a saved plan from Firestore and restores ALL five state fields:
-     * mealPlan, results, uniqueIngredients, formData, nutritionalTargets.
-     *
-     * CRITICAL FIXES:
-     * - Resets selectedDay to 1 to prevent out-of-bounds crashes
-     * - Updates activePlanId synchronously to prevent UI desync
-     * - Marks plan as active in Firestore
-     * - Uses staging variables for atomic state updates
-     *
-     * WHITE-SCREEN FIX (v14.1):
-     * - Uses flushSync to apply selectedDay + mealPlan in one synchronous
-     *   commit, eliminating the intermediate render where selectedDay is
-     *   out-of-bounds for the new plan.
-     */
     const loadPlan = useCallback(async (planId) => {
         if (!userId || !db) {
-            showToast && showToast('Please sign in to load plans', 'warning');
+            say('Please sign in to load plans', 'warning');
             return false;
         }
-
         if (!planId) {
-            showToast && showToast('Invalid plan ID', 'error');
+            say('Invalid plan ID', 'error');
             return false;
         }
 
         setLoadingPlan(true);
-
-        // Stage all updates in local variables for atomic application
-        let stagedPlan = null;
-
         try {
-            const loadedPlan = await planService.loadPlan({
-                userId,
-                db,
-                planId
-            });
+            const plan = await fetchPlan(planId);
+            flushSync(() => showPlan(plan));
+            cachePlan(plan, { planId, planName: plan.name });
 
-            stagedPlan = loadedPlan;
-
-            // ── CRITICAL FIX 1: Mark as active in Firestore BEFORE updating UI ──
-            await planService.setActivePlan({ userId, db, planId });
-
-            // ── WHITE-SCREEN FIX: Use flushSync to batch selectedDay + mealPlan ──
-            // Without flushSync, React may render between setSelectedDay(1) and
-            // setMealPlan(newPlan). If the OLD plan had 7 days and selectedDay was 5,
-            // the intermediate state would be selectedDay=1, mealPlan=[old 7-day plan]
-            // which is fine -- but if React batches differently or the old plan is
-            // already cleared, it can flash a blank. flushSync guarantees both updates
-            // commit in a single synchronous render pass.
-            flushSync(() => {
-                // Reset selectedDay FIRST to prevent out-of-bounds render
-                if (setSelectedDay) {
-                    setSelectedDay(1);
-                }
-
-                // Update plan content atomically with the day reset
-                if (setMealPlan && loadedPlan.mealPlan) {
-                    setMealPlan(loadedPlan.mealPlan);
-                }
-            });
-
-            // These can safely happen outside flushSync -- they don't affect
-            // the day/plan render boundary
-            if (setResults && loadedPlan.results) {
-                setResults(loadedPlan.results);
-            }
-            if (setUniqueIngredients && loadedPlan.uniqueIngredients) {
-                setUniqueIngredients(loadedPlan.uniqueIngredients);
-            }
-
-            // Restore formData so the profile/setup panel reflects the plan's parameters
-            if (setFormData && loadedPlan.formData && Object.keys(loadedPlan.formData).length > 0) {
-                setFormData(prev => ({
-                    ...prev,
-                    ...loadedPlan.formData
-                }));
-            }
-
-            // Restore nutritionalTargets so calorie/macro bars show correct values
-            if (setNutritionalTargets && loadedPlan.nutritionalTargets && loadedPlan.nutritionalTargets.calories) {
-                setNutritionalTargets(loadedPlan.nutritionalTargets);
-            }
-
-            // Recalculate total cost from loaded results
-            if (recalculateTotalCost && loadedPlan.results) {
-                console.log('[PLAN_HOOK] Recalculating total cost after loading plan');
-                recalculateTotalCost(loadedPlan.results);
-            }
-
-            // ── CRITICAL FIX 3: Update activePlanId to sync UI selection ──
+            // The account hears which one is open afterwards
+            const open = idsOfOpen(now.current.savedPlans);
+            changeList((prev) => prev.map((one) => (one.isActive === (one.planId === planId) ? one : { ...one, isActive: one.planId === planId })));
             setActivePlanId(planId);
+            planService.setActivePlan({ userId, db, auth, planId, open }).catch((error) => note(`"${plan.name}" couldn't be marked as open: ${error.message}`, null, 'WARN'));
 
-            // ── PERSISTENCE FIX: write-through to localStorage ──
-            cachePlan(
-                {
-                    mealPlan: loadedPlan.mealPlan,
-                    results: loadedPlan.results,
-                    uniqueIngredients: loadedPlan.uniqueIngredients,
-                    formData: loadedPlan.formData,
-                    nutritionalTargets: loadedPlan.nutritionalTargets,
-                },
-                { planId: loadedPlan.planId, planName: loadedPlan.name }
-            );
-
-            // Refresh plans list to update isActive flags
-            await listPlans();
-
-            showToast && showToast(`Loaded: ${loadedPlan.name}`, 'success');
+            say(`Loaded: ${plan.name}`, 'success');
             return true;
         } catch (error) {
-            console.error('[PLAN_HOOK] Error loading plan:', error);
-            showToast && showToast('Failed to load plan', 'error');
-
-            // ── ERROR RECOVERY: Don't leave UI in partial state ──
-            // If load failed, don't update any state
-
+            console.error('[PLANS] Not opened:', error);
+            note(`A plan couldn't be opened: ${error.message}`, null, 'ERROR');
+            say('Failed to load plan', 'error');
             return false;
         } finally {
             setLoadingPlan(false);
         }
-    }, [userId, db, showToast, setMealPlan, setResults, setUniqueIngredients, setFormData, setNutritionalTargets, setSelectedDay, recalculateTotalCost, listPlans]);
+    }, [userId, db, auth, say, note, fetchPlan, showPlan, changeList]);
 
-    // ── deletePlan ─────────────────────────────────────────────────────
+    // ── Deleting and renaming ──────────────────────────────────────────
     const deletePlan = useCallback(async (planId) => {
         if (!userId || !db) {
-            showToast && showToast('Please sign in to delete plans', 'warning');
+            say('Please sign in to delete plans', 'warning');
             return false;
         }
-
         if (!planId) {
-            showToast && showToast('Invalid plan ID', 'error');
+            say('Invalid plan ID', 'error');
             return false;
         }
 
         try {
             await planService.deletePlan({ userId, db, planId });
-
-            // ── PERSISTENCE FIX: if we just deleted the cached plan, clear local cache ──
-            const cached = getCachedPlan();
-            if (cached?.meta?.planId === planId) {
-                clearCachedPlan();
-            }
-
-            // If we deleted the active plan, clear the active ID
-            if (activePlanId === planId) {
-                setActivePlanId(null);
-            }
-
-            await listPlans();
-            showToast && showToast('Plan deleted', 'success');
+            doneWaiting(planId);
+            dropPlan(userId, planId);
+            if (getCachedMeta()?.planId === planId) clearCachedPlan();
+            setActivePlanId((prev) => (prev === planId ? null : prev));
+            changeList((prev) => prev.filter((one) => one.planId !== planId));
+            say('Plan deleted', 'success');
             return true;
         } catch (error) {
-            console.error('[PLAN_HOOK] Error deleting plan:', error);
-            showToast && showToast('Failed to delete plan', 'error');
+            console.error('[PLANS] Not deleted:', error);
+            say('Failed to delete plan', 'error');
             return false;
         }
-    }, [userId, db, showToast, activePlanId, listPlans]);
+    }, [userId, db, say, changeList]);
 
-    // ── renamePlan ─────────────────────────────────────────────────────
-    /**
-     * Renames an existing saved plan. Only updates the `name` field in
-     * Firestore -- all other data and the planId remain unchanged.
-     *
-     * Optimistically updates local state for instant UI feedback, then
-     * re-fetches on error to ensure consistency.
-     *
-     * @param {string} planId - The ID of the plan to rename.
-     * @param {string} newName - The new name (will be trimmed).
-     * @returns {Promise<void>}
-     */
+    /** Throws when it didn't work, so the list can show that next to the name. */
     const renamePlan = useCallback(async (planId, newName) => {
         if (!userId || !db) {
-            showToast && showToast('Please sign in to rename plans', 'warning');
+            say('Please sign in to rename plans', 'warning');
             return;
         }
-
-        if (!planId || !newName?.trim()) {
-            showToast && showToast('Invalid plan name', 'error');
+        const name = newName?.trim();
+        if (!planId || !name) {
+            say('Invalid plan name', 'error');
             return;
         }
 
         try {
-            await planService.renamePlan({ userId, db, planId, newName: newName.trim() });
-
-            // Update local state immediately (optimistic update)
-            setSavedPlans(prev =>
-                prev.map(p => p.planId === planId ? { ...p, name: newName.trim() } : p)
-            );
-
-            showToast && showToast('Plan renamed successfully', 'success');
+            const waiting = waitingPlans(userId).find((one) => one.planId === planId);
+            if (waiting) setWaiting(userId, { ...waiting, name });
+            await planService.renamePlan({ userId, db, planId, newName: name });
+            changeList((prev) => prev.map((one) => (one.planId === planId ? { ...one, name } : one)));
+            say('Plan renamed successfully', 'success');
         } catch (error) {
-            console.error('[PLAN_HOOK] Error renaming plan:', error);
-            showToast && showToast('Failed to rename plan', 'error');
-            // Re-fetch to ensure consistency
-            listPlans().catch(() => {});
-            throw error; // Re-throw so the UI can show the error state
+            console.error('[PLANS] Not renamed:', error);
+            say('Failed to rename plan', 'error');
+            listPlans();
+            throw error;
         }
-    }, [userId, db, showToast, listPlans]);
+    }, [userId, db, say, changeList, listPlans]);
 
-    // ── setActivePlan (manual, user-triggered) ─────────────────────────
-    const setActivePlanHandler = useCallback(async (planId) => {
+    const setActivePlan = useCallback(async (planId) => {
         if (!userId || !db || !planId) return false;
-
         try {
-            await planService.setActivePlan({ userId, db, planId });
+            await planService.setActivePlan({ userId, db, auth, planId });
+            changeList((prev) => prev.map((one) => ({ ...one, isActive: one.planId === planId })));
             setActivePlanId(planId);
             return true;
         } catch (error) {
-            console.error('[PLAN_HOOK] Error setting active plan:', error);
+            console.error('[PLANS] Not marked as open:', error);
             return false;
         }
-    }, [userId, db]);
+    }, [userId, db, auth, changeList]);
 
-    // ── Load active plan on mount ──────────────────────────────────────
+    // ── Opening the app ────────────────────────────────────────────────
     useEffect(() => {
-        if (!userId || !db || !isAuthReady) return;
-        if (hasAttemptedLoadRef.current) return;
-        hasAttemptedLoadRef.current = true;
+        // Nothing of the last account stays behind
+        startedFor.current = null;
+        changes.current += 1;
+        setSavedPlans([]);
+        setActivePlanId(null);
+        setPlansState('loading');
+    }, [userId]);
 
-        const loadActivePlan = async () => {
-            // ── STEP 1: Instant restore from localStorage (synchronous) ──
-            const cached = getCachedPlan();
-            if (cached && cached.mealPlan && cached.mealPlan.length > 0) {
-                console.log('[PLAN_HOOK] Restoring plan from localStorage cache');
-                if (setMealPlan) setMealPlan(cached.mealPlan);
-                if (setResults && cached.results) setResults(cached.results);
-                if (setUniqueIngredients && cached.uniqueIngredients) setUniqueIngredients(cached.uniqueIngredients);
-                if (setFormData && cached.formData) setFormData(prev => ({ ...prev, ...cached.formData }));
-                if (setNutritionalTargets && cached.nutritionalTargets) setNutritionalTargets(cached.nutritionalTargets);
-                if (recalculateTotalCost && cached.results) {
-                    recalculateTotalCost(cached.results);
-                }
-                // Restore selectedDay to 1 on mount
-                if (setSelectedDay) {
-                    setSelectedDay(1);
-                }
-            }
-
-            // ── STEP 2: Background upgrade from Firestore (may be newer) ──
-            try {
-                const active = await planService.getActivePlan({ userId, db });
-                if (active && active.planId) {
-                    // Only overwrite if Firestore plan is different from cache
-                    const cachedMeta = cached?.meta;
-                    if (!cachedMeta || cachedMeta.planId !== active.planId) {
-                        console.log('[PLAN_HOOK] Firestore has a different/newer active plan -- loading it');
-                        // loadPlan will handle setActivePlanId and setSelectedDay
-                        await loadPlan(active.planId);
-                    } else {
-                        console.log('[PLAN_HOOK] Firestore active plan matches localStorage cache -- skipping re-fetch');
-                        // Still need to set activePlanId for UI highlighting
-                        setActivePlanId(active.planId);
-                    }
-                }
-            } catch (error) {
-                console.error('[PLAN_HOOK] Error loading active plan from Firestore:', error);
-                // localStorage cache (if any) is already restored above -- user sees data
-            }
-        };
-
-        loadActivePlan();
-    }, [userId, db, loadPlan, setMealPlan, setResults, setUniqueIngredients, setFormData, setNutritionalTargets, setSelectedDay, recalculateTotalCost]);
-
-    // ── Load plans list on mount ───────────────────────────────────────
     useEffect(() => {
-        if (userId && db) {
-            listPlans().catch(err => {
-                console.error('[PLAN_HOOK] Silent error loading plans list:', err);
-            });
+        if (!userId || !db || !isAuthReady || startedFor.current === userId) return;
+        startedFor.current = userId;
+
+        // The plan that was on screen last, straight away
+        const cached = getCachedPlan(), here = cached?.meta || {};
+        if (cached) {
+            note(`Your last plan is back${here.planId ? '' : ". It hasn't been saved yet"}`);
+            showPlan(cached);
+            if (here.planId) setActivePlanId(here.planId);
+            else if (onUnsavedPlan) onUnsavedPlan(cached);
         }
-    }, [userId, db, listPlans]);
+
+        // Then what the account says. Another device can have opened another plan since.
+        const before = cached ? cached.mealPlan : now.current.mealPlan;
+        const isUntouched = () => now.current.userId === userId && now.current.mealPlan === before;
+        (async () => {
+            sendWaiting();
+            const plans = await listPlans();
+            if (!plans || !isUntouched()) return;
+
+            const open = openPlanOf(plans);
+            if (cached && open?.planId === here.planId) {
+                // The account may have missed that this one was opened
+                if (open && openInAccount(plans)?.planId !== here.planId) setActivePlan(here.planId);
+                return;
+            }
+            if (cached && !here.planId && !(open && isNewerThan(open, here))) return; // not saved yet, and the last thing that happened
+            if (!open) return;
+            const plan = await fetchPlan(open.planId);
+            if (!isUntouched()) return;
+            showPlan(plan, { withForm: false }); // the form has the latest from the profile
+            cachePlan(plan, { planId: plan.planId, planName: plan.name });
+        })().catch((error) => {
+            console.error('[PLANS] The open plan couldn\'t be loaded:', error);
+            note(`Your open plan couldn't be loaded: ${error.message}`, null, 'WARN');
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [userId, db, isAuthReady]);
 
     return {
         savedPlans,
+        plansState,
         activePlanId,
         savingPlan,
         loadingPlan,
-        loadingPlansList,
         savePlan,
         loadPlan,
         listPlans,
         deletePlan,
         renamePlan,
-        setActivePlan: setActivePlanHandler,
-        autoSavePlan,
-        // ── PERSISTENCE FIX: expose for sign-out cleanup ──
+        setActivePlan,
+        finishSaving,
         clearLocalCache,
     };
 };

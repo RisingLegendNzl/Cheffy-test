@@ -5,7 +5,7 @@
  *
  * It looks in the food's own part of the shop first (utils/shop-places.js). Without that API, or when it stops answering,
  * it does the searches Cheffy had before. What to search for and what a name has to say come from utils/search-terms.js.
- * Which of the matches to buy is decided in utils/product-checker.js.
+ * Which of the matches to buy is decided in utils/product-checker.js, once it's known how much the plan needs.
  */
 
 'use strict';
@@ -94,16 +94,19 @@ function bestFirst(products, chosen) {
 }
 
 /**
+ * Looks for a food until there's a good match. How much of it the plan needs doesn't matter yet, so this can start before
+ * all the meals are known.
+ *
  * @param {object} ingredient - From addSearchTerms in utils/search-terms.js
  * @param {object} options
  * @param {object|null} [options.shop] - From openShop in utils/shop.js
- * @param {{ failures: number }} options.before - For the searches from before, shared by every food in the plan: how many
- *   failed in a row
- * @param {number} [options.giveUpAt] - No new searches after this time
- * @returns {Promise<object>} The ingredient with allProducts, currentSelectionURL and source: 'discovery' or 'failed'
+ * @param {{ failures: number, inTurn: function }} options.before - For the searches from before, shared by every food in the
+ *   plan: how many failed in a row, and from inTurns() how many go on at once
+ * @param {() => boolean} [options.isLate] - True once there's no time left for new searches
+ * @returns {Promise<object>} What chooseFrom() needs: the matching products, and how they were found
  */
-async function findProduct(ingredient, { store, log, shop = null, before = { failures: 0 }, giveUpAt = Infinity }) {
-  const name = ingredient.originalIngredient;
+async function lookFor(ingredient, { store, log, shop = null, before, isLate = () => false }) {
+  const name = ingredient.originalIngredient, day = ingredient.dayRefs?.[0];
   const trace = createMatchTrace(name, ingredient);
   let products = [], best = 0, via = 'none', answers = 0, outOfTime = false;
 
@@ -124,7 +127,7 @@ async function findProduct(ingredient, { store, log, shop = null, before = { fai
 
   for await (const { type, query, look } of shop ? placesToLook(shop, ingredient) : []) {
     if (best >= STRONG) break;
-    if (Date.now() > giveUpAt) { outOfTime = true; break; }
+    if (isLate()) { outOfTime = true; break; }
     const attempt = trace.startAttempt(type, query);
     try {
       const found = await look();
@@ -138,11 +141,10 @@ async function findProduct(ingredient, { store, log, shop = null, before = { fai
   }
 
   if (!shop?.open || answers === 0) {
-    const searches = [['loose', ingredient.looseQuery], ['tight', ingredient.tightQuery], ['normal', ingredient.normalQuery], ['wide', ingredient.wideQuery]]
-      .filter(([, query]) => query);
-    for (const [type, query] of searches) {
-      if (best >= STRONG || before.failures >= SHOP_IS_DOWN) break;
-      if (Date.now() > giveUpAt) { outOfTime = true; break; }
+    /** One search, when it's its turn. False if there's no point in going on. */
+    const search = async (type, query) => {
+      if (before.failures >= SHOP_IS_DOWN) return false;
+      if (isLate()) { outOfTime = true; return false; }
       const attempt = trace.startAttempt(type, query);
       const answer = await plainSearch(store, query, log, before);
       if (!answer || answer.error) {
@@ -150,14 +152,29 @@ async function findProduct(ingredient, { store, log, shop = null, before = { fai
         attempt.finalize('fetch_error', 0);
         before.failures += 1;
         if (before.failures === SHOP_IS_DOWN) log(`${store}'s search isn't answering. Finishing the plan without prices for the rest.`, 'CRITICAL', 'MARKET_RUN');
-        continue;
+        return true;
       }
       before.failures = 0;
       answers += 1;
       lookThrough(answer.results || [], type, `"${query}"`, attempt);
+      return true;
+    };
+    const searches = [['loose', ingredient.looseQuery], ['tight', ingredient.tightQuery], ['normal', ingredient.normalQuery], ['wide', ingredient.wideQuery]]
+      .filter(([, query]) => query);
+    for (const [type, query] of searches) {
+      if (best >= STRONG || !(await before.inTurn(() => search(type, query), day))) break;
     }
   }
+  return { products, via, trace, record: trace.build(), answers, outOfTime }; // built here, so it says how long looking took
+}
 
+/**
+ * Picks what to buy from what lookFor() found, for as much as the plan needs.
+ * @param {object} ingredient - The same food, with the amount in totalGramsRequired
+ * @returns {object} The ingredient with allProducts, currentSelectionURL and source: 'discovery' or 'failed'
+ */
+function chooseFrom({ products, via, trace, record, answers, outOfTime }, ingredient, { store, log }) {
+  const name = ingredient.originalIngredient;
   const chosen = products.length > 0 ? chooseProduct(products, ingredient.totalGramsRequired) : null;
   if (chosen) trace.setSelection(chosen, 'discovery', via);
   else trace.setFailed(answers > 0 ? 'Nothing found that matches' : outOfTime ? 'Ran out of time' : `${store}'s search didn't answer`);
@@ -168,8 +185,8 @@ async function findProduct(ingredient, { store, log, shop = null, before = { fai
     allProducts: bestFirst(products, chosen),
     currentSelectionURL: chosen?.url || NOT_FOUND_URL,
     source: chosen ? 'discovery' : 'failed',
-    _matchTrace: trace.build(),
+    _matchTrace: record,
   };
 }
 
-module.exports = { findProduct, matchesIn, NOT_FOUND_URL, STRONG };
+module.exports = { lookFor, chooseFrom, matchesIn, NOT_FOUND_URL, STRONG };

@@ -2,12 +2,12 @@
 // Makes a meal plan and streams its progress to the app.
 //
 // 1. An AI chooses the meals, all days at once (utils/plan-prompts.js, utils/ask-ai.js).
-// 2. Each food is looked for in its part of the shop (utils/find-product.js), and the product's nutrition label is read
-//    (utils/shop.js).
+// 2. Each food is looked for in its part of the shop (utils/find-product.js), as soon as its day has its meals. Once all
+//    the days do, it's known how much of it to buy. A product is picked and its nutrition label is read (utils/shop.js).
 // 3. As soon as a day's foods are in, code sets its portions to the day's calories, protein, fat and carbs
 //    (utils/portion-day.js), with the numbers on the labels, or Cheffy's own where there are none (utils/nutrition-facts.js).
 // 4. An AI writes that day's recipes, with the final amounts.
-// 5. The plan goes to the app. A copy is kept for an hour, for when the connection dropped (api/plan/status.js).
+// 5. The plan goes to the app. Then a copy is put away for an hour, for when the connection dropped (api/plan/status.js).
 
 const crypto = require('crypto');
 const { createClient } = require('@vercel/kv');
@@ -19,7 +19,8 @@ const { mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-pro
 const { tidyMeals } = require('../../utils/tidy-meals');
 const { portionDay, gramsOf } = require('../../utils/portion-day');
 const { addSearchTerms } = require('../../utils/search-terms');
-const { findProduct, NOT_FOUND_URL } = require('../../utils/find-product');
+const { lookFor, chooseFrom, NOT_FOUND_URL } = require('../../utils/find-product');
+const { inTurns } = require('../../utils/in-turns');
 const { openShop } = require('../../utils/shop');
 const { productIdIn } = require('../../utils/shop-api');
 const { tableFacts, readFacts, labelForApp, weightsOf } = require('../../utils/nutrition-facts');
@@ -39,8 +40,7 @@ const LAST_RECIPE_AT = 215 * SECOND;
 const MEALS_AI = { timeoutMs: 90 * SECOND, backupAfterMs: 25 * SECOND };
 const RECIPE_AI = { timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
 
-const RECIPES_AT_ONCE = 10;
-const FOODS_AT_ONCE = 8;
+const RECIPES_AT_ONCE = 20;
 const SEARCHES_AT_ONCE = 5; // without the new APIs. Those shops answer one search in about a second, but ten at once took over five each.
 
 const NO_RECIPE = {
@@ -206,41 +206,27 @@ function createLogger(run_id, responseStream = null) {
         }
     };
 
+    // The last event is one of these two. The stream is closed after it, once the run's copy is put away.
     /**
-     * Logs a critical error, sends an 'error' event, and closes the stream.
-     * CHANGE 7: Update `logErrorAndClose` similarly
+     * Logs a critical error and sends it as an 'error' event.
      * @param {string} errorMessage - The final error message.
      * @param {string} [errorCode="SERVER_FAULT_PLAN"] - A machine-readable error code.
      */
-    const logErrorAndClose = (errorMessage, errorCode = "SERVER_FAULT_PLAN") => {
+    const sendError = (errorMessage, errorCode = "SERVER_FAULT_PLAN") => {
         log(errorMessage, 'CRITICAL', 'SYSTEM');
         writeSseEvent('error', {
             code: errorCode,
             message: errorMessage
         });
-        if (responseStream && !responseStream.writableEnded) {
-            try { responseStream.end(); } catch (e) {
-                console.warn("[SSE Logger] Error closing stream after error event:", e.message);
-            }
-        }
     };
     
     /**
-     * Sends the final 'plan:complete' event and closes the stream.
-     * CHANGE 6: Update `sendFinalDataAndClose` to handle disconnected client
+     * Sends the plan as the 'plan:complete' event.
      * @param {object} data - The final plan data payload.
      */
-    const sendFinalDataAndClose = (data) => {
-        log(`Generation complete, sending final payload and closing stream.`, 'INFO', 'SYSTEM');
-        // Attempt to send the final event — will no-op if client is gone
-        // (thanks to the updated writeSseEvent from Change 2).
+    const sendFinalData = (data) => {
+        log(`Generation complete, sending final payload.`, 'INFO', 'SYSTEM');
         writeSseEvent('plan:complete', data);
-        // Now close the stream.  This is safe even if the client is gone.
-        if (responseStream && !responseStream.writableEnded) {
-            try { responseStream.end(); } catch (e) {
-                console.warn("[SSE Logger] Error closing stream after final data:", e.message);
-            }
-        }
     };
     
     /**
@@ -253,7 +239,7 @@ function createLogger(run_id, responseStream = null) {
     };
 
     // [FIX] Explicitly define getLogs as a function returning the logs array
-    return { log, getLogs: () => logs, logErrorAndClose, sendFinalDataAndClose, sendEvent };
+    return { log, getLogs: () => logs, sendError, sendFinalData, sendEvent };
 }
 // --- End Logger ---
 
@@ -261,20 +247,6 @@ function createLogger(run_id, responseStream = null) {
 // ============================================================================
 // STEPS
 // ============================================================================
-
-/** Runs jobs in the order they come in, at most `limit()` at a time. Each gives a promise for its answer. */
-function inTurns(limit) {
-    const waiting = [];
-    let busy = 0;
-    const next = () => {
-        while (waiting.length > 0 && busy < limit()) {
-            const { job, resolve, reject } = waiting.shift();
-            busy += 1;
-            Promise.resolve().then(job).then(resolve, reject).finally(() => { busy -= 1; next(); });
-        }
-    };
-    return (job) => new Promise((resolve, reject) => { waiting.push({ job, resolve, reject }); next(); });
-}
 
 // Fills in how an amount is weighed when the AI left it out or made something up
 function normalizeStateHintForItem(item, log) {
@@ -415,13 +387,19 @@ function listFoods(dayPlans, facts) {
     return [...foods.values()].map(food => ({ ...food, dayRefs: [...food.dayRefs] }));
 }
 
-/** Finds one food, prices it and reads its label. The app hears about each step. */
-async function shopForFood(food, { store, shop, before, table, log, sendEvent, giveUpAt }) {
+/**
+ * Buys one food and reads its label. The app hears about each step.
+ * @param {object} food - From addSearchTerms, with how much of it the plan needs
+ * @param {object} options
+ * @param {Promise} options.looking - From lookFor() in utils/find-product.js. It may have started a while ago.
+ * @param {() => boolean} options.isOver - True once there's no time left for labels either
+ */
+async function shopForFood(food, { looking, store, shop, table, log, sendEvent, isOver }) {
     const key = food.normalizedKey;
     sendEvent('ingredient:searching', { key });
     let result;
     try {
-        result = await findProduct(food, { store, log, shop, before, giveUpAt });
+        result = chooseFrom(await looking, food, { store, log });
     } catch (error) {
         log(`Looking for "${food.originalIngredient}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
         result = { ...food, source: 'error', error: error.message, allProducts: [], currentSelectionURL: NOT_FOUND_URL };
@@ -440,9 +418,9 @@ async function shopForFood(food, { store, shop, before, table, log, sendEvent, g
     let facts = table;
     // A product from the searches of before has its number in the link
     const id = product?.product_id || (product && shop?.open && productIdIn(store, product.url));
-    if (id && Date.now() < giveUpAt + LABELS_AFTER) {
+    if (id && !isOver()) {
         try {
-            const label = await shop.label({ id, size: product.size }), read = readFacts(label, table, product.name);
+            const label = await shop.label({ id, size: product.size }, food.dayRefs[0]), read = readFacts(label, table, product.name);
             product.label = labelForApp(label, table, product.name); // null for a product without one
             facts = read.facts || table;
             log(`[${food.originalIngredient}] ${read.facts ? 'Nutrition from the label' : `Nutrition from Cheffy's table (label: ${read.why})`}`, 'INFO', 'NUTRITION');
@@ -483,7 +461,7 @@ function checkRecipe(answer) {
 
 /** Gives a function that writes the recipe for a meal, and puts it on the meal. A meal without one still counts. */
 function recipeWriter(total, { models, log, sendEvent, giveUpAt }) {
-    const turn = inTurns(() => RECIPES_AT_ONCE);
+    const turn = inTurns(RECIPES_AT_ONCE);
     let done = 0;
     return (meal) => turn(async () => {
         let recipe = NO_RECIPE;
@@ -576,7 +554,7 @@ module.exports = async (request, response) => {
     response.setHeader('X-Cheffy-Run-Id', run_id);
     response.setHeader('Access-Control-Expose-Headers', 'X-Cheffy-Run-Id');
 
-    const { log, logErrorAndClose, sendFinalDataAndClose, sendEvent } = createLogger(run_id, response);
+    const { log, sendError, sendFinalData, sendEvent } = createLogger(run_id, response);
     const record = keepRunRecord(run_id, log);
     record.running('start');
     sendEvent('plan:start', { run_id });
@@ -599,6 +577,7 @@ module.exports = async (request, response) => {
         return result;
     };
 
+    let shop = null, giveUpAt = startedAt + LATEST_SEARCH_AT; // no new searches after this. Set again once the meals are known.
     try {
         const { formData, nutritionalTargets, preferredModel } = request.body || {};
         if (!formData || typeof formData !== 'object' || Object.keys(formData).length < 5) {
@@ -615,8 +594,17 @@ module.exports = async (request, response) => {
         const models = modelsFor(preferredModel, log);
         const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3);
         log(`Planning ${days} days with ${models.join(', then ')}.`, 'INFO', 'SYSTEM');
-        const shop = openShop(store, { log });
-        const ready = shop?.start().catch(() => {}); // its categories are looked up while the meals are chosen
+
+        // The shop's categories are looked up while the meals are chosen, and so are the foods of each day that has its meals.
+        // Two days can have another word for the same food: penne and spaghetti are both pasta. The first to come in counts.
+        const isLate = () => Date.now() > giveUpAt, isOver = () => Date.now() > giveUpAt + LABELS_AFTER;
+        shop = openShop(store, { log, isOver });
+        const ready = shop?.start().catch(() => {}), before = { failures: 0, inTurn: inTurns(SEARCHES_AT_ONCE) }, looking = new Map();
+        const startLooking = (foods) => addSearchTerms(foods, store).filter(food => !looking.has(food.normalizedKey)).forEach((food) => {
+            const found = Promise.resolve(ready).then(() => lookFor(food, { store, log, shop, before, isLate }));
+            found.catch(() => {}); // shopForFood() deals with it
+            looking.set(food.normalizedKey, { name: food.originalIngredient, found });
+        });
 
         // 1. Meals. The portions are only a first try, so that the shopping knows about how much is needed.
         const facts = new Map(), tables = new Map();
@@ -634,25 +622,23 @@ module.exports = async (request, response) => {
                     day: i + 1,
                     meals: chosen.map(({ type, name, items }) => ({ type, name, items: items.map(item => ({ key: item.normalizedKey, name: item.key })) }))
                 });
-                return { dayNumber: i + 1, chosen, meals: portions(i + 1, chosen, () => {}).meals };
+                const day = { dayNumber: i + 1, chosen, meals: portions(i + 1, chosen, () => {}).meals };
+                startLooking(listFoods([day], facts));
+                return day;
             })
         ));
 
         // 2 to 4. Shopping. A day gets its portions and recipes once all its foods are in.
-        const foods = listFoods(chosenDays, facts);
+        const foods = addSearchTerms(listFoods(chosenDays, facts).map(food => ({ ...food, originalIngredient: looking.get(food.normalizedKey).name })), store);
         sendEvent('shopping:list', { items: foods.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
         const writeRecipe = recipeWriter(chosenDays.reduce((sum, { meals }) => sum + meals.length, 0), { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
         const recipes = [], bought = new Map();
         const dayPlans = await phase('market', `Finding ${foods.length} foods at ${store}...`, async () => {
-            await ready;
-            const giveUpAt = Math.min(startedAt + LATEST_SEARCH_AT, Math.max(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME));
-            const turn = inTurns(() => (shop?.open ? FOODS_AT_ONCE : SEARCHES_AT_ONCE)), before = { failures: 0 };
-            for (const food of addSearchTerms(foods, store)) {
-                bought.set(food.normalizedKey, turn(async () => {
-                    const found = await shopForFood(food, { store, shop, before, table: tables.get(food.normalizedKey), log, sendEvent, giveUpAt });
-                    facts.set(food.normalizedKey, found.facts);
-                    return found;
-                }));
+            giveUpAt = Math.min(startedAt + LATEST_SEARCH_AT, Math.max(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME));
+            for (const food of foods) {
+                const key = food.normalizedKey;
+                bought.set(key, shopForFood(food, { looking: looking.get(key).found, store, shop, table: tables.get(key), log, sendEvent, isOver })
+                    .then((found) => { facts.set(key, found.facts); return found; }));
             }
             const plans = await Promise.all(chosenDays.map(async ({ dayNumber, chosen }) => {
                 await Promise.all(chosen.flatMap(meal => meal.items).map(item => bought.get(item.normalizedKey)));
@@ -682,15 +668,16 @@ module.exports = async (request, response) => {
             total_items: foods.length,
             items_found: ingredients.filter(item => item.source === 'discovery').length,
             labels_used: [...facts.values()].filter(({ source }) => source === 'label').length,
-            ...(shop && { api_calls: shop.used, api_calls_left: shop.calls?.left ?? null, api_problem: shop.problem?.message ?? null })
+            ...(shop && { api_calls: shop.used, api_calls_left: shop.calls?.left ?? null, api_problem: shop.problem?.message ?? null, api_ms: shop.times.join(' ') })
         });
+        sendFinalData(plan);
         await record.finish('complete', fitForStorage(plan, log));
-        sendFinalDataAndClose(plan);
     } catch (error) {
         log(`CRITICAL Orchestrator ERROR: ${error.message}`, 'CRITICAL', 'SYSTEM', { stack: error.stack?.substring(0, 500) });
         const code = error.code === "PLAN_INVALID" ? error.code : "SERVER_FAULT_PLAN";
-        await record.finish('failed', { error: error.message, code });
-        logErrorAndClose(error.message, code);
+        giveUpAt = 0; // there's nothing more to look for
+        sendError(error.message, code);
+        await Promise.all([record.finish('failed', { error: error.message, code }), shop?.leave()]);
     } finally {
         if (!response.writableEnded) {
             try { response.end(); } catch { /* the app is gone */ }
