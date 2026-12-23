@@ -143,6 +143,9 @@ const YIELDS = {
     oats: { dry_to_cooked: 2.0 },       // 1 cup dry oats -> 2 cups cooked
     couscous: { dry_to_cooked: 2.5 },
     lentils: { dry_to_cooked: 2.5 },
+    chickpea: { dry_to_cooked: 2.2 },
+    black_bean: { dry_to_cooked: 2.6 },
+    pinto_bean: { dry_to_cooked: 2.6 },
     bulgur: { dry_to_cooked: 2.5 },
     barley: { dry_to_cooked: 3.5 },
     farro: { dry_to_cooked: 2.5 },
@@ -355,7 +358,10 @@ function getUnitWeight(key, unit, sizeHint = null) {
  * @returns {{ yieldFactor: number, factorType: string }} - { yieldFactor, factorType }
  */
 function getYield(key) {
-    const keyLower = (key || '').toLowerCase();
+    const keyLower = (key || '').toLowerCase().replace(/ /g, '_');
+
+    // Canned food is cooked already, and its numbers are for the weight in the can
+    if (/canned|tinned/.test(keyLower)) return { yieldFactor: 1.0, factorType: 'raw_to_cooked' };
 
     // Try direct matches first
     for (const [ingredient, yieldData] of Object.entries(YIELDS)) {
