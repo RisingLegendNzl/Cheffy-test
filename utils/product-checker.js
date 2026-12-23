@@ -58,7 +58,9 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
   // ── HARD FAILS (score = 0) ──────────────────────────────────────
 
   // 1. Global banned
-  const banned = bannedKeywords.find(kw => productNameLower.includes(kw));
+  const ownName = originalIngredient.toLowerCase(); // a word from it is fine: "olive oil spray" can be a spray
+  const banned = bannedKeywords.find(kw => productNameLower.includes(kw) && !ownName.includes(kw))
+    || BANNED_WHOLE_WORDS.find(kw => wordPattern(kw).test(productNameLower) && !ownName.includes(kw));
   if (banned) {
     log(`${prefix}: FAIL (Banned: '${banned}')`, 'DEBUG', 'CHECKLIST');
     return { pass: false, score: 0 };
@@ -114,7 +116,8 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
   if (ingredientTokens.length > 0) {
     let tokenHits = 0;
     for (const tok of ingredientTokens) {
-      if (productTokens.some(pt => pt === tok || pt === tok + 's' || tok === pt + 's')) {
+      const sameWord = wordPattern(tok);
+      if (productTokens.some(pt => sameWord.test(pt))) {
         tokenHits++;
       }
     }
@@ -142,15 +145,36 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 // HELPERS (carried over from existing code, kept in sync)
 // ============================================================================
 
+/** "Jalapeño" → "jalapeno" */
+const plain = (text) => String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const SPELLINGS = [['yogurt', 'yoghurt'], ['chili', 'chilli'], ['hummus', 'hommus']];
+
+/**
+ * Finds a word whether it's written as one or many. The AI is asked for singular words, while shops
+ * sell "Potatoes", "Blueberries" and "Bay Leaves".
+ */
+function wordPattern(word) {
+  const w = plain(word).trim();
+  const spelled = SPELLINGS.find(pair => pair.includes(w)) || [w];
+  const forms = spelled.flatMap(one => {
+    const all = [one, `${one}s`, `${one}es`];
+    if (/[^aeiou]y$/.test(one)) all.push(one.replace(/y$/, 'ies'));
+    if (/(?:[aeo]a|l|r)f$/.test(one)) all.push(one.replace(/f$/, 'ves'));
+    // Given as many after all
+    if (/ies$/.test(one)) all.push(one.replace(/ies$/, 'y'));
+    if (/(?:o|sh|ch|x)es$/.test(one)) all.push(one.replace(/es$/, ''));
+    if (/[aeo]aves$|[lr]ves$/.test(one)) all.push(one.replace(/ves$/, 'f'));
+    if (/[^s]s$/.test(one)) all.push(one.replace(/s$/, ''));
+    return all;
+  });
+  return new RegExp(`\\b(?:${forms.map(form => form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i');
+}
+
 function passRequiredWords(title = '', required = []) {
   if (!required || required.length === 0) return true;
-  const t = title.toLowerCase();
-  return required.every(w => {
-    if (!w) return true;
-    const base = w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const rx = new RegExp(`\\b${base}s?\\b`, 'i');
-    return rx.test(t);
-  });
+  const t = plain(title);
+  return required.every(w => !w || wordPattern(w).test(t));
 }
 
 function passCategory(product = {}, allowed = []) {
@@ -184,13 +208,16 @@ function sizeOk(productSizeParsed, targetSize, allowedCategories = []) {
 }
 
 const DEFAULT_BANNED = [
-  'cigarette', 'capsule', 'deodorant', 'pet', 'cat food', 'dog food', 'bird',
-  'toy', 'non-food', 'supplement', 'vitamin', 'tobacco', 'vape', 'roll-on',
+  'cigarette', 'capsule', 'deodorant', 'cat food', 'dog food',
+  'non-food', 'supplement', 'vitamin', 'tobacco', 'vape', 'roll-on',
   'binder', 'folder', 'stationery', 'lighter', 'shampoo', 'conditioner',
   'soap', 'lotion', 'cleaner', 'spray', 'polish', 'air freshener',
-  'mouthwash', 'toothpaste', 'floss', 'gum', 'nappy', 'nappies',
+  'mouthwash', 'toothpaste', 'floss', 'nappy', 'nappies',
   'dishwashing', 'laundry', 'bleach', 'detergent', 'insect',
 ];
+
+// These also turn up inside food names ("petite peas", "Birds Eye"), so they only count as whole words
+const BANNED_WHOLE_WORDS = ['pet', 'pet food', 'toy', 'gum', 'bird seed', 'birdseed', 'bird food', 'wild bird'];
 
 // ============================================================================
 // EXPORTS

@@ -230,8 +230,17 @@ const PREPARED_PRODUCT_MARKERS = [
   'smoothie', 'shake', 'cordial', 'juice',
   'flavoured', 'flavored', 'infused',
   // Baby / kids
-  'pouch', 'baby', 'infant', 'toddler',
+  'pouch', 'infant', 'toddler',
 ];
+
+// "Baby" is a size for these foods. For anything else it means food for babies.
+const SOLD_YOUNG = new RegExp(
+  '\\bbaby (?:(?!food|puree|rice|cereal|formula|snack)[a-z]+ ){0,2}' + // "baby roma tomatoes", but not "baby food tomato"
+  '(?:leaf|leaves|greens|salad|spinach|kale|rocket|chard|cos|gem|lettuces?|bok|buk|pak|cabbages?|carrots?|potato(?:es)?|' +
+  'beetroots?|beets?|corn|broccoli|broccolini|cauliflowers?|cucumbers?|capsicums?|tomato(?:es)?|peas?|beans?|eggplants?|' +
+  'zucchinis?|leeks?|fennel|turnips?|radish(?:es)?|onions?|mushrooms?|capers?|asparagus|bocconcini|octopus|squid|calamari|prawns?)\\b',
+  'i'
+);
 
 
 // ============================================================================
@@ -353,6 +362,7 @@ function getPreparedProductNegatives(cleanName) {
 function isPreparedProduct(productName) {
   if (!productName) return false;
   const lower = productName.toLowerCase();
+  if (/\bbaby\b/.test(lower) && !SOLD_YOUNG.test(lower)) return true;
   return PREPARED_PRODUCT_MARKERS.some(marker => {
     // Word boundary check to avoid "chips" matching in "chipset" etc.
     const rx = new RegExp(`\\b${escapeRegex(marker)}\\b`, 'i');
