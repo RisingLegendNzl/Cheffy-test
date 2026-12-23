@@ -165,6 +165,8 @@ const MainApp = ({
     
     // Plan Persistence
     savedPlans,
+    plansState,
+    refreshSavedPlans,
     activePlanId,
     handleSavePlan,
     handleLoadPlan,
@@ -239,6 +241,7 @@ const MainApp = ({
     // Handle opening saved plans
     const handleOpenSavedPlans = () => {
         setShowSavedPlansModal(true);
+        refreshSavedPlans?.(); // for what changed on another device
     };
 
 // Close Saved Plans before navigating to Edit Profile
@@ -423,7 +426,7 @@ const handleEditProfileClean = useCallback(() => {
                         <SuccessModal
                 isVisible={showSuccessModal}
                 title="Your Plan is Ready!"
-                message={`${Number(formData.days) === 1 ? 'A day' : `${formData.days} days`} of meals, weighed out for your goal.`}
+                message={`${Number(mealPlan?.length || formData.days) === 1 ? 'A day' : `${mealPlan?.length || formData.days} days`} of meals, weighed out for your goal.`}
                 stats={planStats}
                 onViewPlan={async (planName) => {
                     // Save the plan using the user-provided name, then navigate
@@ -504,6 +507,8 @@ const handleEditProfileClean = useCallback(() => {
                 isOpen={showSavedPlansModal}
                 onClose={() => setShowSavedPlansModal(false)}
                 savedPlans={savedPlans || []}
+                plansState={plansState}
+                onRetry={refreshSavedPlans}
                 activePlanId={mealPlan?.length > 0 ? activePlanId : null}
                 onLoadPlan={handleLoadPlan}
                 onDeletePlan={handleDeletePlan}

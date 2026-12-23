@@ -1,0 +1,4 @@
+/* Tailwind's reset and the classes the app uses: see tailwind.config.js. It goes last in index.jsx, after prep.css. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

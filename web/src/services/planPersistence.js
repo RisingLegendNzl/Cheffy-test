@@ -1,340 +1,169 @@
 // web/src/services/planPersistence.js
-// Service layer for meal plan persistence.
-// Handles API validation calls and Firestore operations.
+// The user's saved plans in Firestore, at plans/<user>/saved_plans/<plan>.
+//
+// A plan is a few hundred KB, so whole ones only travel when they have to: up when a plan is saved, and down when it's opened
+// on a device that doesn't have it. The list, a new name and which plan is open take a few bytes each.
 
-import { collection, doc, setDoc, getDoc, getDocs, deleteDoc, query, orderBy } from 'firebase/firestore';
+import { collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, writeBatch } from 'firebase/firestore';
 
-const API_BASE = import.meta.env.VITE_API_BASE || '';
+const PLANS = 'saved_plans';
+const LIST_TIMEOUT_MS = 20000;
 
-/**
- * Validate request with backend before performing Firestore operation.
- * @param {string} action - Action to validate
- * @param {string} userId - User ID
- * @param {object} payload - Additional data for validation
- * @returns {Promise<boolean>} Whether validation succeeded
- */
-const validateWithBackend = async (action, userId, payload = {}) => {
-    try {
-        const response = await fetch(`${API_BASE}/api/plans`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                action,
-                userId,
-                ...payload
-            })
-        });
+const planRef = (db, userId, planId) => doc(db, 'plans', userId, PLANS, planId);
 
-        if (!response.ok) {
-            const errorData = await response.json();
-            console.error('[PLAN_SERVICE] Validation failed:', errorData);
-            return false;
-        }
+function needs(given) {
+    const missing = Object.keys(given).filter((name) => !given[name]);
+    if (missing.length > 0) throw new Error(`Missing ${missing.join(' and ')}`);
+}
 
-        return true;
-    } catch (error) {
-        console.error('[PLAN_SERVICE] Validation error:', error);
-        return false;
-    }
-};
+// ── Saving ──
 
-/**
- * Save a meal plan to Firestore (manual, user-triggered).
- * Includes backend validation before writing.
- */
-export const savePlan = async ({
-    userId,
-    db,
-    planName,
-    mealPlan,
-    results,
-    uniqueIngredients,
-    formData,
-    nutritionalTargets
-}) => {
-    if (!userId || !db) {
-        throw new Error('Missing userId or database instance');
-    }
-
-    if (!mealPlan || mealPlan.length === 0) {
-        throw new Error('Cannot save empty meal plan');
-    }
-
-    const planData = {
-        mealPlan,
-        results: results || {},
-        uniqueIngredients: uniqueIngredients || [],
-        formData: formData || {},
-        nutritionalTargets: nutritionalTargets || {}
-    };
-
-    // Validate with backend
-    const isValid = await validateWithBackend('save', userId, { planData, planName });
-    if (!isValid) {
-        throw new Error('Plan validation failed');
-    }
-
-    // Generate plan ID and save to Firestore
-    const planId = `plan_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    const planDoc = {
-        planId,
+/** A plan the way it's saved. It's the one on screen, so it's the open one from the start. */
+export function planToSave({ planName, mealPlan, results, uniqueIngredients, formData, nutritionalTargets }) {
+    if (!mealPlan || mealPlan.length === 0) throw new Error('Cannot save empty meal plan');
+    // Through JSON, because Firestore turns down a plan with an undefined value in it
+    return JSON.parse(JSON.stringify({
+        planId: `plan_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
         name: planName || `Plan ${new Date().toLocaleDateString()}`,
+        days: mealPlan.length,
         mealPlan,
         results: results || {},
         uniqueIngredients: uniqueIngredients || [],
         formData: formData || {},
         nutritionalTargets: nutritionalTargets || {},
         createdAt: new Date().toISOString(),
-        isActive: false
-    };
-
-    const planRef = doc(db, 'plans', userId, 'saved_plans', planId);
-    await setDoc(planRef, planDoc);
-
-    console.log('[PLAN_SERVICE] Plan saved successfully:', planId);
-    return planDoc;
-};
+        isActive: true,
+    }));
+}
 
 /**
- * Auto-save a meal plan to Firestore without backend validation.
- * Used programmatically after generation completes or after recovery.
- * Skips the validation round-trip since the plan was just generated.
- *
- * All data fields are passed explicitly by the caller -- this function
- * does NOT read from React state or closures.
- *
- * PERSISTENCE FIX: Includes a single retry on Firestore write failure.
+ * Saves a plan. Saving the same one twice leaves one.
+ * @param {string[]} [options.open] - The plans that were open until now
  */
-export const autoSavePlan = async ({
-    userId,
-    db,
-    planName,
-    mealPlan,
-    results,
-    uniqueIngredients,
-    formData,
-    nutritionalTargets
-}) => {
-    if (!userId || !db) {
-        console.warn('[PLAN_SERVICE] autoSavePlan skipped: missing userId or db');
-        return null;
-    }
-
-    if (!mealPlan || mealPlan.length === 0) {
-        console.warn('[PLAN_SERVICE] autoSavePlan skipped: empty meal plan');
-        return null;
-    }
-
-    const planId = `plan_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    const planDoc = {
-        planId,
-        name: planName || `Plan - ${new Date().toLocaleDateString()}`,
-        mealPlan,
-        results: results || {},
-        uniqueIngredients: uniqueIngredients || [],
-        formData: formData || {},
-        nutritionalTargets: nutritionalTargets || {},
-        createdAt: new Date().toISOString(),
-        isActive: true
-    };
-
-    const MAX_RETRIES = 1;
-    let lastError = null;
-
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+export async function savePlan({ userId, db, plan, open = [] }) {
+    needs({ userId, db, plan });
+    const others = open.filter((id) => id !== plan.planId);
+    if (others.length > 0) {
         try {
-            const planRef = doc(db, 'plans', userId, 'saved_plans', planId);
-            await setDoc(planRef, planDoc);
-            console.log('[PLAN_SERVICE] Auto-saved plan:', planId, attempt > 0 ? `(retry ${attempt})` : '');
-            return planDoc;
+            const batch = writeBatch(db);
+            batch.set(planRef(db, userId, plan.planId), plan);
+            others.forEach((id) => batch.update(planRef(db, userId, id), { isActive: false }));
+            await batch.commit();
+            return;
         } catch (error) {
-            lastError = error;
-            console.warn(`[PLAN_SERVICE] autoSavePlan attempt ${attempt + 1} failed:`, error.message);
-            if (attempt < MAX_RETRIES) {
-                // Brief delay before retry
-                await new Promise(r => setTimeout(r, 1000));
-            }
+            if (error.code !== 'not-found') throw error; // the other one was deleted on another device
         }
     }
+    await setDoc(planRef(db, userId, plan.planId), plan);
+}
 
-    console.error('[PLAN_SERVICE] autoSavePlan failed after retries:', lastError);
-    return null;
-};
+// ── The list ──
 
-/**
- * Load a meal plan from Firestore.
- */
-export const loadPlan = async ({ userId, db, planId }) => {
-    if (!userId || !db || !planId) {
-        throw new Error('Missing required parameters');
-    }
+const LIST_FIELDS = ['planId', 'name', 'createdAt', 'isActive', 'days', 'formData.days'];
 
-    // Validate with backend
-    const isValid = await validateWithBackend('load', userId, { planId });
-    if (!isValid) {
-        throw new Error('Plan load validation failed');
-    }
+/** A value in Firestore's own format: { stringValue: "Week 1" } → "Week 1" */
+function valueOf(field) {
+    const [[type, value] = []] = Object.entries(field || {});
+    if (type === 'mapValue') return Object.fromEntries(Object.entries(value.fields || {}).map(([name, inner]) => [name, valueOf(inner)]));
+    if (type === 'integerValue') return Number(value);
+    return type === 'nullValue' ? null : value;
+}
 
-    // Load from Firestore
-    const planRef = doc(db, 'plans', userId, 'saved_plans', planId);
-    const planSnap = await getDoc(planRef);
-
-    if (!planSnap.exists()) {
-        throw new Error('Plan not found');
-    }
-
-    console.log('[PLAN_SERVICE] Plan loaded successfully:', planId);
-    return planSnap.data();
-};
+const forList = ({ planId, name, createdAt, isActive, days, formData, mealPlan }, more) => ({
+    planId, name, createdAt, isActive: Boolean(isActive), days: Number(days) || mealPlan?.length || Number(formData?.days) || 0, ...more,
+});
 
 /**
- * List all saved plans for a user.
+ * Asks Firestore for a few fields of every plan. Its package for the browser can't do that and always downloads all of them
+ * whole, which made everything that has to do with saved plans slow.
  */
-export const listPlans = async ({ userId, db }) => {
-    if (!userId || !db) {
-        throw new Error('Missing userId or database instance');
-    }
+async function askForList({ userId, db, auth }) {
+    const { projectId } = db.app.options;
+    await auth.authStateReady?.();
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw Object.assign(new Error('not signed in'), { isFinal: true });
 
-    // Validate with backend
-    const isValid = await validateWithBackend('list', userId);
-    if (!isValid) {
-        throw new Error('Plan list validation failed');
-    }
-
-    // Query Firestore
-    const plansRef = collection(db, 'plans', userId, 'saved_plans');
-    const q = query(plansRef, orderBy('createdAt', 'desc'));
-    const querySnapshot = await getDocs(q);
-
-    const plans = [];
-    querySnapshot.forEach((docSnap) => {
-        plans.push(docSnap.data());
-    });
-
-    console.log('[PLAN_SERVICE] Plans listed:', plans.length);
-    return plans;
-};
-
-/**
- * Delete a saved plan.
- */
-export const deletePlan = async ({ userId, db, planId }) => {
-    if (!userId || !db || !planId) {
-        throw new Error('Missing required parameters');
-    }
-
-    // Validate with backend
-    const isValid = await validateWithBackend('delete', userId, { planId });
-    if (!isValid) {
-        throw new Error('Plan deletion validation failed');
-    }
-
-    // Delete from Firestore
-    const planRef = doc(db, 'plans', userId, 'saved_plans', planId);
-    await deleteDoc(planRef);
-
-    console.log('[PLAN_SERVICE] Plan deleted successfully:', planId);
-};
-
-/**
- * Rename an existing saved plan.
- * Only updates the `name` field -- all other data and the planId remain unchanged.
- */
-export const renamePlan = async ({ userId, db, planId, newName }) => {
-    if (!userId || !db || !planId) {
-        throw new Error('Missing required parameters');
-    }
-
-    if (!newName || !newName.trim()) {
-        throw new Error('Plan name cannot be empty');
-    }
-
-    // Validate with backend
-    const isValid = await validateWithBackend('rename', userId, { planId, planName: newName.trim() });
-    if (!isValid) {
-        throw new Error('Plan rename validation failed');
-    }
-
-    // Load current plan doc, update name only
-    const planRef = doc(db, 'plans', userId, 'saved_plans', planId);
-    const planSnap = await getDoc(planRef);
-
-    if (!planSnap.exists()) {
-        throw new Error('Plan not found');
-    }
-
-    const existing = planSnap.data();
-    await setDoc(planRef, {
-        ...existing,
-        name: newName.trim()
-    });
-
-    console.log('[PLAN_SERVICE] Plan renamed successfully:', planId, '→', newName.trim());
-};
-
-/**
- * Set a plan as active. Clears the isActive flag on all other plans.
- */
-export const setActivePlan = async ({ userId, db, planId }) => {
-    if (!userId || !db) {
-        throw new Error('Missing userId or database instance');
-    }
-
-    // Validate with backend
-    const isValid = await validateWithBackend('set-active', userId, { planId });
-    if (!isValid) {
-        throw new Error('Set active plan validation failed');
-    }
-
-    // Get all plans and update isActive flag
-    const plansRef = collection(db, 'plans', userId, 'saved_plans');
-    const querySnapshot = await getDocs(plansRef);
-
-    const updatePromises = [];
-    querySnapshot.forEach((planDoc) => {
-        const data = planDoc.data();
-        const shouldBeActive = data.planId === planId;
-        if (data.isActive !== shouldBeActive) {
-            updatePromises.push(
-                setDoc(doc(db, 'plans', userId, 'saved_plans', data.planId), {
-                    ...data,
-                    isActive: shouldBeActive
-                })
-            );
-        }
-    });
-
-    await Promise.all(updatePromises);
-    console.log('[PLAN_SERVICE] Active plan set:', planId);
-};
-
-/**
- * Get the currently active plan.
- */
-export const getActivePlan = async ({ userId, db }) => {
-    if (!userId || !db) {
-        return null;
-    }
-
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), LIST_TIMEOUT_MS);
     try {
-        const plansRef = collection(db, 'plans', userId, 'saved_plans');
-        const querySnapshot = await getDocs(plansRef);
-
-        let activePlan = null;
-        querySnapshot.forEach((docSnap) => {
-            const data = docSnap.data();
-            if (data.isActive) {
-                activePlan = data;
-            }
+        const response = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/plans/${encodeURIComponent(userId)}:runQuery`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                structuredQuery: {
+                    select: { fields: LIST_FIELDS.map((fieldPath) => ({ fieldPath })) },
+                    from: [{ collectionId: PLANS }],
+                    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+                },
+            }),
+            signal: stop.signal,
         });
-
-        if (activePlan) {
-            console.log('[PLAN_SERVICE] Active plan found:', activePlan.planId);
-        }
-
-        return activePlan;
-    } catch (error) {
-        console.error('[PLAN_SERVICE] Error getting active plan:', error);
-        return null;
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        return (await response.json()).filter((row) => row.document).map(({ document, readTime }) => {
+            const age = Date.parse(readTime) - Date.parse(document.updateTime);
+            return forList({ planId: document.name.split('/').pop(), ...valueOf({ mapValue: document }) }, Number.isFinite(age) ? { age } : {});
+        });
+    } finally {
+        clearTimeout(timer);
     }
-};
+}
+
+/**
+ * The saved plans without what's in them, the newest first.
+ * @returns {Promise<{ planId, name, createdAt, isActive, days, age }[]>} age: how long ago it last changed, in ms. Left out
+ *   when that isn't known.
+ */
+export async function listPlans({ userId, db, auth }) {
+    needs({ userId, db, auth });
+    try {
+        return await askForList({ userId, db, auth });
+    } catch (error) {
+        if (error.isFinal) throw error;
+        console.warn('[PLAN_SERVICE] The short list didn\'t work, so all plans are downloaded whole:', error.message);
+        const found = await getDocs(query(collection(db, 'plans', userId, PLANS), orderBy('createdAt', 'desc')));
+        if (found.metadata?.fromCache) throw new Error('offline'); // it answers with an empty list then
+        return Object.assign(found.docs.map((one) => forList({ planId: one.id, ...one.data() })), { slow: error.message });
+    }
+}
+
+// ── One plan ──
+
+export async function loadPlan({ userId, db, planId }) {
+    needs({ userId, db, planId });
+    const found = await getDoc(planRef(db, userId, planId));
+    if (!found.exists()) throw new Error('Plan not found');
+    return found.data();
+}
+
+export async function deletePlan({ userId, db, planId }) {
+    needs({ userId, db, planId });
+    await deleteDoc(planRef(db, userId, planId));
+}
+
+export async function renamePlan({ userId, db, planId, newName }) {
+    needs({ userId, db, planId });
+    if (!newName?.trim()) throw new Error('Plan name cannot be empty');
+    await updateDoc(planRef(db, userId, planId), { name: newName.trim() });
+}
+
+/**
+ * Makes a plan the open one, and closes the rest.
+ * @param {string[]} [options.open] - The plans that are open now, when that's known
+ */
+export async function setActivePlan({ userId, db, auth, planId, open }) {
+    needs({ userId, db, planId });
+    const change = async (isOpen) => {
+        const batch = writeBatch(db);
+        batch.update(planRef(db, userId, planId), { isActive: true });
+        isOpen.filter((id) => id !== planId).forEach((id) => batch.update(planRef(db, userId, id), { isActive: false }));
+        await batch.commit();
+    };
+    if (open) {
+        try {
+            await change(open);
+            return;
+        } catch (error) {
+            if (error.code !== 'not-found') throw error; // one of them was deleted on another device
+        }
+    }
+    await change((await listPlans({ userId, db, auth })).filter((plan) => plan.isActive).map((plan) => plan.planId));
+}

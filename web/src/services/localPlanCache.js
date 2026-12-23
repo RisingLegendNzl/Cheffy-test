@@ -182,6 +182,15 @@ export function getCachedPlan() {
 }
 
 /**
+ * Which plan that is and when it was kept, without reading the plan itself.
+ *
+ * @returns {{ savedAt: string, planId: string|null, planName: string|null } | null}
+ */
+export function getCachedMeta() {
+    return readStorage(localStorage, KEYS.PLAN_META, null);
+}
+
+/**
  * Clear cached plan data from localStorage.
  */
 export function clearCachedPlan() {

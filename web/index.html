@@ -7,29 +7,12 @@
     <title>Cheffy Plan</title>
     <meta name="theme-color" content="#1f3552" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <!-- Signing in and the saved plans, while the app itself is still loading -->
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bitter:wght@700;800;900&family=Figtree:wght@400;500;600;700;800&family=Permanent+Marker&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      // The kitchen palette under Tailwind's usual names, so classes like bg-indigo-600 match the rest
-      (() => {
-        const steps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900];
-        const scale = (...hex) => Object.fromEntries(steps.map((step, i) => [step, hex[i]]));
-        const navy = scale('#eef3f8', '#dbe5ef', '#b9cbdd', '#8faac6', '#5f82a6', '#2d4b72', '#1f3552', '#182b44', '#14233a', '#0f1b2d');
-        if (window.tailwind) tailwind.config = {
-          theme: {
-            extend: {
-              colors: {
-                indigo: navy, purple: navy, violet: navy,
-                gray: scale('#f4f7f5', '#e8eeeb', '#d5ddd9', '#c3cec9', '#8a9a93', '#5d6b64', '#4a5851', '#35423c', '#243029', '#17221d'),
-              },
-              fontFamily: { sans: ['Figtree', 'system-ui', 'sans-serif'] },
-            },
-          },
-        };
-      })();
-    </script>
     <style>
       body { margin: 0; font-family: 'Figtree', system-ui, sans-serif; }
     </style>

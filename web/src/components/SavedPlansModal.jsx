@@ -1,5 +1,6 @@
 // web/src/components/SavedPlansModal.jsx
 // Plans the user has saved: load, rename or delete them. Every plan can be loaded, the open one included.
+// plansState: 'loading' until the list is there, then 'ready', or 'failed'. waiting: a plan that's still being saved.
 
 import React, { useState, useRef, useEffect } from 'react';
 import { Trash2, Pencil, Check, X } from 'lucide-react';
@@ -11,6 +12,8 @@ const SavedPlansModal = ({
     isOpen,
     onClose,
     savedPlans,
+    plansState = 'ready',
+    onRetry,
     activePlanId,
     onLoadPlan,
     onDeletePlan,
@@ -110,7 +113,18 @@ const SavedPlansModal = ({
 
     return (
         <Sheet label="My saved plans" onClose={onClose} title={<h2 className="ps-sheet-title">My Saved Plans</h2>}>
-            {(!savedPlans || savedPlans.length === 0) ? (
+            {plansState === 'failed' && (
+                <div className="ps-note is-bad" role="alert" style={{ marginBottom: 14 }}>
+                    <p style={{ margin: 0 }}><b>Your saved plans couldn't be loaded.</b> They're still in your account. Check your connection and try again.</p>
+                    <button type="button" className="ps-btn is-red" onClick={() => onRetry?.()}>Try again</button>
+                </div>
+            )}
+            {(!savedPlans || savedPlans.length === 0) ? plansState === 'failed' ? null : plansState === 'loading' ? (
+                <div className="ps-card ps-empty" role="status">
+                    <Cheffy size={132} lifting />
+                    <p>Getting your saved plans…</p>
+                </div>
+            ) : (
                 <div className="ps-card ps-empty">
                     <Cheffy size={132} />
                     <p>No saved plans yet. Make a plan and give it a name to keep it here.</p>
@@ -155,6 +169,7 @@ const SavedPlansModal = ({
                                                 ? new Date(plan.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
                                                 : 'Unknown date'}
                                             {days > 0 && `, ${days} ${days === 1 ? 'day' : 'days'}`}
+                                            {plan.waiting && ', still being saved'}
                                         </p>
                                         {isActive && <p className="ps-plan-now">Open now</p>}
                                     </div>

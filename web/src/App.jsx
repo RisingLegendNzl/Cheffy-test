@@ -3,7 +3,7 @@ import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 
 // --- Firebase Imports ---
 import { initializeApp } from 'firebase/app';
-import { getAuth, onAuthStateChanged, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { initializeAuth, onAuthStateChanged, browserLocalPersistence, indexedDBLocalPersistence } from 'firebase/auth';
 import { getFirestore, setLogLevel } from 'firebase/firestore';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 
@@ -17,13 +17,31 @@ import { useResponsive } from './hooks/useResponsive';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { Cheffy } from './prep/brand';
 
-// --- PERSISTENCE FIX: Import cache cleanup ---
+// --- What this device keeps, for signing out ---
 import { clearAll as clearLocalPlanCache } from './services/localPlanCache';
+import { dropAllPlans } from './services/keptPlans';
 
 // --- Firebase Config variables ---
 let firebaseConfig = null;
 let firebaseInitializationError = null;
 let globalAppId = 'default-app-id';
+
+// The account that's signed in on this device and has finished its setup. Its app opens straight away, while Firebase is
+// still checking the session. When that turns out to be over, the landing page comes up instead.
+const ACCOUNT_KEY = 'cheffy:account';
+const accountHere = () => {
+    try { return localStorage.getItem(ACCOUNT_KEY) || null; } catch { return null; }
+};
+const setAccountHere = (uid) => {
+    try {
+        if (uid) localStorage.setItem(ACCOUNT_KEY, uid);
+        else localStorage.removeItem(ACCOUNT_KEY);
+    } catch { /* it's looked up again next time */ }
+};
+
+// Accounts from before the setup step have no record of it. One made just now may still get one.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const isOlderAccount = (user) => Date.now() - Date.parse(user.metadata?.creationTime || '') > DAY_MS;
 
 // --- MAIN APP COMPONENT ---
 const App = () => {
@@ -36,8 +54,8 @@ const App = () => {
     // --- Firebase State ---
     const [auth, setAuth] = useState(null);
     const [db, setDb] = useState(null);
-    const [userId, setUserId] = useState(null);
-    const [isAuthReady, setIsAuthReady] = useState(false);
+    const [userId, setUserId] = useState(accountHere);
+    const [isAuthReady, setIsAuthReady] = useState(() => Boolean(accountHere()));
     const [appId, setAppId] = useState('default-app-id');
 
     // --- New User Onboarding State ---
@@ -85,7 +103,9 @@ const App = () => {
                 firebaseConfig = parsedConfig;
 
                 const app = initializeApp(parsedConfig);
-                const authInstance = getAuth(app);
+                // Sessions survive page reloads. Not getAuth(): that also gets ready for signing in with a pop-up, which Cheffy
+                // doesn't have, and on phones the whole app waits for it.
+                const authInstance = initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] });
                 const dbInstance = getFirestore(app);
 
                 // Suppress verbose Firestore logs in production
@@ -94,15 +114,16 @@ const App = () => {
                 setAuth(authInstance);
                 setDb(dbInstance);
 
-                // Set persistence to local so sessions survive page reloads
-                setPersistence(authInstance, browserLocalPersistence).catch(err => {
-                    console.warn("[FIREBASE] Failed to set persistence:", err);
-                });
-
                 const unsubscribe = onAuthStateChanged(authInstance, async (user) => {
                     if (user) {
                         console.log("[FIREBASE] User authenticated:", user.uid);
                         setUserId(user.uid);
+
+                        // Finished the setup, on this device or in an earlier visit. It stays that way, so it isn't asked again.
+                        if (accountHere() === user.uid) {
+                            setIsAuthReady(true);
+                            return;
+                        }
 
                         // --- NEW USER DETECTION ---
                         // Check the 'users' Firestore document to determine if profile setup is complete.
@@ -122,6 +143,7 @@ const App = () => {
                                 } else {
                                     // Returning user who already completed setup
                                     console.log("[ONBOARDING] Returning user — profile setup already complete.");
+                                    setAccountHere(user.uid);
                                     setIsNewUser(false);
                                     setProfileSetupComplete(true);
                                 }
@@ -129,6 +151,7 @@ const App = () => {
                                 // No user doc at all (edge case: legacy user or doc not created)
                                 // Treat as returning user — don't block them
                                 console.log("[ONBOARDING] No user doc found — treating as returning user.");
+                                if (isOlderAccount(user)) setAccountHere(user.uid);
                                 setIsNewUser(false);
                                 setProfileSetupComplete(true);
                             }
@@ -140,15 +163,13 @@ const App = () => {
                         }
                     } else {
                         console.log("[FIREBASE] No user signed in.");
+                        setAccountHere(null);
                         setUserId(null);
                         // Reset onboarding state on sign-out
                         setIsNewUser(false);
                         setProfileSetupComplete(true);
                     }
-                    if (!isAuthReady) {
-                        setIsAuthReady(true);
-                        console.log("[FIREBASE] Auth state ready.");
-                    }
+                    setIsAuthReady(true);
                 });
                 return () => unsubscribe();
             } catch (initError) {
@@ -226,9 +247,11 @@ const App = () => {
     }, [logic]);
 
     const handleSignOut = useCallback(async () => {
-        // ── PERSISTENCE FIX: clear local caches on sign-out ──
-        // Prevents plan data from one user leaking to the next sign-in.
+        // A plan that's still on its way to the account gets there first. Then nothing of this user stays on the device.
+        await logic.finishSaving();
         clearLocalPlanCache();
+        dropAllPlans();
+        setAccountHere(null);
 
         await logic.handleSignOut();
         setContentView('profile');
@@ -254,6 +277,7 @@ const App = () => {
             });
 
             console.log("[ONBOARDING] Profile setup marked as complete.");
+            setAccountHere(userId);
 
             // 3. Update local state
             setIsNewUser(false);
@@ -400,6 +424,8 @@ setShowProductMatchTrace={logic.setShowProductMatchTrace || (() => {})}
                     
                     // Plan Persistence - NEW
                     savedPlans={logic.savedPlans}
+                    plansState={logic.plansState}
+                    refreshSavedPlans={logic.handleListPlans}
                     activePlanId={logic.activePlanId}
                     handleSavePlan={logic.handleSavePlan}
                     handleLoadPlan={logic.handleLoadPlan}
