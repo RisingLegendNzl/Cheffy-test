@@ -13,6 +13,7 @@
 const { fetchPriceData } = require('../api/price-search.js');
 const { fetchColesCatalogData } = require('./coles-catalog-client.js');
 const { placesToLook } = require('./shop-places');
+const { fullName } = require('./shop-api');
 const { runEnhancedChecklist, chooseProduct, unitPrice } = require('./product-checker');
 const { looseTerms } = require('./loose-produce');
 const { createMatchTrace } = require('./product-match-logger');
@@ -28,10 +29,21 @@ const SHOP_IS_DOWN = 8;
 
 const quiet = () => {}; // the match trace has the reasons, so the checker's own log only repeats them
 
-/** One search the way Cheffy did before, as { results } or { error }. */
-async function plainSearch(store, query, log) {
-  const search = store === 'Coles' ? fetchColesCatalogData : fetchPriceData;
-  return (await search(store, query, 1, log)).data;
+/**
+ * One search the way Cheffy did before, as { results } or { error }. Coles has two APIs for it. When the first turns Cheffy
+ * away or doesn't answer, the rest of the plan goes to the second.
+ */
+async function plainSearch(store, query, log, before) {
+  if (store === 'Coles' && !before.noCatalog) {
+    const { data } = await fetchColesCatalogData(store, query, 1, log);
+    if (data && !data.error) return data;
+    before.noCatalog = true;
+    log('The first Coles search can\'t be used. Going on with the second.', 'WARN', 'MARKET_RUN');
+  }
+  const { data } = await fetchPriceData(store, query, 1, log);
+  if (store !== 'Coles' || !data?.results) return data;
+  // This one leaves the brand out of the name
+  return { ...data, results: data.results.map((raw) => ({ ...raw, product_name: raw.product_name && fullName(raw.product_brand, raw.product_name) })) };
 }
 
 /** The usual check. What's sold out stays behind the rest. */
@@ -132,7 +144,7 @@ async function findProduct(ingredient, { store, log, shop = null, before = { fai
       if (best >= STRONG || before.failures >= SHOP_IS_DOWN) break;
       if (Date.now() > giveUpAt) { outOfTime = true; break; }
       const attempt = trace.startAttempt(type, query);
-      const answer = await plainSearch(store, query, log);
+      const answer = await plainSearch(store, query, log, before);
       if (!answer || answer.error) {
         log(`[${name}] Search failed: "${query}"`, 'WARN', 'MARKET_RUN', answer?.error);
         attempt.finalize('fetch_error', 0);

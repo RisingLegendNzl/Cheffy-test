@@ -19,7 +19,7 @@
 
 const { lookupIngredientNutrition } = require('../api/nutrition-search.js');
 const { toAsSold, normalizeToGramsOrMl } = require('./transforms.js');
-const { numbersOn } = require('./nutrition-label');
+const { numbersOn, madeUpFrom } = require('./nutrition-label');
 
 const quiet = () => {};
 
@@ -30,6 +30,8 @@ const DENSITIES = [
   [/\b(?:soy|fish|oyster|hoisin) sauce\b|\btamari\b/, 1.17], [/\b(?:sauce|passata|salsa|puree|paste)\b/, 1.08], [/\bjuice\b/, 1.04],
 ];
 
+const LIQUID = /\b(?:stock|broth|milk|juice|soup|gravy|coffee|tea|cordial|water)\b(?! (?:powder|cubes?|chocolate|biscuits?))/;
+
 /** What Cheffy's own table says about a food. There's always an answer, if only a rough one. */
 async function tableFacts(food, log = quiet) {
   const found = await lookupIngredientNutrition(food, log), name = String(food).toLowerCase().replace(/_/g, ' ');
@@ -39,6 +41,7 @@ async function tableFacts(food, log = quiet) {
     source: found.source === 'FALLBACK' ? 'estimate' : 'table',
     per: 'g',
     state: found.state === 'cooked' ? 'cooked' : found.state === 'dry' ? 'dry' : 'as_sold',
+    ...(LIQUID.test(name) && { liquid: true }),
     density: Number(found.density) || DENSITIES.find(([pattern]) => pattern.test(name))?.[1] || 1,
     kcal: 4 * protein + 9 * fat + 4 * carbs,
     protein, fat, carbs,
@@ -48,33 +51,62 @@ async function tableFacts(food, log = quiet) {
 
 const READY = /\b(?:cooked|roast(?:ed)?|smoked|bbq|barbecued?|rotisserie|microwave|steamed|heat (?:&|and) (?:eat|serve))\b/i;
 
+const STRONG = /\b(?:powder(?:ed)?|cubes?|concentrated?|condensed|dehydrated|dried|granules|paste)\b/i;
+
 /**
- * Can a food be worked out from this label?
+ * What to multiply a label's numbers by when they aren't for the food the way the plan weighs it. The difference is only
+ * water, so the label still counts: a shake is powder and water, and cooked pasta is dry pasta and water.
+ * @returns {{ times: number, per?: string, how: string, grams?: number }|null} how:
+ *   'mixed'   the label is for the food made up with water, and the plan weighs what's in the pack
+ *   'cooked'  the label is for the food once it's cooked, and the plan weighs it dry
+ *   'dry'     the other way around
+ *   'strong'  the label is for stock powder, and the plan has a cup of stock
+ */
+function waterBetween(label, numbers, table, product) {
+  const made = madeUpFrom(label);
+  if (made) return { times: made.times, per: 'g', how: label.per === 'ml' ? 'mixed' : 'cooked', grams: made.grams };
+  // The label doesn't say how much water there is. What's in the food stays the same, so its energy shows that.
+  if (!(numbers.kcal > 0 && table.kcal > 0)) return null;
+  const times = table.kcal / numbers.kcal, known = table.source === 'table';
+  if (known && table.state === 'dry' && times > 1.65 && times < 4.5) return { times, how: 'cooked' };
+  if (known && label.per === 'ml' && !table.liquid && STRONG.test(product) && times > 2.5) return { times, per: 'g', how: 'mixed' };
+  if (known && table.state === 'cooked' && !READY.test(product) && times < 0.6) return { times, how: 'dry' };
+  if (table.liquid && times < 0.4 && numbers.kcal - table.kcal > 60 && (label.per === 'g' || STRONG.test(product))) return { times, how: 'strong' };
+  return null;
+}
+
+/**
+ * What a food comes to by its label. A label that's right is always used, also when it says something else than Cheffy's
+ * table: it's for the very product that's bought.
  * @param {object|null} label
  * @param {object} table - What tableFacts() says about the food
  * @param {string} product - Its name
- * @returns {{ facts: object }|{ why: string }} why not:
+ * @returns {{ facts: object, water: object|null }|{ why: string }} water: see waterBetween(). why not:
  *   'none'     there are no numbers on it
  *   'numbers'  they don't add up
- *   'cooked'   it's for the food once it's cooked, while the plan weighs it dry
- *   'unlike'   it's nothing like this food: stock powder for a cup of stock
+ *   'mixed'    they include the milk it's made with
  */
 function readFacts(label, table, product = '') {
   if (!label?.nutrients?.length) return { why: 'none' };
   const numbers = numbersOn(label);
   if (!numbers) return { why: 'numbers' };
-  if (table.source === 'table') {
-    if (table.state === 'dry' && numbers.kcal < 0.6 * table.kcal) return { why: 'cooked' };
-    if (Math.abs(numbers.kcal - table.kcal) > 60 && (numbers.kcal > 2.5 * table.kcal || numbers.kcal < 0.3 * table.kcal)) return { why: 'unlike' };
-  }
-  return { facts: { source: 'label', per: label.per, state: table.state === 'cooked' || READY.test(product) ? 'cooked' : 'as_sold', density: table.density, ...numbers } };
+  if (madeUpFrom(label)?.withFood) return { why: 'mixed' };
+  const water = waterBetween(label, numbers, table, product), times = water?.times || 1;
+  const counted = Object.fromEntries(Object.entries(numbers).map(([kind, value]) => [kind, value * times]));
+  if (counted.protein + counted.fat + counted.carbs > 106) return { why: 'numbers' };
+  const state = table.state === 'cooked' || (!water && READY.test(product)) ? 'cooked' : 'as_sold';
+  return { facts: { source: 'label', per: water?.per || label.per, state, density: table.density, ...counted }, water };
 }
 
-/** A label with whether it's used, for the app. Null stays null. */
+/**
+ * A label with whether it's used, for the app. Null stays null. It stays the way it's printed: times, by and how say what
+ * the meals make of it (see waterBetween), by being what the numbers are per 100 of after that.
+ */
 function labelForApp(label, table, product) {
   if (!label) return null;
-  const { facts, why } = readFacts(label, table, product);
-  return facts ? { ...label, used: true, state: facts.state } : { ...label, used: false, why };
+  const { facts, water, why } = readFacts(label, table, product);
+  if (!facts) return { ...label, used: false, why };
+  return { ...label, used: true, state: facts.state, ...(water && { times: Number(water.times.toPrecision(5)), by: facts.per, how: water.how, ...(water.grams && { grams: water.grams }) }) };
 }
 
 /** An item's weight as it's eaten and as it's bought, in the g or ml it's listed in. */

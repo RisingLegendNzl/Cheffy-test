@@ -21,6 +21,7 @@ const { portionDay, gramsOf } = require('../../utils/portion-day');
 const { addSearchTerms } = require('../../utils/search-terms');
 const { findProduct, NOT_FOUND_URL } = require('../../utils/find-product');
 const { openShop } = require('../../utils/shop');
+const { productIdIn } = require('../../utils/shop-api');
 const { tableFacts, readFacts, labelForApp, weightsOf } = require('../../utils/nutrition-facts');
 
 // ============================================================================
@@ -53,19 +54,8 @@ const kv = createClient({
     token: process.env.UPSTASH_REDIS_REST_TOKEN,
 });
 
-let kvReady = !!(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
-(async () => {
-    if (kvReady) {
-        try {
-            const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('KV Ping Timeout')), 3000));
-            await Promise.race([kv.ping(), timeout]);
-        } catch (e) {
-            console.warn(`KV Connection check failed: ${e.message}`);
-            kvReady = false;
-        }
-    }
-})();
-
+// Whether it answers shows when it's used, and nothing waits for it long. A check when this file loads gave false alarms.
+const kvReady = Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 
 // ============================================================================
 // THE COPY KEPT FOR AN HOUR
@@ -448,9 +438,11 @@ async function shopForFood(food, { store, shop, before, table, log, sendEvent, g
     if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });
 
     let facts = table;
-    if (product?.product_id && Date.now() < giveUpAt + LABELS_AFTER) {
+    // A product from the searches of before has its number in the link
+    const id = product?.product_id || (product && shop?.open && productIdIn(store, product.url));
+    if (id && Date.now() < giveUpAt + LABELS_AFTER) {
         try {
-            const label = await shop.label({ id: product.product_id, size: product.size }), read = readFacts(label, table, product.name);
+            const label = await shop.label({ id, size: product.size }), read = readFacts(label, table, product.name);
             product.label = labelForApp(label, table, product.name); // null for a product without one
             facts = read.facts || table;
             log(`[${food.originalIngredient}] ${read.facts ? 'Nutrition from the label' : `Nutrition from Cheffy's table (label: ${read.why})`}`, 'INFO', 'NUTRITION');

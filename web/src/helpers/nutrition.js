@@ -23,13 +23,16 @@ export const tableRows = (facts) => IN_TABLE.map(({ of, ...row }) => ({ ...row, 
 
 export const pickedProduct = (result) => result?.allProducts?.find((product) => product?.url === result.currentSelectionURL) || null;
 
+/** A label's rows the way the meals count them: per 100g of powder, say, when the label is for the shake. See waterBetween in utils/nutrition-facts.js. */
+export const countedRows = ({ nutrients, times = 1 }) => nutrients.filter(({ per100 }) => per100 !== null).map((row) => (times === 1 ? row : { ...row, per100: row.per100 * times }));
+
 /**
  * The numbers that count for a food: { source, per, state, density, rows }. source: 'label', 'table' or 'estimate'.
  * Null for a plan from before they were kept.
  */
 export function factsOf(result) {
   const label = pickedProduct(result)?.label, table = result?.facts;
-  if (label?.used) return { source: 'label', per: label.per, state: label.state, density: table?.density || 1, rows: label.nutrients.filter(({ per100 }) => per100 !== null) };
+  if (label?.used) return { source: 'label', per: label.by || label.per, state: label.state, density: table?.density || 1, rows: countedRows(label) };
   return table ? { source: table.source, per: table.per, state: table.state, density: table.density || 1, rows: tableRows(table) } : null;
 }
 

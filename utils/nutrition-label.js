@@ -25,7 +25,7 @@ const NUTRIENTS = [
   { id: 'protein', name: 'Protein', unit: 'g', said: /^(?:total )?protein(?: total)?$/ },
   { id: 'fat', name: 'Fat, total', unit: 'g', said: /^(?:total )?fat(?: total)?$/ },
   { id: 'saturated', name: 'Saturated', unit: 'g', part: true, said: /^(?:fat )?saturated(?: fat(?:s|ty acids)?)?(?: total)?$/ },
-  { id: 'trans', name: 'Trans', unit: 'g', part: true, said: /^(?:fat )?trans(?: fat(?:s|ty acids)?)?(?: total)?$/ },
+  { id: 'trans', name: 'Trans', unit: 'g', part: true, said: /^(?:fat )?trans ?(?:fat(?:s|ty acids)?)?(?: total)?$/ },
   { id: 'polyunsaturated', name: 'Polyunsaturated', unit: 'g', part: true, said: /^(?:fat )?poly ?unsaturated(?: fat(?:s|ty acids)?)?(?: total)?$/ },
   { id: 'monounsaturated', name: 'Monounsaturated', unit: 'g', part: true, said: /^(?:fat )?mono ?unsaturated(?: fat(?:s|ty acids)?)?(?: total)?$/ },
   { id: 'cholesterol', name: 'Cholesterol', unit: 'mg', said: /^cholesterol$/ },
@@ -80,6 +80,33 @@ function servingAmount(text) {
   return value > 0 ? { value, per: unit === 'kg' || unit === 'g' ? 'g' : 'ml' } : null;
 }
 
+/** Every amount in what a serving is: "160mL (35g powder + 150mL water)" → 160 ml, 35 g and 150 ml, with the words around each. */
+const amountsIn = (text) => [...String(text || '').matchAll(/([^\d(+,/]*)(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b([^\d(+,/)]*)/gi)].map(([, before, value, unit, after]) => ({
+  value: Number(value) * (/^(?:kg|l)$/i.test(unit) ? 1000 : 1), per: /^k?g$/i.test(unit) ? 'g' : 'ml', words: `${before} ${after}`.toLowerCase(),
+})).filter(({ value }) => value > 0);
+
+/** The one the numbers are for: a serving is that much times what's in 100. */
+function amountOfNumbers(nutrients, serving) {
+  const row = nutrients.filter(({ per100, perServing }) => per100 > 0 && perServing > 0).sort((a, b) => b.per100 - a.per100)[0];
+  const counted = row ? row.perServing / row.per100 * 100 : 0;
+  return amountsIn(serving).find(({ value }) => Math.abs(value - counted) <= 0.06 * counted) || null;
+}
+
+const AS_SOLD = /\b(?:powder|dry|dried|uncooked|raw|mix|sachet|concentrate|granules|scoops?|as sold)\b/;
+
+/**
+ * Some labels are for the food once it's made up. Then this says how much of what's in the pack goes into that.
+ * @returns {{ grams: number, times: number, withFood: boolean }|null} times: from the label's numbers to those for the same
+ *   weight as sold. withFood: it's made with more than water, so the numbers aren't only for this food.
+ */
+function madeUpFrom({ nutrients, serving }) {
+  const made = amountOfNumbers(nutrients || [], serving);
+  if (!made) return null;
+  const sold = amountsIn(serving).find(({ value, per, words }) => per === 'g' && made.value >= 1.5 * value && (made.per === 'ml' || AS_SOLD.test(words)));
+  if (!sold) return null;
+  return { grams: sold.value, times: made.value / sold.value, withFood: /\b(?:milk|juice|yogh?urt|eggs?|butter|margarine)\b(?! powder)/i.test(serving) };
+}
+
 /** "74.0 G" → "74g" */
 const tidyServing = (text) => String(text || '').trim().replace(/(\d+)\.0+(?=\D|$)/g, '$1').replace(/(\d)\s+(?=(?:kg|g|ml|l)\b)/gi, '$1')
   .replace(/(\d)(KG|G|ML|L)\b/g, (_, digit, unit) => digit + unit.toLowerCase());
@@ -126,10 +153,11 @@ function labelFrom(rows, { serving, servings, size, ...rest }) {
   }
   known.sort((a, b) => NUTRIENTS.findIndex(({ id }) => id === a.id) - NUTRIENTS.findIndex(({ id }) => id === b.id));
 
+  const printedFor = one && rows.some((row) => amountOf(row.per100) && amountOf(row.perServing)) ? amountOfNumbers(known, serving) : null;
   const words = { ingredients: String(rest.ingredients || '').replace(/\s+/g, ' ').trim().slice(0, 1500), contains: unique(listOf(rest.contains)), mayContain: unique(listOf(rest.mayContain)), claims: unique(listOf(rest.claims)).slice(0, 16) };
   if (known.length === 0 && !words.ingredients && words.contains.length === 0) return null; // nothing on it
   return {
-    serving: tidyServing(serving), servings: servings > 0 ? Number(servings) : null, per,
+    serving: tidyServing(serving), servings: servings > 0 ? Number(servings) : null, per: printedFor?.per || per,
     nutrients: [...known, ...others],
     ...words,
     stars: rest.stars > 0 && rest.stars <= 5 ? Number(rest.stars) : null,
@@ -191,4 +219,4 @@ function numbersOn(label) {
   return { kcal: energy / KJ_PER_KCAL, protein, fat, carbs };
 }
 
-module.exports = { readColesLabel, readWoolworthsLabel, numbersOn, KJ_PER_KCAL };
+module.exports = { readColesLabel, readWoolworthsLabel, numbersOn, madeUpFrom, KJ_PER_KCAL };

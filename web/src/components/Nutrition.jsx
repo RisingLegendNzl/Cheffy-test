@@ -4,7 +4,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
-import { addUp, describeAmount, inKcal, inKj, tableRows } from '../helpers/nutrition';
+import { addUp, countedRows, describeAmount, inKcal, inKj, tableRows } from '../helpers/nutrition';
 
 const None = () => <span aria-hidden="true">–</span>;
 
@@ -45,9 +45,22 @@ const Fact = ({ name, children }) => <p className="ps-nip-fact"><b>{name}</b> {c
 
 // ── A product ──
 
-// Why a label's numbers aren't used
+// What the meals make of a label that's for the food with more or less water in it
+const COUNTED = {
+  mixed: ({ grams }) => `Its numbers are for the food mixed with water. Your meals weigh it as it comes out of the pack${grams ? `, and ${grams}g of that is one serving` : ''}.`,
+  cooked: () => "Its numbers are for the food once it's cooked. Your meals weigh it dry.",
+  dry: () => "Its numbers are for the food before it's cooked. Your meals weigh it cooked.",
+  strong: () => "Its numbers are for the food undiluted. Your meals have it made up with water.",
+};
+const totalsOf = (label) => {
+  const per100 = (id) => countedRows(label).find((row) => row.id === id)?.per100 || 0;
+  return { kcal: per100('energy') / 4.184, protein: per100('protein'), fat: per100('fat'), carbs: per100('carbs') };
+};
+
+// Why a label's numbers aren't used. The last two are only in plans from before labels like that were worked out.
 const WHY_NOT = {
   numbers: "Its numbers don't add up",
+  mixed: "Its numbers include the milk it's made with",
   cooked: "It's for the food once it's cooked and your meals weigh it dry",
   unlike: "Its numbers don't fit the food in your meals",
 };
@@ -97,6 +110,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
         <div className="ps-nip-more">
           {words}
           {hasDaily && <p>% of a day is for one serving, and an average adult who eats 8,700 kJ a day.</p>}
+          {label.used && COUNTED[label.how] && <p>{COUNTED[label.how](label)} That makes it {inShort(totalsOf(label))}.</p>}
           <p>This is the product's label at {store}. {instead || (label.used && inMeals && 'Your meals are worked out with it.')}</p>
         </div>
       </Label>
