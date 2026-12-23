@@ -1311,7 +1311,7 @@ module.exports = async (request, response) => {
                     
                     // This is a "dry run" to get quantities. No log needed.
                     // This function respects item.stateHint now that it is normalized
-                    const { value: gramsOrMl } = normalizeToGramsOrMl(item, () => {}); 
+                    const { value: gramsOrMl, unit: gramsOrMlUnit } = normalizeToGramsOrMl(item, () => {}); 
                     
                     const existing = ingredientMap.get(item.normalizedKey);
                     if (existing) {
@@ -1324,6 +1324,7 @@ module.exports = async (request, response) => {
                             originalIngredient: item.key, // Use the first-seen name as the "original"
                             normalizedKey: item.normalizedKey,
                             requested_total_g: gramsOrMl,
+                            requested_unit: gramsOrMlUnit, // 'g' or 'ml', shown next to the total in the app
                             dayRefs: new Set([day.dayNumber]),
                             stateHint: item.stateHint // MOD ZONE 1.3: Pass stateHint
                         });
@@ -2176,10 +2177,24 @@ module.exports = async (request, response) => {
         // Clean up meal objects for the frontend
         let totalCalories = 0, totalProtein = 0, totalFat = 0, totalCarbs = 0;
         
+        // The solver scales portions after the shopping totals were first summed (Phase 2),
+        // so sum them again from the final meals. Otherwise they don't match the recipes.
+        const finalNeeded = new Map(); // Map<normalizedKey, grams or ml>
+        for (const day of finalMealPlan) {
+            for (const meal of day.meals) {
+                for (const item of meal.items) {
+                    const key = normalizeKey(item.key);
+                    const { value } = normalizeToGramsOrMl(item, () => {});
+                    finalNeeded.set(key, (finalNeeded.get(key) || 0) + value);
+                }
+            }
+        }
+
         // 1. Create the final unique ingredient ARRAY (for uniqueIngredients field)
         const finalUniqueIngredients = aggregatedIngredients.map(({ normalizedKey, dayRefs, ...rest }) => {
              const priceData = priceDataMap.get(normalizedKey) || {};
              const marketResult = fullResultsMap.get(normalizedKey) || {}; // GET THE FULL RESULT
+             const needed = finalNeeded.get(normalizedKey) ?? rest.requested_total_g;
              
              // Merge market data (which contains allProducts, currentSelectionURL, source, etc.)
              // then override with the cleaner priceData structure where available.
@@ -2189,6 +2204,8 @@ module.exports = async (request, response) => {
                  dayRefs: Array.from(dayRefs), // Convert Set to Array
                  // Include ALL market result data (allProducts, currentSelectionURL, source)
                  ...marketResult,
+                 requested_total_g: needed,
+                 totalGramsRequired: needed,
                  // Include price data (overwrites for cleaner structure)
                  ...priceData
              };

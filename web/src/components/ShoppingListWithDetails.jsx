@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import IngredientCard from './IngredientCard';
 import ProductDetailModal from './ProductDetailModal';
+import { formatIngredientName } from '../helpers/humanize';
 
 // ── Helper: resolve the "selected" product from a result object ──────────
 // Priority: currentSelectionURL match → selectedIndex → first product
@@ -127,7 +128,7 @@ const ShoppingListWithDetails = ({
       return {
         id: `${normalizedKey}-${idx}`,
         normalizedKey,
-        name: item.originalIngredient || 'Unknown',
+        name: formatIngredientName(item.originalIngredient) || 'Unknown',
         price,
         size,
         cheapest: isCheapest,

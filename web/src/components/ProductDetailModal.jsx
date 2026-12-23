@@ -25,6 +25,7 @@ import {
   ChevronDown, ChevronUp, Minus, Plus, Tag,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import { formatIngredientName } from '../helpers/humanize';
 
 const MODAL_Z = 9998;
 
@@ -155,12 +156,26 @@ const ProductDetailModal = ({
   };
   const getSize = (p) => p?.size || p?.product_size || p?.package_size || null;
 
+  // e.g. $3.00 for "1.5kg" → "$0.20/100g". Null when the size has no weight or volume ("each").
+  const getPricePer100 = (price, size) => {
+    const match = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b/i.exec(size || '');
+    if (price === null || !match) return null;
+    const unit = match[3].toLowerCase();
+    const isWeight = unit === 'kg' || unit === 'g';
+    const amount = Number(match[1] || 1) * Number(match[2]) * (unit === 'kg' || unit === 'l' ? 1000 : 1);
+    if (!(amount > 0)) return null;
+    return `$${((price / amount) * 100).toFixed(2)}/100${isWeight ? 'g' : 'ml'}`;
+  };
+
   const totalGrams = result?.totalGramsRequired || 0;
-  const quantityUnits = result?.quantityUnits || '';
+  // Unit of the amount above. Not quantityUnits: that is a suggested pack ("500g Bag").
+  // Plans made before requested_unit existed fall back to the target pack's unit.
+  const totalUnit = result?.requested_unit || result?.targetSize?.unit || 'g';
 
   // Calculate total cost: unit price × quantity
   const unitPrice = getPrice(currentSelection);
   const totalCost = unitPrice !== null ? unitPrice * currentQuantity : null;
+  const pricePer100 = getPricePer100(unitPrice, getSize(currentSelection));
 
   const handleBackdropClick = (e) => {
     if (e.target === e.currentTarget) onClose();
@@ -227,7 +242,7 @@ const ProductDetailModal = ({
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}>
-                {ingredientKey}
+                {formatIngredientName(result?.originalIngredient || ingredientKey)}
               </h2>
               {result?.source && !isFailed && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px' }}>
@@ -296,7 +311,7 @@ const ProductDetailModal = ({
                       Total Needed
                     </div>
                     <div style={{ fontSize: '18px', fontWeight: 700, color: t.valueColor }}>
-                      {totalGrams > 0 ? `${Math.round(totalGrams)}${quantityUnits || 'g'}` : '—'}
+                      {totalGrams > 0 ? `${Math.round(totalGrams).toLocaleString()}${totalUnit}` : '—'}
                     </div>
                   </div>
 
@@ -386,20 +401,13 @@ const ProductDetailModal = ({
                             {getSize(currentSelection)}
                           </span>
                         )}
-                        {unitPrice !== null && getSize(currentSelection) && (
+                        {pricePer100 && (
                           <span style={{
                             background: t.unitPriceBg, color: t.unitPriceColor,
                             padding: '4px 10px', borderRadius: '6px',
                             fontSize: '12px', fontWeight: 500,
                           }}>
-                            {(() => {
-                              const sizeStr = getSize(currentSelection);
-                              const sizeNum = parseFloat(sizeStr);
-                              if (!isNaN(sizeNum) && sizeNum > 0) {
-                                return `$${(unitPrice / sizeNum * 100).toFixed(2)}/100g`;
-                              }
-                              return '';
-                            })()}
+                            {pricePer100}
                           </span>
                         )}
                       </div>
