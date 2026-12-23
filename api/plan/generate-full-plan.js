@@ -3,8 +3,8 @@
 //
 // 1. An AI chooses the meals, all days at once (utils/plan-prompts.js, utils/ask-ai.js).
 // 2. Code sets the portions to the day's calories, protein, fat and carbs (utils/portion-day.js).
-// 3. Side by side: the foods are found and priced at the store (utils/find-product.js), and an AI writes the recipes.
-//    Both get the final amounts.
+// 3. Side by side: the foods are found and priced (utils/find-product.js), in the saved product list of the store if there
+//    is one and with a search if not, and an AI writes the recipes. Both get the final amounts.
 // 4. The plan goes to the app. A copy is kept for an hour, for when the connection dropped (api/plan/status.js).
 
 const crypto = require('crypto');
@@ -19,6 +19,7 @@ const { tidyMeals } = require('../../utils/tidy-meals');
 const { portionDay, gramsOf } = require('../../utils/portion-day');
 const { addSearchTerms } = require('../../utils/search-terms');
 const { findProduct, NOT_FOUND_URL } = require('../../utils/find-product');
+const { loadList } = require('../../utils/product-list');
 
 // ============================================================================
 // SETTINGS
@@ -412,14 +413,15 @@ function listFoods(dayPlans) {
 }
 
 /** Finds and prices each food. The answers go to the app as they come in. */
-function shopFor(foods, { store, log, sendEvent, giveUpAt }) {
-    const shop = { failures: 0 };
+async function shopFor(foods, { store, saved, log, sendEvent, giveUpAt }) {
+    const shop = { failures: 0 }, list = await saved;
+    if (list) log(`Looking in ${list.products.length} saved ${store} products first.`, 'INFO', 'MARKET_RUN');
     return mapAtMost(addSearchTerms(foods, store), SEARCHES_AT_ONCE, async (food) => {
         const key = food.normalizedKey;
         sendEvent('ingredient:searching', { key });
         let result;
         try {
-            result = await findProduct(food, { store, log, shop, giveUpAt });
+            result = await findProduct(food, { store, log, list, shop, giveUpAt });
         } catch (error) {
             log(`Looking for "${food.originalIngredient}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
             result = { ...food, source: 'error', error: error.message, allProducts: [], currentSelectionURL: NOT_FOUND_URL };
@@ -585,6 +587,7 @@ module.exports = async (request, response) => {
 
         const days = Math.min(7, Math.max(1, parseInt(formData.days, 10) || 7));
         const models = modelsFor(preferredModel, log);
+        const saved = loadList(store, log); // read while the meals are chosen
         const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3);
         log(`Planning ${days} days with ${models.join(', then ')}.`, 'INFO', 'SYSTEM');
 
@@ -606,7 +609,7 @@ module.exports = async (request, response) => {
         const foods = listFoods(dayPlans);
         sendEvent('shopping:list', { items: foods.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
         const recipes = writeRecipes(dayPlans, { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
-        const ingredients = await phase('market', `Finding ${foods.length} foods at ${store}...`, () => shopFor(foods, { store, log, sendEvent, giveUpAt: startedAt + LAST_SEARCH_AT }));
+        const ingredients = await phase('market', `Finding ${foods.length} foods at ${store}...`, () => shopFor(foods, { store, saved, log, sendEvent, giveUpAt: startedAt + LAST_SEARCH_AT }));
         await phase('writer', 'Writing the last recipes...', () => recipes);
 
         // 4. The plan

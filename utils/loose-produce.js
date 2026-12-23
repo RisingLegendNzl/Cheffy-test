@@ -8,6 +8,7 @@
  * 2. It's sold "each", so how many to buy depends on what one weighs.
  * 3. Some of it is priced per kilo but labelled with the step it's sold in: 12.50, "per 200g". So are fish and
  *    meat from the counter.
+ * 4. A pack of meat that weighs "1.5kg - 2.2kg" is labelled with the price of the heaviest.
  */
 
 'use strict';
@@ -106,7 +107,8 @@ function piecesIn(size) {
  * @param {string} ingredient
  * @param {boolean} plain - The product is the ingredient itself. A 5 pack of banana bread isn't 5 bananas.
  * @returns {{ price: number, size: string, pack_grams: number, unit_price_per_100: number }|null}
- *   Null for an ordinary pack. pack_grams is an estimate for anything sold by the piece.
+ *   Null for an ordinary pack. pack_grams is an estimate for anything sold by the piece, and halfway for a pack that
+ *   can weigh more or less.
  */
 function looseTerms(product, ingredient, plain) {
   const price = Number(product.current_price), size = String(product.product_size || '').trim();
@@ -116,6 +118,13 @@ function looseTerms(product, ingredient, plain) {
   if (perKilo) {
     const step = perKilo[1] ? Number(perKilo[1]) * (/^kg$/i.test(perKilo[2]) ? 1000 : 1) : 100;
     return { price: Math.round(price * step / 10) / 100, size: `${step}g`, pack_grams: step, unit_price_per_100: price / 10 };
+  }
+
+  const range = /^(\d+(?:\.\d+)?)\s*(kg|g)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*(kg|g)$/i.exec(size);
+  if (range) {
+    const grams = (value, unit) => Number(value) * (/^kg$/i.test(unit) ? 1000 : 1);
+    const least = grams(range[1], range[2]), most = grams(range[3], range[4]), usual = (least + most) / 2;
+    if (most > least) return { price: Math.round(price * usual / most * 100) / 100, size, pack_grams: usual, unit_price_per_100: price / most * 100 };
   }
 
   const pieces = piecesIn(size), item = plain && pieces > 0 ? produceFor(ingredient) : null;

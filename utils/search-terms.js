@@ -151,6 +151,7 @@ const PROTEIN_NOT = 'bar, shake, cookie, ball, water, crisps, chips, yoghurt, pu
  * not:    words that mean it's something else, on top of the ones for its kind.
  * own:    words from its kind's list that are fine for this one.
  * kind:   which list above, and which part of the shop it's in.
+ * group:  where it goes on the shopping list, if not with the rest of its kind.
  *
  * Words are matched whole, one or many: "berry" finds "Berries". Each can be a function of the match and the name.
  */
@@ -216,7 +217,7 @@ const FOODS = [
   { is: 'spinach(?: leaves)?', find: (m, name) => [/frozen/.test(name) ? 'frozen spinach' : 'baby spinach'], need: ['spinach'], not: (m, name) => `ricotta, cheese, fetta, filo${/frozen/.test(name) ? '' : ', frozen'}`, kind: (m, name) => (/frozen/.test(name) ? 'frozen' : 'veg') },
   { is: '(?:cherry|grape) tomato(?:es)?', find: ['cherry tomatoes'], need: ['tomato', ['cherry', 'grape', 'cocktail', 'solanato', 'medley', 'perino', 'snacking']], not: 'canned, sundried', kind: 'veg' },
   { is: '(?:canned |diced |chopped |crushed )+tomato(?:es)?', find: ['diced tomatoes', 'crushed tomatoes'], need: ['tomato', ['diced', 'chopped', 'crushed', 'peeled', 'polpa', 'canned']], not: 'paste, ketchup, passata, sundried, semi, salsa, tuna, bean, baked, spaghetti, garlic, chilli, basil, onion', kind: 'pantry' },
-  { is: '(?:sun|semi)[- ]?dried tomato(?:es)?', find: ['sundried tomatoes', 'semi dried tomatoes'], need: ['tomato', ['sundried', 'sun dried', 'sun-dried', 'semi dried', 'semi-dried', 'semidried']], not: 'pesto', own: 'dried, oil', kind: 'deli' },
+  { is: '(?:sun|semi)[- ]?dried tomato(?:es)?', find: ['sundried tomatoes', 'semi dried tomatoes'], need: ['tomato', ['sundried', 'sun dried', 'sun-dried', 'semi dried', 'semi-dried', 'semidried']], not: 'pesto', own: 'dried, oil', kind: 'deli', group: 'pantry' },
   { is: 'baby corn(?: spears?)?', find: ['baby corn'], need: ['baby', 'corn'], not: 'cob, kernels, creamed', kind: 'veg' },
   { is: 'corn cobs|corn', unless: /canned|frozen/, find: ['corn cobs', 'corn'], need: ['corn', ['cob', 'corn cob', 'sweet corn', 'sweetcorn', 'corn sweet']], not: 'mini, kernels, thins, starch, popcorn, flakes, creamed, tortilla, tuna, baby', kind: 'veg' },
   { is: 'corn(?: kernels?)?', find: (m, name) => [/frozen/.test(name) ? 'frozen corn kernels' : 'corn kernels'], need: ['corn', ['kernel', 'super sweet', 'supersweet']], not: 'thins, starch, popcorn, flakes, creamed, tortilla, tuna, peas, carrot, capsicum', kind: (m, name) => (/frozen/.test(name) ? 'frozen' : 'pantry') },
@@ -263,7 +264,7 @@ const FOODS = [
   { is: '(?:red )?(black|kidney|cannellini|butter|pinto|borlotti|broad|white|navy|baked) beans?', find: (m) => [`${m[1]} beans`], need: (m) => [m[1], 'bean'], not: 'stir, patties, burger, spaghetti, coffee, jelly, ham, mexican, sausages', own: (m) => (m[1] === 'baked' ? 'canned, tomato, sauce' : 'canned'), kind: 'pantry' },
   { is: '(?:(?:three|four|3|4|five) )?(?:mixed beans?|bean mix)', find: ['four bean mix'], need: ['bean', ['mix', 'mixed']], not: 'chilli, mexican, coffee, soup', kind: 'pantry' },
   { is: '(?:firm |silken |soft |smoked )*tofu', find: (m, name) => [/silken|soft/.test(name) ? 'silken tofu' : 'firm tofu'], need: ['tofu'], not: 'puffs, noodles, marinated, honey, satay, japanese, dessert, crumbed, burger', kind: 'veg' },
-  { is: '(?:basil )?(tempeh|falafel|hummus|guacamole|salsa|pesto|tahini)', need: (m) => [m[1]], not: 'chips, crackers, wrap, carrot, celery, mix, pasta', own: 'dip, sauce, roasted', kind: 'deli' },
+  { is: '(?:basil )?(tempeh|falafel|hummus|guacamole|salsa|pesto|tahini)', need: (m) => [m[1]], not: 'chips, crackers, wrap, carrot, celery, mix, pasta', own: 'dip, sauce, roasted', kind: 'deli', group: (m) => (/salsa|pesto|tahini/.test(m[1]) ? 'pantry' : /hummus|guacamole/.test(m[1]) ? 'dairy' : 'veg') },
 
   // ── Nuts, seeds and protein ──
   { is: '(?:desiccated|shredded|flaked) coconut|coconut flakes', find: ['shredded coconut', 'desiccated coconut'], need: ['coconut', ['shredded', 'desiccated', 'flake', 'flaked']], not: 'yoghurt, water, milk, cream, bar, chips, chocolate, cereal, muesli', kind: 'pantry' },
@@ -376,7 +377,7 @@ function termsFor(ingredient) {
 
   // The full name first, then only the words that matter
   const searches = [...new Set([...(from(food?.find) || [name.replace(/\b(?:canned|air popped)\b ?/g, '').trim() || name]), ...(food?.find ? [] : [main.join(' ')])].filter(Boolean))];
-  return { name, searches, requiredWords: need, negativeKeywords: not, fine: [...own], category: GROUPS[kind] || 'pantry', kind };
+  return { name, searches, requiredWords: need, negativeKeywords: not, fine: [...own], category: from(food?.group) || GROUPS[kind] || 'pantry', kind };
 }
 
 // ============================================================================

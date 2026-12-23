@@ -404,6 +404,7 @@ button.ps-tick[aria-pressed="true"] { border-color: var(--ps-basil); background:
 .ps-till .ps-pane-box { flex: 1; max-width: 190px; padding: 8px 10px 7px; }
 .ps-till .ps-pane-box b { font-size: 31px; line-height: 33px; }
 .ps-till-acts { display: flex; gap: 8px; position: relative; z-index: 1; }
+.ps-price-days { margin: -6px 4px 0; font-size: 14px; line-height: 19px; font-weight: 600; color: var(--ps-muted); }
 .ps-aisle { display: flex; flex-direction: column; }
 .ps-aisle-tab { position: relative; z-index: 1; display: flex; align-self: flex-start; margin: 0 0 -13px 10px; }
 .ps-aisle-list { margin: 0; padding: 12px 12px 2px 14px; list-style: none; }
@@ -441,6 +442,8 @@ button.ps-cook-step.is-done .ps-cook-num { background: var(--ps-basil); color: #
 .ps-note-why summary::-webkit-details-marker { display: none; }
 .ps-note-why p { margin: 0 0 12px; font-weight: 500; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .ps-note .ps-btn { margin-top: 6px; }
+.ps-fill { height: 12px; border-radius: 6px; overflow: hidden; background: var(--ps-hair); }
+.ps-fill span { display: block; height: 100%; border-radius: 6px; background: var(--ps-basil); transition: width 0.5s ease; }
 .ps-facts { margin: 0; padding: 2px 16px; }
 .ps-fact { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; font-size: 15px; }
 .ps-fact + .ps-fact { border-top: 1px solid var(--ps-hair); }

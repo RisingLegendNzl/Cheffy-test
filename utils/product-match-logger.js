@@ -97,8 +97,8 @@ function createMatchTrace(ingredientKey, ingredientData) {
 
     const builder = {
         /**
-         * Start recording a query attempt (tight/normal/wide/fallback).
-         * @param {string} queryType - 'tight' | 'normal' | 'wide' | 'fallback'
+         * Start recording a query attempt.
+         * @param {string} queryType - 'list' | 'loose' | 'tight' | 'normal' | 'wide' | 'fallback'. 'list' is the saved product list.
          * @param {string} queryString - The actual query sent to the API
          * @returns {object} Attempt recorder
          */
@@ -139,14 +139,15 @@ function createMatchTrace(ingredientKey, ingredientData) {
                  * @param {number} score - The score (0-1)
                  */
                 addPassedResult(product, score) {
-                    if (attempt.scoredResults.length < MAX_SCORED_PRODUCTS_PER_QUERY) {
-                        attempt.scoredResults.push({
-                            name: product.product_name || product.name || '??',
-                            price: product.current_price || product.price || null,
-                            size: product.product_size || product.size || null,
-                            score: Math.round(score * 1000) / 1000,
-                        });
-                    }
+                    attempt.scoredResults.push({
+                        name: product.product_name || product.name || '??',
+                        price: product.current_price || product.price || null,
+                        size: product.product_size || product.size || null,
+                        score: Math.round(score * 1000) / 1000,
+                    });
+                    // Keep the best few, best first
+                    attempt.scoredResults.sort((a, b) => b.score - a.score);
+                    attempt.scoredResults.splice(MAX_SCORED_PRODUCTS_PER_QUERY);
                     attempt.passCount++;
                     if (score > attempt.bestScore) {
                         attempt.bestScore = Math.round(score * 1000) / 1000;
@@ -178,8 +179,6 @@ function createMatchTrace(ingredientKey, ingredientData) {
                     if (filteredCount !== undefined) {
                         attempt.postFilterCount = filteredCount;
                     }
-                    // Sort scored results by score descending for readability
-                    attempt.scoredResults.sort((a, b) => b.score - a.score);
                 },
             };
         },

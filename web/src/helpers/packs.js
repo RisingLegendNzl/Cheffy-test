@@ -25,7 +25,7 @@ export const isSingle = (product) => /^(1\s*)?(each|ea|bunch)$/i.test(sizeOf(pro
 export function getUnitsToBuy(result, product) {
   if (result?.userQuantity) return result.userQuantity;
   const needed = Math.round(result?.totalGramsRequired || 0);
-  const grams = parsePackSize(sizeOf(product))?.amount || product?.pack_grams; // pack_grams: see utils/loose-produce.js
+  const grams = product?.pack_grams || parsePackSize(sizeOf(product))?.amount; // pack_grams: see utils/loose-produce.js
   // What a piece weighs is an estimate, so up to a quarter of one short is near enough
   return grams ? Math.max(1, Math.ceil(needed / grams - (isSingle(product) ? 0.25 : 0))) : 1;
 }

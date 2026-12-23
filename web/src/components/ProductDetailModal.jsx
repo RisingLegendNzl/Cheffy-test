@@ -4,6 +4,7 @@
 
 import React, { useState } from 'react';
 import { ExternalLink, Minus, Plus } from 'lucide-react';
+import { shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
 import { isSingle, parsePackSize, unitName } from '../helpers/packs';
 import { Icon, TapeName, Ticket, Tub } from '../prep/pieces';
@@ -22,10 +23,10 @@ const getSize = (p) => p?.size || p?.product_size || p?.package_size || null;
 // Null when nothing says what it weighs.
 const getPricePer100 = (price, product) => {
   const pack = parsePackSize(getSize(product));
-  const { amount, unit } = pack || { amount: product.pack_grams, unit: 'g' };
+  const amount = product.pack_grams || pack?.amount, unit = pack?.unit || 'g';
   if (price === null || !amount) return null;
   const per100 = `$${((price / amount) * 100).toFixed(2)} per 100${unit}`;
-  return pack ? per100 : `About ${amount}g${isSingle(product) ? ' each' : ''}, ${per100}`;
+  return amount === pack?.amount ? per100 : `About ${Math.round(amount).toLocaleString()}g${isSingle(product) ? ' each' : ''}, ${per100}`;
 };
 
 const ProductFacts = ({ product, best }) => {
@@ -35,6 +36,7 @@ const ProductFacts = ({ product, best }) => {
       {price !== null && <Ticket>${price.toFixed(2)}</Ticket>}
       {size && <span className="ps-item-packs">{size}</span>}
       {per100 && <span className="ps-product-per">{per100}</span>}
+      {product.checked_at && <span className="ps-product-per">Price from {shortDay(product.checked_at)}</span>}
       {best && <span className="ps-tag" style={{ background: 'var(--ps-basil)', color: '#fff' }}>Cheapest per 100g</span>}
     </div>
   );

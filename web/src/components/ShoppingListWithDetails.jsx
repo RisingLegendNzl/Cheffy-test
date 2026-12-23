@@ -4,6 +4,7 @@
 
 import React, { useState, useMemo } from 'react';
 import ProductDetailModal from './ProductDetailModal';
+import { dayRange } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
 import { describeUnits, getUnitsToBuy, isSingle } from '../helpers/packs';
 import { Icon, Snap, Tape, Ticket } from '../prep/pieces';
@@ -115,6 +116,7 @@ const ShoppingListWithDetails = ({
       size: selectedProduct ? describeUnits(units, selectedProduct) : '',
       need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${result.requested_unit || result.targetSize?.unit || 'g'}` : '',
       aisle: aisleOf(item.category),
+      priceFrom: selectedProduct?.checked_at, // only for products from the saved list
     };
   }), [ingredients, results]);
 
@@ -124,6 +126,7 @@ const ShoppingListWithDetails = ({
 
   const packs = products.reduce((sum, p) => sum + (p.loose ? 0 : p.units), 0);
   const pieces = products.reduce((sum, p) => sum + (p.loose ? p.units : 0), 0);
+  const priceDays = products.map((p) => p.priceFrom).filter(Boolean);
 
   const modalProductData = useMemo(() => {
     if (!openKey) return null;
@@ -183,6 +186,7 @@ const ShoppingListWithDetails = ({
           <Snap icon="share" size={20} label="Share list" onClick={handleShare} />
         </div>
       </section>
+      {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}</p>}
 
       {aisles.map(({ name, items }, i) => {
         const shut = toggled[name] ?? SHUT_AT_FIRST.has(name);

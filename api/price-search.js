@@ -17,6 +17,7 @@
 
 const axios = require('axios');
 const { createClient } = require('@vercel/kv');
+const { updateList, updateAllLists, listStatus } = require('../utils/product-list');
 
 const kv = createClient({
     url: process.env.UPSTASH_REDIS_REST_URL,
@@ -326,14 +327,34 @@ async function fetchPriceData(store, query, page = 1, log = console.log) {
 }
 
 
-// --- Vercel Handler (UNCHANGED) ---
+// --- Vercel Handler ---
+// GET  ?store=&query=&page=  searches a store
+// GET  ?list=Woolworths      how that store's saved product list is doing (utils/product-list.js)
+// POST ?list=Woolworths      fills the list in, or checks its prices again
+// The daily job in vercel.json does the same for every list.
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
     if (req.method === 'OPTIONS') {
         return res.status(200).send();
+    }
+
+    const listLog = (message, level = 'INFO', tag = 'PRODUCT_LIST') => { console.log(`[${level}] [${tag}] ${message}`); };
+    if (req.headers?.['x-vercel-cron-schedule'] || /^vercel-cron/i.test(req.headers?.['user-agent'] || '')) {
+        const lists = await updateAllLists(listLog);
+        listLog(JSON.stringify(lists));
+        return res.status(200).json({ lists });
+    }
+    if (req.query?.list) {
+        res.setHeader('Cache-Control', 'no-store');
+        try {
+            return res.status(200).json(await (req.method === 'POST' ? updateList(req.query.list, { log: listLog }) : listStatus(req.query.list)));
+        } catch (error) {
+            listLog(`The product list can't be reached: ${error.message}`, 'ERROR');
+            return res.status(503).json({ message: "The product list can't be reached right now." });
+        }
     }
 
     try {
