@@ -66,11 +66,10 @@ const TAXONOMY_RULES = [
   [/^cheese_cream$/,              'cream cheese'],
   [/^cheese_cottage$/,            'cottage cheese'],
   [/^cheese_ricotta$/,            'ricotta cheese'],
-  [/^cheese_feta$/,               'feta cheese'],
   [/^cheddar$/,                   'cheddar cheese'],
   [/^mozzarella$/,                'mozzarella'],
   [/^parmesan$/,                  'parmesan cheese'],
-  [/^feta$/,                      'feta cheese'],
+  [/^(cheese_)?fett?a(_cheese)?$/, 'fetta'], // spelled this way in Australian shops, and their search is literal
 
   // === MEAT ===
   [/^chicken_breast_skinless$/,   'chicken breast'],
@@ -199,7 +198,7 @@ const WHOLE_FOOD_SINGLES = new Set([
   // Dairy base
   'milk', 'butter', 'cream', 'eggs', 'egg',
   // Cheese (single names)
-  'cheddar', 'mozzarella', 'parmesan', 'feta', 'ricotta', 'brie', 'halloumi',
+  'cheddar', 'mozzarella', 'parmesan', 'feta', 'fetta', 'ricotta', 'brie', 'halloumi',
   // Grains
   'rice', 'pasta', 'oats', 'quinoa', 'couscous', 'flour', 'bread',
   // Protein

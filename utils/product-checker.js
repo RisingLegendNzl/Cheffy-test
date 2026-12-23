@@ -11,6 +11,7 @@
  * 2. Graduated scoring (0–1) instead of binary 1.0/0
  * 3. Token-overlap scoring so "Woolworths Cheddar Cheese Block" beats
  *    "Chicken Burgers Zucchini & Cheddar Cheese"
+ * 4. Plain products first, so "Baby Leaf Spinach" beats "Kale & Baby Spinach"
  *
  * Version: 1.0.0
  */
@@ -106,9 +107,10 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 
   // ── GRADUATED SCORING (all hard checks passed) ─────────────────
 
-  let score = 0.65; // Base pass score
+  let score = 0.45; // Base pass score
 
-  // Bonus: token overlap — how many ingredient words appear in product name?
+  // Token overlap — how many ingredient words appear in product name? Weighs enough that tinned "Pink
+  // Salmon" stays behind "Salmon Fillets" when fillets are what's needed.
   const cleanName = (_cleanName || originalIngredient || '').toLowerCase().replace(/_/g, ' ');
   const ingredientTokens = cleanName.split(/\s+/).filter(w => w.length > 2);
   const productTokens = productNameLower.split(/\s+/);
@@ -121,7 +123,7 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
         tokenHits++;
       }
     }
-    score += 0.15 * (tokenHits / ingredientTokens.length);
+    score += 0.35 * (tokenHits / ingredientTokens.length);
   }
 
   // Bonus: simpler product name = more likely the base product
@@ -129,16 +131,84 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
   const extraWords = Math.max(0, productTokens.length - idealWordCount);
   score += 0.10 * Math.max(0, 1 - extraWords * 0.12);
 
+  // Plain products first: every other food or dish in the name counts against it. One is enough to put a
+  // mix behind the plain product, however cheap it is (see chooseProduct).
+  const own = foodsIn(`${originalIngredient} ${cleanName}`);
+  for (const [word, implied] of IMPLIED_FOODS) if (word.test(cleanName)) own.add(implied);
+  const others = [...foodsIn(productNameLower)].filter(food => !own.has(food));
+  if (others.length > 0) score -= Math.min(0.40, 0.10 + 0.10 * others.length);
+
   // Bonus: product name starts with store name + ingredient (exact prefix match)
   const storePrefixed = productNameLower.startsWith(cleanName) ||
     productNameLower.replace(/^(woolworths|coles)\s+/, '').startsWith(cleanName);
-  if (storePrefixed) score += 0.10;
+  if (storePrefixed && others.length === 0) score += 0.10;
 
   score = Math.min(1.0, Math.max(0, score));
 
-  log(`${prefix}: PASS (score=${score.toFixed(3)})`, 'DEBUG', 'CHECKLIST');
+  log(`${prefix}: PASS (score=${score.toFixed(3)}${others.length > 0 ? `, also names ${others.join(', ')}` : ''})`, 'DEBUG', 'CHECKLIST');
   return { pass: true, score };
 }
+
+
+/**
+ * Picks the product to buy: the cheapest per 100g among the closest matches.
+ *
+ * @param {object[]} products - Products that passed, each with _matchScore and unit_price_per_100
+ */
+function chooseProduct(products) {
+  const score = p => p._matchScore ?? 0, price = p => p.unit_price_per_100 ?? Infinity;
+  const best = Math.max(...products.map(score));
+  return products
+    .filter(p => best - score(p) <= 0.1 + 1e-9)
+    .reduce((chosen, p) => (price(p) < price(chosen) ? p : chosen));
+}
+
+
+// ============================================================================
+// OTHER FOODS
+// ============================================================================
+
+const singular = word => word
+  .replace(/ies$/, 'y').replace(/(o|sh|ch|x)es$/, '$1').replace(/([^s])s$/, '$1');
+
+const SAME_FOOD = { yoghurt: 'yogurt', chilli: 'chili', hommus: 'hummus', fetta: 'feta', haloumi: 'halloumi', mayo: 'mayonnaise' };
+const foodName = word => { const one = singular(word); return SAME_FOOD[one] || one; };
+
+// Foods, flavours and dishes. One of these in a product's name, when the ingredient doesn't have it, means a
+// mix or something made from the ingredient: "Kale & Baby Spinach", "Potato Wedges", "Strawberry Yoghurt".
+const FOOD_WORDS = new Set(`
+  kale rocket spinach lettuce cabbage carrot potato pumpkin corn pea bean beetroot broccoli cauliflower capsicum pepper
+  tomato onion leek garlic ginger chili mushroom zucchini eggplant asparagus celery cucumber radish avocado olive lentil chickpea
+  apple banana mango peach pear plum apricot berry strawberry blueberry raspberry blackberry cranberry cherry grape orange
+  lemon lime pineapple passionfruit coconut fig date raisin sultana kiwi melon watermelon pomegranate
+  basil parsley coriander mint dill rosemary thyme oregano herb cinnamon vanilla caramel chocolate cocoa coffee honey maple
+  mustard wasabi teriyaki satay bbq barbecue sriracha tikka masala korma laksa pesto miso truffle
+  almond cashew walnut pecan hazelnut macadamia pistachio peanut
+  rice pasta noodle quinoa couscous oat barley bread tortilla flour cereal granola muesli popcorn
+  chicken beef pork lamb turkey duck bacon ham salami chorizo sausage prawn salmon tuna egg tofu
+  cheese ricotta feta parmesan mozzarella cheddar brie camembert halloumi bocconcini butter cream milk yogurt
+  salad soup sauce paste puree relish chutney jam spread dip hummus mayonnaise aioli dressing gravy stock broth seasoning rub
+  marinade marinated seasoned flavoured crumbed battered tempura glazed stuffed loaded smoked pickled
+  pie pastry quiche pizza lasagne cannelloni ravioli agnolotti tortellini gnocchi gratin bake casserole curry stew risotto
+  burger patty nugget schnitzel kiev tender finger bite meatball rissole kebab skewer roast fry wedge chip crisp mash puff
+  sandwich wrap roll croissant dumpling loaf cake cheesecake muffin biscuit cookie cracker flake bar lunette swirl
+  juice smoothie shake cordial drink beer ice oil vinegar powder kit mix medley
+`.trim().split(/\s+/).flatMap(word => [foodName(word), foodName(`${word}s`)]));
+
+/** Foods that go without saying: feta is a cheese, so "Feta Cheese" is still plain feta. */
+const IMPLIED_FOODS = [
+  [/cheddar|mozzarella|parmesan|fett?a|ricotta|brie|camembert|hall?oumi|bocconcini|gouda|edam|cottage/, 'cheese'],
+  [/penne|spaghetti|fettuccine|macaroni|linguine|rigatoni|fusilli|spirals/, 'pasta'],
+  [/sourdough|ciabatta|pita|bagel/, 'bread'],
+  [/tortilla/, 'wrap'],
+  [/wrap/, 'tortilla'],
+  [/passata/, 'tomato'],
+  [/milk/, 'cream'], // full cream milk
+  [/muesli|granola|porridge/, 'oat'],
+];
+
+/** The foods and dishes named in a text, each once and in the singular. */
+const foodsIn = text => new Set(plain(text).split(/[^a-z]+/).map(foodName).filter(word => FOOD_WORDS.has(word)));
 
 
 // ============================================================================
@@ -148,7 +218,7 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 /** "Jalapeño" → "jalapeno" */
 const plain = (text) => String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-const SPELLINGS = [['yogurt', 'yoghurt'], ['chili', 'chilli'], ['hummus', 'hommus']];
+const SPELLINGS = [['yogurt', 'yoghurt'], ['chili', 'chilli'], ['hummus', 'hommus'], ['feta', 'fetta'], ['halloumi', 'haloumi']];
 
 /**
  * Finds a word whether it's written as one or many. The AI is asked for singular words, while shops
@@ -225,6 +295,7 @@ const BANNED_WHOLE_WORDS = ['pet', 'pet food', 'toy', 'gum', 'bird seed', 'birds
 
 module.exports = {
   runEnhancedChecklist,
+  chooseProduct,
   passRequiredWords,
   passCategory,
   parseSize,

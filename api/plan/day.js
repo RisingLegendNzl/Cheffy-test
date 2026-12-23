@@ -28,7 +28,7 @@ const { buildLLMRequest, parseLLMResponse, detectProvider, validateChefRecipeSha
 // Preserved generateFallbackQueries from old preprocessor as it is still used in market run
 const { generateFallbackQueries } = require('../../utils/ingredient-preprocessor');
 const { cleanIngredientBatch } = require('../../utils/ingredient-query-cleaner');
-const { runEnhancedChecklist } = require('../../utils/product-checker');
+const { runEnhancedChecklist, chooseProduct } = require('../../utils/product-checker');
 const { GROCERY_OPTIMIZER_SYSTEM_PROMPT: ENHANCED_GROCERY_PROMPT } = require('../../utils/grocery-prompts');
 
 // --- [NEW] Match Tracing Integrations (V13.2) ---
@@ -1125,17 +1125,7 @@ module.exports = async (request, response) => {
                             });
 
                             if (result.allProducts.length > 0) {
-                                 // [MODIFIED V13.0] Sort by score first (prefer better matches), then by price
-                                 const foundProduct = result.allProducts.reduce((best, current) => {
-                                    const bestScore = best._matchScore ?? 0;
-                                    const currentScore = current._matchScore ?? 0;
-                                    // If scores differ significantly (>0.1), prefer higher score
-                                    if (Math.abs(currentScore - bestScore) > 0.1) {
-                                        return currentScore > bestScore ? current : best;
-                                    }
-                                    // Otherwise, prefer cheaper
-                                    return (current.unit_price_per_100 ?? Infinity) < (best.unit_price_per_100 ?? Infinity) ? current : best;
-                                 }, result.allProducts[0]);
+                                 const foundProduct = chooseProduct(result.allProducts);
                                  
                                  result.currentSelectionURL = foundProduct.url;
                                  result.source = 'discovery';
@@ -1223,12 +1213,7 @@ module.exports = async (request, response) => {
                                         });
                                         
                                         if (result.allProducts.length > 0) {
-                                            const foundProduct = result.allProducts.reduce((best, current) => {
-                                                const bestScore = best._matchScore ?? 0;
-                                                const currentScore = current._matchScore ?? 0;
-                                                if (Math.abs(currentScore - bestScore) > 0.1) return currentScore > bestScore ? current : best;
-                                                return (current.unit_price_per_100 ?? Infinity) < (best.unit_price_per_100 ?? Infinity) ? current : best;
-                                            }, result.allProducts[0]);
+                                            const foundProduct = chooseProduct(result.allProducts);
                                             
                                             result.currentSelectionURL = foundProduct.url;
                                             result.source = 'discovery';
