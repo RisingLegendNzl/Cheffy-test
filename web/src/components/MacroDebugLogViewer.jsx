@@ -151,9 +151,9 @@ const MacroDebugLogViewer = ({
     };
 
     return (
-        <div className="w-full bg-teal-900/95 text-teal-100 font-mono text-xs shadow-inner border-t-2 border-teal-700">
+        <div className="ps-devlog w-full bg-teal-900/95 text-teal-100 font-mono text-xs shadow-inner border-t-2 border-teal-700">
             {/* Header */}
-            <div className="p-3 bg-teal-800/90 border-b border-teal-700 flex items-center justify-between">
+            <div className="ps-devlog-bar p-3 bg-teal-800/90 border-b border-teal-700 flex items-center justify-between">
                 <div className="flex items-center">
                     <Target className="w-5 h-5 mr-3 text-teal-300" />
                     <h3 className="font-bold">Macro Debug Log</h3>

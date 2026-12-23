@@ -5,7 +5,7 @@ import React from 'react';
 import { Cheffy } from './brand';
 import { Tape, Tub, useShapeId } from './pieces';
 
-const NAVY = '#1f3552', CREAM = '#fbf5e6', RED = '#c0342a';
+const NAVY = '#1f3552', RED = '#c0342a';
 const SWEEP = 53, RADIUS = 300; // the dial's arc in degrees, and its radius
 const CX = 175, DIAL_W = 318, DIAL_H = 112;
 
@@ -35,7 +35,7 @@ const Dial = ({ top, share, trembling }) => {
     <g fill="none">
       <path d={shape} fill="#cfd8dc" stroke="#dfe7ea" strokeWidth="5" />
       <path d={shape} stroke="#8b9aa2" strokeWidth="1.2" />
-      <path d={shape} fill={CREAM} />
+      <path d={shape} style={{ fill: 'var(--ps-paper)' }} />
       <clipPath id={id}><path d={shape} /></clipPath>
       <g clipPath={`url(#${id})`}>
         <path d={shape} stroke="#5b4c25" strokeOpacity=".22" strokeWidth="7" />
@@ -78,7 +78,7 @@ const Body = ({ top, height, children }) => {
 const Pane = ({ x, y, w, h }) => (
   <g>
     <rect x={x - 2.5} y={y - 2.5} width={w + 5} height={h + 5} rx="11" fill="#d7e0e4" stroke="#8b9aa2" />
-    <rect x={x} y={y} width={w} height={h} rx="9" fill={CREAM} />
+    <rect x={x} y={y} width={w} height={h} rx="9" style={{ fill: 'var(--ps-paper)' }} />
     <path d={`M${x + 9} ${y + 1.6}H${x + w - 9}`} stroke="#5b4c25" strokeOpacity=".25" strokeWidth="2.4" strokeLinecap="round" />
   </g>
 );

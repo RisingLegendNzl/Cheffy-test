@@ -200,9 +200,9 @@ const ProductMatchLogViewer = ({ matchTraces = [], onDownload }) => {
     const hasTraces = matchTraces && matchTraces.length > 0;
 
     return (
-        <div className="w-full bg-gray-900/95 text-gray-100 font-mono text-xs shadow-inner border-t-2 border-indigo-700">
+        <div className="ps-devlog w-full bg-gray-900/95 text-gray-100 font-mono text-xs shadow-inner border-t-2 border-indigo-700">
             {/* Header Bar */}
-            <div className="p-2.5 bg-gray-800/90 border-b border-gray-700 flex items-center justify-between gap-2">
+            <div className="ps-devlog-bar p-2.5 bg-gray-800/90 border-b border-gray-700 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                     <Search className="w-4 h-4 text-indigo-400" />
                     <h3 className="font-bold text-sm">Product Match Trace</h3>
