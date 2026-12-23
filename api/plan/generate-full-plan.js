@@ -470,6 +470,7 @@ async function shopForFood(food, { looking, store, shop, table, log, sendEvent, 
         price: product?.price ?? null,
         size: product?.size ?? null,
         pack_grams: product?.pack_grams ?? null,
+        deal: product?.deal ?? null,
         needed: food.totalGramsRequired
     });
     if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });

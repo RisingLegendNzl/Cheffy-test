@@ -4,7 +4,7 @@
  * A visit to Coles or Woolworths through utils/shop-api.js, with a memory: a food that was found this week, or a label that
  * was read this season, doesn't take another call. Kept in Redis, all under cheffy:shop:
  *   categories   two weeks
- *   searches     a week, prices included. The app shows which day they're from.
+ *   searches     until the shop's next specials, prices and deals included. The app shows which day they're from.
  *   labels       three months, or one if there was none
  *   calls        what's left of the month, and what went wrong last
  *
@@ -23,7 +23,12 @@ const kv = createClient({ url: process.env.UPSTASH_REDIS_REST_URL, token: proces
 const hasStorage = () => Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 
 const MINUTE = 60 * 1000, DAY = 24 * 60 * MINUTE;
-const KEEP = { categories: 14 * DAY, search: 7 * DAY, nothing: DAY, label: 90 * DAY, noLabel: 30 * DAY, calls: 400 * DAY };
+const KEEP = { categories: 14 * DAY, nothing: DAY, label: 90 * DAY, noLabel: 30 * DAY, calls: 400 * DAY };
+/** How long a price is right. Both shops have new specials every Wednesday morning: at 7 or 8 in Sydney it's Tuesday 21:00 UTC. */
+function untilNewSpecials(now) {
+  const WEEK = 7 * DAY, change = Date.UTC(2026, 11, 22, 21); // a Tuesday
+  return WEEK - ((((now - change) % WEEK) + WEEK) % WEEK);
+}
 const DOWN_AFTER = 4;            // failures in a row
 const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
 const STORAGE_MS = 1500;
@@ -136,24 +141,24 @@ function openShop(store, { log = () => {}, isOver = () => false } = {}) {
   });
 
   const search = (query, department = null, day = 0) => {
-    const name = `search:${department?.id || 'all'}:${wordsIn(query)}`;
+    const name = `search2:${department?.id || 'all'}:${wordsIn(query)}`; // 2: from before that, there are no deals in it
     return once(name, async () => {
       const saved = await recall(name, day);
       if (saved) return dated(saved.products, saved.at);
       const { products } = await ask(() => searchShop(store, query, department?.id), day), at = Date.now();
-      keep(name, { at, products }, products.length > 0 ? KEEP.search : KEEP.nothing);
+      keep(name, { at, products }, Math.min(untilNewSpecials(at), products.length > 0 ? Infinity : KEEP.nothing));
       return dated(products, at);
     });
   };
 
   /** One page of what's in a category: { products, pages }. */
   const shelf = ({ id }, page = 1, day = 0) => {
-    const name = `shelf:${id}:${page}`;
+    const name = `shelf2:${id}:${page}`;
     return once(name, async () => {
       const saved = await recall(name, day);
       if (saved) return { products: dated(saved.products, saved.at), pages: saved.pages };
       const { products, pages } = await ask(() => openCategory(store, id, page), day), at = Date.now();
-      keep(name, { at, products, pages }, products.length > 0 ? KEEP.search : KEEP.nothing);
+      keep(name, { at, products, pages }, Math.min(untilNewSpecials(at), products.length > 0 ? Infinity : KEEP.nothing));
       return { products: dated(products, at), pages };
     });
   };

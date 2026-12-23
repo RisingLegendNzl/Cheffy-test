@@ -6,18 +6,13 @@ import React, { useState } from 'react';
 import { ExternalLink, Minus, Plus } from 'lucide-react';
 import { shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
-import { isSingle, parsePackSize, unitName } from '../helpers/packs';
+import { costOf, describeDeal, dollars, isSingle, parsePackSize, priceOf, unitName } from '../helpers/packs';
 import { Icon, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
 import { ProductNutrition } from './Nutrition';
 
 const MODAL_Z = 9998; // below the recipe (9999)
 
-const getPrice = (p) => {
-  if (!p) return null;
-  const num = parseFloat(p.price ?? p.current_price ?? p.product_price);
-  return isNaN(num) ? null : num;
-};
 const getSize = (p) => p?.size || p?.product_size || p?.package_size || null;
 
 // e.g. $3.00 for "1.5kg" → "$0.20 per 100g", and $0.57 for "each" → "About 120g each, $0.48 per 100g".
@@ -31,16 +26,30 @@ const getPricePer100 = (price, product) => {
 };
 
 const ProductFacts = ({ product, best }) => {
-  const price = getPrice(product), size = getSize(product), per100 = getPricePer100(price, product);
+  const price = priceOf(product), size = getSize(product), per100 = getPricePer100(price, product), deal = describeDeal(product);
   return (
     <div className="ps-product-facts">
       {price !== null && <Ticket>${price.toFixed(2)}</Ticket>}
+      {product.was > price && <span className="ps-product-per">Was <s>{dollars(product.was)}</s>, save {dollars(product.was - price)}</span>}
       {size && <span className="ps-item-packs">{size}</span>}
       {per100 && <span className="ps-product-per">{per100}</span>}
       {product.checked_at && <span className="ps-product-per">Price from {shortDay(product.checked_at)}</span>}
+      {deal && <span className="ps-deal is-open">{deal.terms} ({deal.price})</span>}
       {best && <span className="ps-tag" style={{ background: 'var(--ps-basil)', color: '#fff' }}>Cheapest per 100g</span>}
     </div>
   );
+};
+
+/** Where the shopper is with the deal of the chosen product. It changes along with the number of packs. */
+const DealNote = ({ product, line }) => {
+  const deal = describeDeal(product);
+  if (!deal || !line) return null;
+  const { units, enough, cost, saved, applied, counted, others } = line;
+  const text = applied ? [`Deal applied: ${deal.price}, so ${deal.each} each. You save ${dollars(saved)}.`] : [`${deal.terms}. Add ${product.deal.buy - counted} more to get ${deal.price}.`];
+  if (others.length > 0) text.push(`It counts together with ${others.join(' and ')}.`);
+  else if (applied && units > enough && cost < costOf(product, enough)) text.push(`You need ${enough}, but ${units} cost less.`);
+  else if (!applied && product.deal.any) text.push('Others in the same deal count too.');
+  return <p role="status" className={`ps-note ${applied ? 'is-good' : ''}`}>{text.join(' ')}</p>;
 };
 
 const ProductDetailModal = ({
@@ -53,6 +62,7 @@ const ProductDetailModal = ({
   absoluteCheapestProduct,
   substitutes,
   currentQuantity,
+  line,
   storeName,
   labelState = {},
   onSelectSubstitute,
@@ -71,8 +81,7 @@ const ProductDetailModal = ({
   // Plans made before requested_unit existed fall back to the target pack's unit.
   const totalUnit = result?.requested_unit || result?.targetSize?.unit || 'g';
 
-  const unitPrice = getPrice(currentSelection);
-  const totalCost = unitPrice !== null ? unitPrice * currentQuantity : null;
+  const totalCost = line?.cost ?? null;
   const isBest = (product) => Boolean(absoluteCheapestProduct && product?.url === absoluteCheapestProduct.url);
   const setUnits = (count) => onQuantityChange && onQuantityChange(normalizedKey, count);
   const unit = unitName(currentSelection, 1), units = unitName(currentSelection);
@@ -108,6 +117,8 @@ const ProductDetailModal = ({
                 <button type="button" className="ps-step-btn" aria-label={`One ${unit} more`} onClick={() => setUnits(currentQuantity + 1)}><Plus size={20} /></button>
               </div>
             </div>
+
+            <DealNote product={currentSelection} line={line} />
 
             {currentSelection ? (
               <div className="ps-card ps-product">

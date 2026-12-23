@@ -206,6 +206,12 @@ button.ps-tab[aria-current] { background: var(--ps-cream); color: var(--ps-navy)
 .ps-ticket.is-tight { padding: 0 .5em; }
 .ps-tag { display: inline-block; padding: 3px 8px; border-radius: 7px; background: var(--ps-navy); color: var(--ps-cream); font: 800 13px/17px var(--ps-body); white-space: nowrap; }
 .ps-tag.is-quiet { background: var(--ps-chip); color: var(--ps-muted); }
+/* A special or a multi-buy: outlined while it can still be had, filled once it counts */
+.ps-deal { padding: 2px 8px; border: 1.5px solid transparent; border-radius: 7px; background: var(--ps-red-wash); color: var(--ps-red-ink); font: 700 13px/17px var(--ps-body); }
+.ps-deal.is-open { border: 1.5px dashed currentColor; background: none; }
+.ps-deal.is-on { background: var(--ps-basil-wash); color: var(--ps-basil-ink); }
+.ps-item-deals { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px 6px; margin-top: -3px; }
+.ps-till-deals { font-weight: 700; }
 
 /* ── Kitchen tape ── */
 .ps-tape {

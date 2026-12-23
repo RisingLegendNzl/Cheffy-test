@@ -1,6 +1,6 @@
 // web/src/helpers/prepProgress.js
 // What the server has reported so far while it makes a plan. The loading screen is drawn from this.
-import { getUnitsToBuy } from './packs';
+import { costOf, getUnitsToBuy } from './packs';
 
 export const EMPTY_PREP = {
   days: {},      // day number → meals, each with its name, type and items [{ key, name }]
@@ -23,7 +23,7 @@ export function applyPrepEvent(prep, type, data) {
     case 'ingredient:priced': {
       if (!data.found) return setItem(data.key, { status: 'missing' });
       const packs = getUnitsToBuy({ totalGramsRequired: data.needed }, data);
-      return setItem(data.key, { status: 'found', cost: data.price > 0 ? data.price * packs : null });
+      return setItem(data.key, { status: 'found', cost: data.price > 0 ? costOf(data, packs) : null });
     }
     case 'ingredient:label':
       return setItem(data.key, { checked: true });

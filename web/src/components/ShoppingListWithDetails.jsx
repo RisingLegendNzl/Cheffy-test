@@ -4,25 +4,10 @@
 
 import React, { useState, useMemo } from 'react';
 import ProductDetailModal from './ProductDetailModal';
-import { dayRange } from '../helpers/dates';
+import { dayRange, lastSpecials, shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
-import { describeUnits, getUnitsToBuy, isSingle } from '../helpers/packs';
+import { chosenProduct, describeDeal, describeUnits, dollars, isSingle, priceList, priceOf } from '../helpers/packs';
 import { Icon, Snap, Tape, Ticket } from '../prep/pieces';
-
-// Priority: currentSelectionURL match → selectedIndex → first product
-const resolveSelectedProduct = (result) => {
-  const allProducts = result?.allProducts || result?.products || [];
-  if (allProducts.length === 0) return { allProducts, selectedProduct: null };
-
-  // Set after a substitute swap
-  if (result?.currentSelectionURL) {
-    const match = allProducts.find(p => p?.url === result.currentSelectionURL);
-    if (match) return { allProducts, selectedProduct: match };
-  }
-
-  const idx = result?.selectedIndex ?? 0;
-  return { allProducts, selectedProduct: allProducts[idx] || allProducts[0] };
-};
 
 const cheapestOf = (products) => products.reduce((best, current) => {
   if (!current) return best;
@@ -63,6 +48,14 @@ const Item = ({ product, onOpen }) => (
       <span style={{ textAlign: 'right' }}>
         {product.price !== null ? <Ticket>{money(product.price)}</Ticket> : <span className="ps-tag is-quiet">{product.units ? 'No price' : 'Not found'}</span>}
       </span>
+      {(product.offSpecial > 0 || product.deal) && (
+        <span className="ps-item-deals">
+          {product.offSpecial > 0 && <span className="ps-deal">Special, {dollars(product.offSpecial)} off</span>}
+          {product.deal && (product.applied
+            ? <span className="ps-deal is-on">Deal applied, {dollars(product.saved)} off</span>
+            : <span className="ps-deal is-open">{product.deal.terms}</span>)}
+        </span>
+      )}
     </button>
   </li>
 );
@@ -96,15 +89,13 @@ const ShoppingListWithDetails = ({
     return storeName || 'Woolworths';
   }, [results, storeName]);
 
+  const { lines, saved: dealsSave } = useMemo(() => priceList(results), [results]);
+
   const products = useMemo(() => ingredients.map((item, idx) => {
     const normalizedKey = item.normalizedKey || item.originalIngredient?.toLowerCase().trim();
     const result = results[normalizedKey] || {};
-    const { selectedProduct } = resolveSelectedProduct(result);
-
-    // The cost of every pack needed, so the list adds up to the total
-    const units = getUnitsToBuy(result, selectedProduct);
-    const rawPrice = parseFloat(selectedProduct?.product_price ?? selectedProduct?.price);
-    const price = Number.isNaN(rawPrice) ? null : rawPrice * units;
+    const { product: selectedProduct = null, units = 0, cost = null, saved = 0, applied = false } = lines[normalizedKey] || {};
+    const price = priceOf(selectedProduct);
 
     const grams = Math.round(result.totalGramsRequired || 0);
 
@@ -112,15 +103,20 @@ const ShoppingListWithDetails = ({
       id: `${normalizedKey}-${idx}`,
       normalizedKey,
       name: formatIngredientName(item.originalIngredient) || 'Unknown',
-      price,
-      units: selectedProduct ? units : 0,
+      price: cost, // of every pack needed, so the list adds up to the total
+      deal: describeDeal(selectedProduct),
+      saved,
+      applied,
+      // The deal's price already is the special
+      offSpecial: selectedProduct?.was > price && !applied ? (selectedProduct.was - price) * units : 0,
+      units,
       loose: isSingle(selectedProduct),
       size: selectedProduct ? describeUnits(units, selectedProduct) : '',
       need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${result.requested_unit || result.targetSize?.unit || 'g'}` : '',
       aisle: aisleOf(item.category),
       priceFrom: selectedProduct?.checked_at, // foods found earlier this week have the price from then
     };
-  }), [ingredients, results]);
+  }), [ingredients, results, lines]);
 
   const aisles = useMemo(() => [...AISLES.map(([name]) => name), OTHER]
     .map((name) => ({ name, items: products.filter((p) => p.aisle === name) }))
@@ -128,7 +124,7 @@ const ShoppingListWithDetails = ({
 
   const packs = products.reduce((sum, p) => sum + (p.loose ? 0 : p.units), 0);
   const pieces = products.reduce((sum, p) => sum + (p.loose ? p.units : 0), 0);
-  const priceDays = products.map((p) => p.priceFrom).filter(Boolean);
+  const priceDays = products.map((p) => p.priceFrom).filter(Boolean), newSpecials = lastSpecials();
 
   const modalProductData = useMemo(() => {
     if (!openKey) return null;
@@ -136,7 +132,7 @@ const ShoppingListWithDetails = ({
     if (!freshResult) {
       return { result: { source: 'failed' }, currentSelection: null, absoluteCheapestProduct: null, substitutes: [], currentQuantity: 1 };
     }
-    const { allProducts, selectedProduct: currentSelection } = resolveSelectedProduct(freshResult);
+    const allProducts = freshResult.allProducts || freshResult.products || [], currentSelection = chosenProduct(freshResult), line = lines[openKey];
     return {
       result: freshResult,
       currentSelection,
@@ -144,13 +140,14 @@ const ShoppingListWithDetails = ({
       substitutes: allProducts
         .filter(p => p && p.url !== currentSelection?.url)
         .sort((a, b) => (a.unit_price_per_100 ?? Infinity) - (b.unit_price_per_100 ?? Infinity)),
-      currentQuantity: getUnitsToBuy(freshResult, currentSelection),
+      currentQuantity: line?.units || 1,
+      line: line && { ...line, others: line.others.map((key) => formatIngredientName(results[key]?.originalIngredient || key)) },
     };
-  }, [openKey, results]);
+  }, [openKey, results, lines]);
 
   const handleCopyList = async () => {
     try {
-      const text = products.map(p => `${p.name} - ${p.price !== null ? `$${p.price.toFixed(2)}` : 'N/A'}${p.size ? ` (${p.size})` : ''}`).join('\n');
+      const text = products.map(p => `${p.name} - ${p.price !== null ? `$${p.price.toFixed(2)}` : 'N/A'}${p.size ? ` (${p.size}${p.applied ? `, ${p.deal.price}` : ''})` : ''}`).join('\n');
       await navigator.clipboard.writeText(
         `${actualStoreName} Shopping List\nTotal: $${totalCost.toFixed(2)}\n${'─'.repeat(30)}\n${text}`
       );
@@ -181,6 +178,7 @@ const ShoppingListWithDetails = ({
         <div className="ps-pane-box">
           <b>{money(totalCost)}</b>
           <span>{countOf(products.length, 'item')}, <span className="ps-nowrap">{countOf(packs, 'pack')}{pieces > 0 && `, ${pieces} loose`}</span></span>
+          {dealsSave > 0 && <span className="ps-till-deals">Multi-buys save {money(dealsSave)}</span>}
         </div>
         <div className="ps-till-acts">
           <Snap icon="copy" size={20} label="Copy list" onClick={handleCopyList} />
@@ -188,7 +186,7 @@ const ShoppingListWithDetails = ({
           <Snap icon="share" size={20} label="Share list" onClick={handleShare} />
         </div>
       </section>
-      {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}</p>}
+      {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}{Math.min(...priceDays) < newSpecials && `. New specials started on ${shortDay(newSpecials)}, so prices and deals may have changed.`}</p>}
 
       {aisles.map(({ name, items }, i) => {
         const shut = toggled[name] ?? SHUT_AT_FIRST.has(name);

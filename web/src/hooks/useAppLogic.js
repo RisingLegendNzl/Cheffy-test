@@ -4,13 +4,14 @@ import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import usePlanPersistence from './usePlanPersistence';
 import { authMessage } from '../helpers/authErrors';
-import { getUnitsToBuy } from '../helpers/packs';
+import { priceList } from '../helpers/packs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
 import { withNewNutrition } from '../helpers/nutrition';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
 import {
     cachePlan,
     getCachedPlan,
+    keepChanges,
     cacheLogs,
     getCachedLogs,
     cacheRunId,
@@ -137,6 +138,7 @@ const useAppLogic = ({
     const currentRunIdRef = useRef(null);
     const planRef = useRef({}); // the plan as it is now, for answers that come in later
     const pickedRef = useRef({}); // the product picked last for a food
+    const isChanged = useRef(false); // the shopping list, since it was last kept on this device
     // What the account has of the profile and the settings, as text. Null until that's known: nothing is saved before then,
     // or a slow connection would have the standard form saved over the user's own.
     const savedProfile = useRef(null);
@@ -387,16 +389,7 @@ const useAppLogic = ({
     }, []);
     
     const recalculateTotalCost = useCallback((currentResults) => {
-        let newTotal = 0;
-        Object.values(currentResults).forEach(item => {
-            if (item.source === 'discovery' && item.allProducts && item.currentSelectionURL) {
-                const selected = item.allProducts.find(p => p && p.url === item.currentSelectionURL);
-                if (selected?.price) {
-                    newTotal += selected.price * getUnitsToBuy(item, selected);
-                }
-            }
-        });
-        setTotalCost(newTotal);
+        setTotalCost(priceList(currentResults).total);
     }, []);
 
     const addLog = useCallback((entry) => setDiagnosticLogs(prev => [...prev, entry]), []);
@@ -1017,6 +1010,16 @@ const useAppLogic = ({
 
     planRef.current = { mealPlan, results };
 
+    // Other products and more packs are still there when the app opens again
+    useEffect(() => {
+        if (!isChanged.current) return undefined;
+        const timer = setTimeout(() => {
+            isChanged.current = false;
+            keepChanges({ mealPlan, results, uniqueIngredients });
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [mealPlan, results, uniqueIngredients]);
+
     /**
      * Looks up a product's nutrition label. It's kept with the product, so a saved plan has it too.
      * @returns {Promise<object|null|undefined>} Null when it has none, undefined when that isn't known
@@ -1053,6 +1056,7 @@ const useAppLogic = ({
 
     const handleSubstituteSelection = useCallback(async (key, newProduct) => {
         pickedRef.current[key] = newProduct.url;
+        isChanged.current = true;
         setResults(prev => {
             const { userQuantity, ...item } = prev[key];
             const before = item.allProducts?.find(p => p?.url === item.currentSelectionURL);
@@ -1074,12 +1078,14 @@ const useAppLogic = ({
             allProducts: (foods[key].allProducts || []).map(p => (label !== undefined && p?.url === newProduct.url ? { ...p, label } : p))
         };
         const updated = withNewNutrition(meals, { ...foods, [key]: picked }, key);
+        isChanged.current = true;
         if (updated.meals === 0) return;
         setMealPlan(updated.plan);
         showToast(`Nutrition updated in ${updated.meals === 1 ? '1 meal' : `${updated.meals} meals`}`, 'success');
     }, [recalculateTotalCost, handleReadLabel, showToast]); 
 
     const handleQuantityChange = useCallback((key, newQuantity) => {
+    isChanged.current = true;
     setResults(prev => {
         if (!prev[key]) {
             console.error(`[handleQuantityChange] Error: Ingredient key "${key}" not found.`);

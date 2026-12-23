@@ -1,5 +1,5 @@
 // web/src/helpers/packs.js
-// Pack sizes, and how many packs or pieces cover the amount a plan needs.
+// Pack sizes, how many packs or pieces cover the amount a plan needs, and what they cost with the shop's deals.
 
 const sizeOf = (product) => product?.size || product?.product_size || '';
 
@@ -18,16 +18,86 @@ export function parsePackSize(size) {
 /** True for what's sold one at a time, like a banana or a bunch of spring onions. */
 export const isSingle = (product) => /^(1\s*)?(each|ea|bunch)$/i.test(sizeOf(product).trim());
 
+/** A product's price, or null. Older plans have other names for it. */
+export function priceOf(product) {
+  const price = parseFloat(product?.price ?? product?.current_price ?? product?.product_price);
+  return price >= 0 ? price : null;
+}
+
 /**
- * Packs or pieces to buy: the shopper's own choice if they set one, otherwise enough to cover the
- * amount needed. g and ml are treated as equal. 1 when the weight isn't known.
+ * What a number of packs costs. A product can have a deal: { buy: 2, for: 7 } is "2 for $7". With that many, every one of them
+ * has the deal's price, so three are $10.50. The server counts the same way: see costOf in utils/product-checker.js.
+ * @param {number} [counted] - How many count towards the deal, when there's more than one product in it
  */
-export function getUnitsToBuy(result, product) {
-  if (result?.userQuantity) return result.userQuantity;
+export function costOf(product, units, counted = units) {
+  const price = priceOf(product), deal = product?.deal;
+  if (price === null) return null;
+  return deal && counted >= deal.buy ? Math.round(units * deal.for / deal.buy * 100) / 100 : price * units;
+}
+
+/** Packs or pieces that cover the amount needed. g and ml are treated as equal. 1 when the weight isn't known. */
+function enoughOf(result, product) {
   const needed = Math.round(result?.totalGramsRequired || 0);
   const grams = product?.pack_grams || parsePackSize(sizeOf(product))?.amount; // pack_grams: see utils/loose-produce.js
   // What a piece weighs is an estimate, so up to a quarter of one short is near enough
   return grams ? Math.max(1, Math.ceil(needed / grams - (isSingle(product) ? 0.25 : 0))) : 1;
+}
+
+/** Packs or pieces to buy: the shopper's own choice if they set one, otherwise enough, or as many as a deal takes when that's cheaper. */
+export function getUnitsToBuy(result, product) {
+  if (result?.userQuantity) return result.userQuantity;
+  const units = enoughOf(result, product);
+  return units < product?.deal?.buy && product.deal.for < costOf(product, units) ? product.deal.buy : units;
+}
+
+/** The product picked for a food: the shopper's or Cheffy's choice, or else the first one. */
+export function chosenProduct(result) {
+  const products = result?.allProducts || result?.products || [];
+  return (result?.currentSelectionURL && products.find((product) => product?.url === result.currentSelectionURL)) || products[result?.selectedIndex ?? 0] || products[0] || null;
+}
+
+/**
+ * The whole shopping list with its prices. Every price in the app comes from here, so they always add up.
+ * Deals count by themselves, as soon as there's enough for them. "Any 2 for $7" also counts across products: `any` is the same
+ * for all that belong to it.
+ * @param {object} results - The plan's foods
+ * @returns {{ lines: object, total: number, saved: number }} lines, by the food's key: { product, units, enough, cost, saved, applied,
+ *   counted, others }. enough: units that cover what's needed. saved: what the deal takes off. applied: whether there are enough
+ *   for the deal. counted: how many there are, and others: which other foods those are from.
+ */
+export function priceList(results) {
+  const lines = {}, deals = {};
+  for (const [key, result] of Object.entries(results || {})) {
+    const product = chosenProduct(result), units = product ? getUnitsToBuy(result, product) : 0;
+    lines[key] = { product, units, enough: product ? enoughOf(result, product) : 0, applied: false, counted: units, others: [] };
+    const deal = product?.deal && (product.deal.any || product.url);
+    if (deal) (deals[deal] = deals[deal] || []).push(key);
+  }
+  for (const keys of Object.values(deals)) {
+    const { buy } = lines[keys[0]].product.deal, least = (key) => results[key].userQuantity || lines[key].enough;
+    const count = (of) => keys.reduce((sum, key) => sum + of(key), 0);
+    if (count(least) >= buy) keys.forEach((key) => { lines[key].units = least(key); }); // enough together, so no extra packs for the deal
+    const counted = count((key) => lines[key].units);
+    for (const key of keys) Object.assign(lines[key], { counted, applied: counted >= buy, others: keys.filter((other) => other !== key) });
+  }
+  let total = 0, saved = 0;
+  for (const line of Object.values(lines)) {
+    line.cost = line.product ? costOf(line.product, line.units, line.counted) : null;
+    line.saved = line.cost === null ? 0 : Math.max(0, Math.round((priceOf(line.product) * line.units - line.cost) * 100) / 100);
+    total += line.cost || 0;
+    saved += line.saved;
+  }
+  return { lines, total, saved };
+}
+
+/** "$3" or "$2.50", the way a shelf label has it */
+export const dollars = (value) => `$${value.toFixed(2).replace(/\.00$/, '')}`;
+
+/** A deal in words: { terms: "Buy 2, save $1.40", price: "2 for $7", each: "$3.50" }. Null for a product without one. */
+export function describeDeal(product) {
+  const { buy, for: total, any } = product?.deal || {}, price = priceOf(product);
+  if (!buy || price === null) return null;
+  return { terms: `Buy ${any ? 'any ' : ''}${buy}, save ${dollars(buy * price - total)}`, price: `${buy} for ${dollars(total)}`, each: dollars(total / buy) };
 }
 
 /** What you buy a product in: "packs", "pieces" or "bunches". In the singular for a count of 1. */

@@ -56,7 +56,9 @@ function checkProduct(raw, ...rest) {
 function matchesIn(rawProducts, ingredient, attempt) {
   return rawProducts.filter((raw) => raw?.product_name).map((raw) => {
     const { pass, score, plain } = tracedScoring(checkProduct, raw, ingredient, quiet, attempt);
-    return pass && {
+    if (!pass) return null;
+    const loose = looseTerms(raw, ingredient.originalIngredient, plain); // by the piece or by weight
+    return {
       name: raw.product_name,
       brand: raw.product_brand,
       price: raw.current_price,
@@ -65,7 +67,9 @@ function matchesIn(rawProducts, ingredient, attempt) {
       barcode: raw.barcode,
       unit_price_per_100: unitPrice(raw.current_price, raw.product_size),
       ...(raw.pack_grams && { pack_grams: raw.pack_grams, unit_price_per_100: raw.current_price / raw.pack_grams * 100 }), // an "8 pack"
-      ...looseTerms(raw, ingredient.originalIngredient, plain), // by the piece or by weight
+      ...loose,
+      // Both are for a whole pack, so they say nothing about 100 g of it
+      ...((loose?.price ?? raw.current_price) === raw.current_price && { ...(raw.was && { was: raw.was }), ...(raw.deal && { deal: raw.deal }) }),
       ...(raw.checked_at && { product_id: raw.id, checked_at: raw.checked_at }), // when that was its price: see utils/shop.js
       _matchScore: score,
     };

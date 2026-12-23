@@ -153,6 +153,15 @@ const GRAMS = { g: 1, ml: 1, kg: 1000, l: 1000 };
 /** "Coles", "Bananas" → "Coles Bananas". Woolworths has the brand in the name already. */
 const fullName = (brand, name) => (brand && !name.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name);
 
+/**
+ * "2 for $7" as { buy: 2, for: 7 }, or null when there's no such deal or it saves nothing. From that many on, every one costs
+ * the deal's price: three come to $10.50. any: the deal's number, when it also counts with other products in the same deal.
+ */
+function dealOf({ buy, total, any, price }) {
+  const deal = { buy: Number(buy), for: Math.round(Number(total) * 100) / 100, ...(any && { any: String(any) }) };
+  return deal.buy >= 2 && Number.isInteger(deal.buy) && deal.for > 0 && deal.for < deal.buy * price - 0.004 ? deal : null;
+}
+
 /** "Woolworths White Wrap 8 pack" → "Woolworths White Wrap" */
 function withoutSize(name, size) {
   const text = String(name).trim();
@@ -163,17 +172,22 @@ function fromColes(raw) {
   const { id, name, brand, size, link, pricing, categories, purchase_limits: limits } = raw || {}, price = Number(pricing?.price) || 0;
   if (!id || !name || !(price > 0) || limits?.is_liquor_age_restricted || limits?.is_tobacco_age_restricted) return null; // no price: not sold at this store
   const unit = pricing.unit_price || {}, per = (Number(unit.quantity) || 0) * (GRAMS[unit.unit] || 0);
+  // The price of each is rounded, so "3 for $5" is only right in the words
+  const multi = pricing.multi_buy || {}, [, buy, total] = /\b(\d+) for \$(\d+(?:\.\d+)?)/.exec(pricing.offer_description || '') || [];
+  const said = Number(buy) === multi.min_quantity ? total : null;
   return {
     id, name: fullName(brand, name), brand, size, price,
     grams: !parseSize(size) && per && unit.amount > 0 ? price / unit.amount * per : 0,
     url: /^https:\/\/www\.coles\.com\.au\//.test(link) ? link : `https://www.coles.com.au/product/${id}`,
     departments: (categories || []).map(({ department }) => department?.name),
     sold: raw.is_available !== false,
+    was: pricing.was_price,
+    deal: dealOf({ buy: multi.min_quantity, total: said || multi.total_price, any: /MultiSku/i.test(multi.type || '') && multi.id, price }),
   };
 }
 
 function fromWoolworths(raw) {
-  const { id, name, brand, barcode, package_size: size, pricing = {}, availability = {}, categories } = raw || {};
+  const { id, name, brand, barcode, package_size: size, pricing = {}, availability = {}, promotion, categories } = raw || {};
   if (!id || !name || raw.is_marketplace_item || raw.is_tobacco || raw.is_age_restricted) return null;
   const byWeight = /^per\b/i.test(size || ''); // "per 150g", from the counter
   const [, amount = 1, unit] = /^(\d+)?\s*(kg|g|ml|l)$/i.exec(String(pricing?.unit_price_measure || '').replace(/\s/g, '')) || [];
@@ -189,17 +203,21 @@ function fromWoolworths(raw) {
     url: `https://www.woolworths.com.au/shop/productdetails/${id}`,
     departments: (categories?.departments || []).map((department) => department?.name),
     sold: availability?.is_available !== false && availability?.is_in_stock !== false,
+    was: byWeight ? null : pricing?.was_price,
+    // Not for everyone when it takes a rewards card
+    deal: byWeight || promotion?.is_rewards_card_required ? null : dealOf({ buy: promotion?.multibuy?.quantity, total: promotion?.multibuy?.price, any: promotion?.offer_group_id, price }),
   };
 }
 
 /**
  * A product the way utils/find-product.js checks them, or null for what has no price or isn't food.
  * pack_grams: what a pack weighs when its size doesn't say ("8 pack"). behind: 1 when the shop is out of it.
+ * was: the price before, when it's on special. deal: see dealOf().
  */
 function toProduct(store, raw) {
   const product = (store === 'Coles' ? fromColes : fromWoolworths)(raw);
   if (!product) return null;
-  const { id, name, brand, size, price, grams, url, barcode, departments, sold } = product, said = String(size || '').trim();
+  const { id, name, brand, size, price, grams, url, barcode, departments, sold, was, deal } = product, said = String(size || '').trim();
   return {
     id: Number(id),
     product_name: String(name).replace(/\s+/g, ' ').trim(),
@@ -211,6 +229,8 @@ function toProduct(store, raw) {
     barcode: barcode ? String(barcode) : null,
     departments: [...new Set(departments.filter(Boolean))],
     ...(!sold && { behind: 1 }),
+    ...(was > price && { was: Math.round(was * 100) / 100 }),
+    ...(deal && { deal }),
   };
 }
 

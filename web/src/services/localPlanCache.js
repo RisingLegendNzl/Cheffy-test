@@ -162,6 +162,16 @@ export function cachePlan(planData, meta = {}) {
 }
 
 /**
+ * Keeps changes to the plan that's cached: another product, or more packs of one. Which plan it is, and since when, stays.
+ *
+ * @returns {boolean} false when no plan is cached, or there's no room
+ */
+export function keepChanges({ mealPlan, results, uniqueIngredients }) {
+    if (!mealPlan?.length || !getCachedMeta()) return false;
+    return writeStorage(localStorage, KEYS.PLAN_DATA, { mealPlan, results, uniqueIngredients });
+}
+
+/**
  * Retrieve the cached plan from localStorage.
  *
  * @returns {object|null}  { mealPlan, results, uniqueIngredients, formData,

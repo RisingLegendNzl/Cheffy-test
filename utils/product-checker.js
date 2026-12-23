@@ -188,16 +188,24 @@ function chooseProduct(products, needed) {
   const cost = p => costToBuy(p, needed);
   const least = Math.min(...close.map(cost));
   const worthIt = needed > 0 && Number.isFinite(least) ? close.filter(p => cost(p) <= least * 1.1 + 1e-9) : close;
-  const value = p => p.unit_price_per_100 ?? Infinity;
+  const value = p => (p.unit_price_per_100 ?? Infinity) * (p.deal && packsToBuy(p, needed) >= p.deal.buy ? p.deal.for / p.deal.buy / p.price : 1);
   return worthIt.reduce((chosen, p) => (value(p) < value(chosen) ? p : chosen));
 }
 
-/** What enough of a product costs. The app counts packs and pieces the same way: see getUnitsToBuy in web/src/helpers/packs.js. */
-function costToBuy(product, needed) {
+// The app counts packs and what they cost the same way: see getUnitsToBuy and costOf in web/src/helpers/packs.js
+
+/** What a number of packs costs. With enough for its deal, every one of them has the deal's price. */
+const costOf = ({ price, deal }, units) => (deal && units >= deal.buy ? Math.round(units * deal.for / deal.buy * 100) / 100 : (price || Infinity) * units);
+
+/** Enough packs or pieces for an amount, or as many as a deal takes when that's cheaper: "3 for $5" instead of two at $3. */
+function packsToBuy(product, needed) {
   const grams = product.pack_grams || parseSize(product.size)?.value;
-  const units = grams ? Math.ceil((needed || 0) / grams - (product.size === 'each' ? 0.25 : 0)) : 1;
-  return (product.price || Infinity) * Math.max(1, units);
+  const units = Math.max(1, grams ? Math.ceil((needed || 0) / grams - (product.size === 'each' ? 0.25 : 0)) : 1);
+  return units < product.deal?.buy && product.deal.for < costOf(product, units) ? product.deal.buy : units;
 }
+
+/** What enough of a product costs. */
+const costToBuy = (product, needed) => costOf(product, packsToBuy(product, needed));
 
 
 // ============================================================================
@@ -393,6 +401,8 @@ const BANNED_WHOLE_WORDS = ['pet', 'pet food', 'toy', 'gum', 'bird seed', 'birds
 module.exports = {
   runEnhancedChecklist,
   chooseProduct,
+  packsToBuy,
+  costOf,
   passRequiredWords,
   passCategory,
   parseSize,
