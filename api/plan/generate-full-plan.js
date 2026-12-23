@@ -654,7 +654,7 @@ RULES:
     e) 'methodHint': (string | null) MANDATORY. Cooking method if state is "cooked". Must be one of: "boiled", "pan_fried", "grilled", "baked", "steamed", or null.
 4.  **CRITICAL UNIT RULE:** You MUST provide quantities in **'g'** (grams), **'ml'** (milliliters), or a specific single unit like **'egg'** or **'slice'**. You **MUST NOT** use ambiguous units like 'medium', 'large', or 'piece' for any item.
 5.  **PER-MEAL TARGETS (A2):** Each MAIN meal (Breakfast, Lunch, Dinner) should aim for ~${perMealTargets.main.calories} kcal, ~${perMealTargets.main.protein}g protein. Each SNACK should aim for ~${perMealTargets.snack.calories} kcal, ~${perMealTargets.snack.protein}g protein.
-6.  **PORTION SCALING (A3):** CRITICAL: Scale protein portions to match per-meal targets. Example: If per-meal protein target is 40g, use ~120-130g chicken breast (not 200g).
+6.  **PORTION SCALING (A3):** CRITICAL: Scale protein portions to match per-meal targets, using raw weights. Example: Raw chicken breast has ~22g protein per 100g. If per-meal protein target is 40g, use ~150g raw chicken breast and get the rest from the other items (not 250g).
 7.  The code will calculate total calories based on your plan; you do NOT need to estimate them.
 8.  Adhere to all user constraints.
 9.  'meals' array is MANDATORY. Do NOT include 'ingredients' array.
@@ -1827,7 +1827,8 @@ module.exports = async (request, response) => {
              
              // 3. Get nutrition data (per 100g)
              const nutritionData = nutritionDataMap.get(normalizedKey);
-             let grams = grams_as_sold;
+             // Cooked rice is listed by its cooked weight, so that weight is used as it is
+             const grams = nutritionData?.state === 'cooked' ? gramsInput : grams_as_sold;
              let p = 0, f = 0, c = 0, kcal = 0;
              
              let source = 'missing';

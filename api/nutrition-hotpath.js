@@ -23,24 +23,25 @@
  */
 const HOT_PATH_NUTRITION = {
   // ===== PROTEINS (Top 25) =====
+  // Raw meat and fish, because recipes weigh them raw. toAsSold() turns cooked weights back into raw.
   'chicken_breast': {
-    kcal: 165, protein: 31.0, fat: 3.6, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
+    kcal: 120, protein: 22.5, fat: 2.6, carbs: 0.0, fiber: 0.0,
+    source: 'USDA', state: 'raw', confidence: 'high'
   },
   'chicken_thigh': {
-    kcal: 209, protein: 26.0, fat: 10.9, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
+    kcal: 129, protein: 20.0, fat: 5.0, carbs: 0.0, fiber: 0.0,
+    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'skinless'
   },
   'chicken': {
-    kcal: 165, protein: 31.0, fat: 3.6, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'defaults to breast'
+    kcal: 120, protein: 22.5, fat: 2.6, carbs: 0.0, fiber: 0.0,
+    source: 'USDA', state: 'raw', confidence: 'high', notes: 'defaults to breast'
   },
   'ground_beef': {
-    kcal: 250, protein: 26.0, fat: 15.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'lean (85/15)'
+    kcal: 187, protein: 20.0, fat: 11.0, carbs: 0.0, fiber: 0.0,
+    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'lean'
   },
   'beef_mince': {  // Alias
-    kcal: 250, protein: 26.0, fat: 15.0, carbs: 0.0, fiber: 0.0,
+    kcal: 187, protein: 20.0, fat: 11.0, carbs: 0.0, fiber: 0.0,
     source: 'AUSNUT', state: 'raw', confidence: 'high'
   },
   'ground_chicken': {
@@ -68,27 +69,27 @@ const HOT_PATH_NUTRITION = {
     source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'whole egg per 100g'
   },
   'bacon': {
-    kcal: 541, protein: 37.0, fat: 42.0, carbs: 1.4, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'middle rashers'
+    kcal: 195, protein: 15.2, fat: 13.9, carbs: 2.2, fiber: 0.0,
+    source: 'Label', state: 'raw', confidence: 'high', notes: 'average of five NZ supermarket bacons'
   },
   'tuna': {
-    kcal: 132, protein: 29.0, fat: 1.3, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
+    kcal: 109, protein: 24.4, fat: 0.5, carbs: 0.0, fiber: 0.0,
+    source: 'USDA', state: 'raw', confidence: 'high', notes: 'yellowfin'
   },
   'canned_tuna': {
     kcal: 116, protein: 25.5, fat: 0.8, carbs: 0.0, fiber: 0.0,
     source: 'AUSNUT', state: 'as_sold', confidence: 'high', notes: 'in water, drained'
   },
   'pork': {
-    kcal: 242, protein: 27.0, fat: 14.0, carbs: 0.0, fiber: 0.0,
+    kcal: 143, protein: 21.7, fat: 6.0, carbs: 0.0, fiber: 0.0,
     source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'lean cuts'
   },
   'turkey_breast': {
-    kcal: 135, protein: 30.0, fat: 1.4, carbs: 0.0, fiber: 0.0,
+    kcal: 114, protein: 23.6, fat: 1.3, carbs: 0.0, fiber: 0.0,
     source: 'USDA', state: 'raw', confidence: 'high'
   },
   'turkey': {
-    kcal: 135, protein: 30.0, fat: 1.4, carbs: 0.0, fiber: 0.0,
+    kcal: 114, protein: 23.6, fat: 1.3, carbs: 0.0, fiber: 0.0,
     source: 'USDA', state: 'raw', confidence: 'high', notes: 'defaults to breast'
   },
   'white_fish': {
@@ -96,12 +97,12 @@ const HOT_PATH_NUTRITION = {
     source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'cod, haddock avg'
   },
   'lamb': {
-    kcal: 294, protein: 25.0, fat: 21.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'lean leg'
+    kcal: 206, protein: 18.6, fat: 14.5, carbs: 0.0, fiber: 0.0,
+    source: 'USDA', state: 'raw', confidence: 'high', notes: 'NZ leg steak'
   },
   'prawns': {
-    kcal: 99, protein: 24.0, fat: 0.3, carbs: 0.2, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
+    kcal: 85, protein: 20.0, fat: 0.5, carbs: 0.0, fiber: 0.0,
+    source: 'USDA', state: 'raw', confidence: 'high'
   },
   'tofu': {
     kcal: 76, protein: 8.0, fat: 4.8, carbs: 1.9, fiber: 0.3,
@@ -112,7 +113,7 @@ const HOT_PATH_NUTRITION = {
     source: 'USDA', state: 'raw', confidence: 'high'
   },
   'beef_steak': {
-    kcal: 271, protein: 26.0, fat: 18.0, carbs: 0.0, fiber: 0.0,
+    kcal: 195, protein: 21.5, fat: 12.0, carbs: 0.0, fiber: 0.0,
     source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'sirloin'
   },
   'edamame': { // Added in previous iteration

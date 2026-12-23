@@ -60,7 +60,7 @@ const KJ_TO_KCAL   = 4.184;
  */
 const FALLBACK_NUTRITION = {
   grain: { kcal: 350, protein: 10, fat: 2, carbs: 70, fiber: 3, confidence: 'low', description: 'Generic grain/cereal' },
-  protein: { kcal: 180, protein: 25, fat: 8, carbs: 0, fiber: 0, confidence: 'low', description: 'Generic meat/fish' },
+  protein: { kcal: 156, protein: 21, fat: 8, carbs: 0, fiber: 0, confidence: 'low', description: 'Generic raw meat/fish' },
   shellfish: { kcal: 90, protein: 17, fat: 1.5, carbs: 2, fiber: 0, confidence: 'low', description: 'Generic shellfish' },
   vegetable: { kcal: 35, protein: 2, fat: 0.5, carbs: 6, fiber: 2, confidence: 'low', description: 'Generic vegetable' },
   fruit: { kcal: 55, protein: 0.8, fat: 0.3, carbs: 13, fiber: 2, confidence: 'low', description: 'Generic fruit' },
