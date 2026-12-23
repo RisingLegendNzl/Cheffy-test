@@ -255,12 +255,12 @@ const USUAL_WORDS = new Set(`
   imported local farm farmer market garden country range style type variety blend mixed assorted combo
   free caged cage barn laid rspca approved halal gluten lactose dairy wheat fat sugar salt sodium carb cholesterol low lower lite light reduced less added
   unsweetened sweetened unsalted salted high fibre fiber protein omega calcium vitamin iron vegan vegetarian plant based lean full skim
-  raw dried frozen chilled washed unwashed peeled trimmed diced chopped shredded grated crushed ground minced pressed cold virgin refined
+  raw dried frozen chilled washed unwashed brushed peeled trimmed diced chopped shredded grated crushed ground minced pressed cold virgin refined
   roasted roasting toasted smooth crunchy creamy buttery thick thin chunky chunk soft hard firm tender mellow mild strong strength quick instant cooking
   boneless skinless bone skin fillet steak breast thigh rasher leaf leaves blanched slivered flaked rolled pearl pearled
   white brown red green yellow black golden gold pink purple coloured rainbow
   cavendish hass shepard lady royal gala fuji granny smith jazz navel valencia truss vine ripened roma gourmet cocktail medley snacking
-  iceberg cos oakleaf mesclun butternut kent desiree kipfler telegraph hydroponic swiss portobello cup button flat field odd
+  iceberg cos oakleaf mesclun butternut kent desiree kipfler creme royale telegraph hydroponic swiss portobello cup button flat field odd
   wholemeal wholegrain multigrain grain seeded long short rigate fine loaf sandwich toast
   yellowfin skipjack sea flavour spread sprig pail
 `.trim().split(/\s+/).map(singular));
@@ -394,6 +394,7 @@ module.exports = {
   unitPrice,
   sizeOk,
   foodName,
+  sameWords,
   IMPLIED_FOODS,
   DEFAULT_BANNED,
 };

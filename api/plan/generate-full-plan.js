@@ -18,7 +18,7 @@ const { askAI } = require('../../utils/ask-ai');
 const { mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
 const { tidyMeals } = require('../../utils/tidy-meals');
 const { portionDay, gramsOf } = require('../../utils/portion-day');
-const { addSearchTerms } = require('../../utils/search-terms');
+const { addSearchTerms, termsFor } = require('../../utils/search-terms');
 const { lookFor, chooseFrom, certainChoice, NOT_FOUND_URL } = require('../../utils/find-product');
 const { inTurns } = require('../../utils/in-turns');
 const { openShop } = require('../../utils/shop');
@@ -377,7 +377,30 @@ async function chooseMeals(day, { days, formData, targets, perMeal, models, log 
     return meals;
 }
 
-/** Every food in the plan once, with how much of it to buy. */
+// Cheffy looks for canned and dry lentils in the same way, but that's two things to buy: dry ones have three times the energy.
+// An estimate doesn't say how much there is.
+const isAlike = (one, other) => one.state === other.state
+    && ([one, other].some(({ source }) => source === 'estimate') || Math.abs(one.kcal - other.kcal) <= 0.4 * Math.max(one.kcal, other.kcal));
+
+/**
+ * Two days can have another word for the same food: "greek yoghurt" and "plain greek yoghurt". That's one line on the
+ * shopping list, so both get the key of the first. In the meals they keep their own name.
+ * @returns {(item: object, table: object) => string} The key for an item, with what Cheffy's own table says about it
+ */
+function sharedKeys() {
+    const foods = new Map();
+    return ({ key: name, normalizedKey }, table) => {
+        const { same } = termsFor(name), known = foods.get(same) || [], food = known.find(one => isAlike(one.table, table));
+        if (!food) {
+            foods.set(same, [...known, { key: normalizedKey, table }]);
+            return normalizedKey;
+        }
+        if (food.table.source === 'estimate') food.table = table;
+        return food.key;
+    };
+}
+
+/** Every food in the plan once, with how much of it to buy and what the meals call it. */
 function listFoods(dayPlans, facts) {
     const foods = new Map();
     for (const { dayNumber, meals } of dayPlans) {
@@ -388,9 +411,11 @@ function listFoods(dayPlans, facts) {
             if (food) {
                 food.requested_total_g += amount;
                 food.dayRefs.add(dayNumber);
+                food.names.push(item.key);
             } else {
                 foods.set(item.normalizedKey, {
                     originalIngredient: item.key,
+                    names: [item.key],
                     normalizedKey: item.normalizedKey,
                     requested_total_g: amount,
                     requested_unit: measure, // 'g' or 'ml', shown next to the total in the app
@@ -627,19 +652,22 @@ module.exports = async (request, response) => {
         const startLooking = (foods) => addSearchTerms(foods, store).filter(food => !looking.has(food.normalizedKey)).forEach((food) => {
             const found = Promise.resolve(ready).then(() => lookFor(food, { store, log, shop, before, isLate }));
             found.then((result) => readAhead(result, food)).catch(() => {}); // shopForFood() deals with it
-            looking.set(food.normalizedKey, { name: food.originalIngredient, found });
+            looking.set(food.normalizedKey, { name: food.originalIngredient, search: food._searches[0], found });
         });
 
         // 1. Meals. The portions are only a first try, so that the shopping knows about how much is needed.
-        const facts = new Map(), tables = new Map();
+        const facts = new Map(), tables = new Map(), keyFor = sharedKeys();
         const portions = (dayNumber, chosen, logs) => portionDay(dayNumber, chosen, { facts, targets, perMeal, log: logs });
         const chosenDays = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, () => Promise.all(
             Array.from({ length: days }, async (_, i) => {
                 const chosen = await chooseMeals(i + 1, { days, formData, targets, perMeal, models, log });
-                for (const { key, normalizedKey } of chosen.flatMap(meal => meal.items)) {
-                    if (tables.has(normalizedKey)) continue;
-                    tables.set(normalizedKey, await tableFacts(key));
-                    facts.set(normalizedKey, tables.get(normalizedKey));
+                for (const item of chosen.flatMap(meal => meal.items)) {
+                    const table = await tableFacts(item.key), key = keyFor(item, table);
+                    item.normalizedKey = key;
+                    // Real numbers go before an estimate, whichever name of the food they're for
+                    if (tables.has(key) && !(tables.get(key).source === 'estimate' && table.source === 'table')) continue;
+                    tables.set(key, table);
+                    facts.set(key, table);
                 }
                 // Shown on the loading screen while the rest of the plan is made
                 sendEvent('day:planned', {
@@ -653,7 +681,12 @@ module.exports = async (request, response) => {
         ));
 
         // 2 to 4. Shopping. A day gets its portions and recipes once all its foods are in.
-        const foods = addSearchTerms(listFoods(chosenDays, facts).map(food => ({ ...food, originalIngredient: looking.get(food.normalizedKey).name })), store);
+        // On the list a food is called what was looked for if one of the meals does that ("firm tofu" rather than "fried
+        // tofu"), and else what the first day called it.
+        const foods = addSearchTerms(listFoods(chosenDays, facts).map((food) => {
+            const { name, search } = looking.get(food.normalizedKey);
+            return { ...food, originalIngredient: food.names.find(one => one.toLowerCase() === search) || name };
+        }), store);
         sendEvent('shopping:list', { items: foods.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
         const writeRecipe = recipeWriter(chosenDays.reduce((sum, { meals }) => sum + meals.length, 0), { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
         const recipes = [], bought = new Map();

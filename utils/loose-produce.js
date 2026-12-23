@@ -55,7 +55,7 @@ const PRODUCE = [
   { name: /^(iceberg )?lettuces?$/, each: 500, search: 'iceberg lettuce' },
   { name: /^(baby )?cos( lettuces?)?$/, each: 300 },
   { name: /^(cup )?mushrooms?$/, search: 'mushrooms' },
-  { name: /^(washed |brushed )?potato(es)?$/, each: 180 },
+  { name: /^(washed |brushed |white )?potato(es)?$/, each: 180 },
   { name: /^(gold )?sweet potato(es)?$/, each: 350 },
   { name: /^garlic( bulbs?| cloves?)?$/, each: 45 }, // one is a bulb
   { name: /^ginger( root)?$/ },
