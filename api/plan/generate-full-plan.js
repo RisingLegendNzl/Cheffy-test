@@ -377,10 +377,10 @@ async function chooseMeals(day, { days, formData, targets, perMeal, models, log 
     return meals;
 }
 
-// Cheffy looks for canned and dry lentils in the same way, but that's two things to buy: dry ones have three times the energy.
-// An estimate doesn't say how much there is.
-const isAlike = (one, other) => one.state === other.state
-    && ([one, other].some(({ source }) => source === 'estimate') || Math.abs(one.kcal - other.kcal) <= 0.4 * Math.max(one.kcal, other.kcal));
+// Cheffy looks for canned and dry lentils in the same way, but that's two things to buy: dry ones have three times the energy
+const isClose = (one, other) => one.state === other.state && Math.abs(one.kcal - other.kcal) <= 0.4 * Math.max(one.kcal, other.kcal);
+// An estimate doesn't say how much there is
+const isAlike = (one, other) => isClose(one, other) || (one.state === other.state && [one, other].some(({ source }) => source === 'estimate'));
 
 /**
  * Two days can have another word for the same food: "greek yoghurt" and "plain greek yoghurt". That's one line on the
@@ -397,6 +397,21 @@ function sharedKeys() {
         }
         if (food.table.source === 'estimate') food.table = table;
         return food.key;
+    };
+}
+
+/**
+ * Two foods can still turn out to be the very same product: ordinary and low fat cottage cheese. They get one line as well,
+ * with the numbers of the first to come in.
+ * @returns {(key: string, found: object) => { key: string, facts: object }} The line a food is on, with what shopForFood() found
+ */
+function sharedLines() {
+    const lines = new Map();
+    return (key, { product, facts }) => {
+        const known = lines.get(product?.url) || [], line = known.find(one => one.facts.source === facts.source && isClose(one.facts, facts));
+        if (line) return line;
+        if (product) lines.set(product.url, [...known, { key, facts }]);
+        return { key, facts };
     };
 }
 
@@ -689,13 +704,17 @@ module.exports = async (request, response) => {
         }), store);
         sendEvent('shopping:list', { items: foods.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
         const writeRecipe = recipeWriter(chosenDays.reduce((sum, { meals }) => sum + meals.length, 0), { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
-        const recipes = [], bought = new Map();
+        const recipes = [], bought = new Map(), lines = new Map(), lineFor = sharedLines();
         const dayPlans = await phase('market', `Finding ${foods.length} foods at ${store}...`, async () => {
             giveUpAt = Math.min(startedAt + LATEST_SEARCH_AT, Math.max(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME));
             for (const food of foods) {
                 const key = food.normalizedKey;
                 bought.set(key, shopForFood(food, { looking: looking.get(key).found, store, shop, table: tables.get(key), log, sendEvent, isOver })
-                    .then((found) => { facts.set(key, found.facts); return found; }));
+                    .then((found) => {
+                        lines.set(key, lineFor(key, found));
+                        facts.set(key, lines.get(key).facts);
+                        return found;
+                    }));
             }
             const plans = await Promise.all(chosenDays.map(async ({ dayNumber, chosen }) => {
                 await Promise.all(chosen.flatMap(meal => meal.items).map(item => bought.get(item.normalizedKey)));
@@ -709,6 +728,7 @@ module.exports = async (request, response) => {
         await phase('writer', 'Writing the last recipes...', () => Promise.all(recipes));
 
         // 5. The plan
+        dayPlans.flatMap(({ meals }) => meals.flatMap(({ items }) => items)).forEach((item) => { item.normalizedKey = lines.get(item.normalizedKey).key; });
         const finalFoods = listFoods(dayPlans, facts);
         const ingredients = await Promise.all(finalFoods.map(async (food) => forApp(await bought.get(food.normalizedKey), food, tables.get(food.normalizedKey), store)));
         const plan = await phase('finalize', 'Putting your plan together...', async () => ({
@@ -722,7 +742,7 @@ module.exports = async (request, response) => {
         log('Plan Generation Telemetry:', 'INFO', 'SYSTEM', {
             plan_total_ms: Date.now() - startedAt,
             ...timings,
-            total_items: foods.length,
+            total_items: ingredients.length,
             items_found: ingredients.filter(item => item.source === 'discovery').length,
             labels_used: [...facts.values()].filter(({ source }) => source === 'label').length,
             ...(shop && { api_calls: shop.used, api_calls_left: shop.calls?.left ?? null, api_problem: shop.problem?.message ?? null, api_ms: shop.times })

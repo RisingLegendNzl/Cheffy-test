@@ -51,6 +51,9 @@ async function tableFacts(food, log = quiet) {
 
 const READY = /\b(?:cooked|roast(?:ed)?|smoked|bbq|barbecued?|rotisserie|microwave|steamed|heat (?:&|and) (?:eat|serve))\b/i;
 
+// Noodles and rice that are sold soft. Their label is for what's in the pack.
+const SOFT = /\b(?:hokkien|singapore|microwave|ready to eat|heat (?:&|and) (?:eat|serve))\b/i;
+
 const STRONG = /\b(?:powder(?:ed)?|cubes?|concentrated?|condensed|dehydrated|dried|granules|paste)\b/i;
 
 /**
@@ -68,7 +71,7 @@ function waterBetween(label, numbers, table, product) {
   // The label doesn't say how much water there is. What's in the food stays the same, so its energy shows that.
   if (!(numbers.kcal > 0 && table.kcal > 0)) return null;
   const times = table.kcal / numbers.kcal, known = table.source === 'table';
-  if (known && table.state === 'dry' && times > 1.65 && times < 4.5) return { times, how: 'cooked' };
+  if (known && table.state === 'dry' && !SOFT.test(product) && times > 1.65 && times < 4.5) return { times, how: 'cooked' };
   if (known && label.per === 'ml' && !table.liquid && STRONG.test(product) && times > 2.5) return { times, per: 'g', how: 'mixed' };
   if (known && table.state === 'cooked' && !READY.test(product) && times < 0.6) return { times, how: 'dry' };
   if (table.liquid && times < 0.4 && numbers.kcal - table.kcal > 60 && (label.per === 'g' || STRONG.test(product))) return { times, how: 'strong' };
