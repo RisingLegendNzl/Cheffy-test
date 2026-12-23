@@ -129,7 +129,7 @@ function looseTerms(product, ingredient, plain) {
   }
 
   const item = plain ? produceFor(ingredient) : null;
-  const one = /^approx\.?\s*(\d+(?:\.\d+)?)\s*(kg|g)$/i.exec(size), weighs = one ? Number(one[1]) * (/^kg$/i.test(one[2]) ? 1000 : 1) : 0;
+  const one = /^approx\.?\s*(\d+(?:\.\d+)?)\s*(kg|g)(?: each)?$/i.exec(size), weighs = one ? Number(one[1]) * (/^kg$/i.test(one[2]) ? 1000 : 1) : 0;
   const pieces = item?.each && weighs > 0 && weighs <= 2.5 * item.each ? 1 : piecesIn(size);
   if (!item?.each || pieces === 0) return null;
   const grams = Math.round(pieces * gramsEach(item, product.product_name));
