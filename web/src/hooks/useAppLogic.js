@@ -608,14 +608,13 @@ const useAppLogic = ({
         setGenerationStepKey('reconnecting');
 
         let failure = null;
-        let misses = 0; // answers in a row that say the server has no record of this plan
+        let misses = 0; // answers in a row without news of this plan: no record of it, or storage that can't be reached
         for (let i = 0; i < MAX_POLLS; i++) {
             try {
                 const res = await fetch(`${PLAN_STATUS_API_URL}?runId=${encodeURIComponent(runId)}`);
                 if (!res.ok) {
                     console.warn(`[POLL] Status endpoint returned ${res.status}`);
-                    // 503: the server keeps no records at all
-                    if (res.status === 503 && ++misses >= MAX_MISSES) return null;
+                    if (++misses >= MAX_MISSES) return null;
                     await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
                     continue;
                 }
