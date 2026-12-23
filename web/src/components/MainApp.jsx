@@ -213,6 +213,8 @@ const MainApp = ({
         setContentView(newTab);
     };
     
+    const hasLogs = showOrchestratorLogs || showProductMatchTrace || showMacroDebugLog;
+
     // A failed plan stays "loading" for two more seconds; show the message straight away
     const isMakingPlan = loading && generationStepKey !== 'error';
 
@@ -232,7 +234,7 @@ const MainApp = ({
     const PlanCalculationErrorPanel = () => (
         <div className="ps-screen">
             <div className="ps-note is-bad" role="alert">
-                <b>This plan can't be shown.</b> The nutrition for some of its meals couldn't be worked out. Please make a new plan. The logs have the details.
+                <b>This plan can't be shown.</b> The nutrition for some of its meals couldn't be worked out. Please make a new plan. For the details, turn on the logs in Settings.
                 {error && <pre className="ps-note-more">{error}</pre>}
             </div>
         </div>
@@ -351,7 +353,7 @@ const handleEditProfileClean = useCallback(() => {
     tabsDisabled={showProfileGate}
 />
     
-            <div className="ps-bench ps-page">
+            <div className={`ps-bench ps-page ${hasLogs ? 'has-logs' : ''}`}>
                 <div className="ps-cols">
                     {/* --- Plan setup: the left column, or its own page on phones --- */}
                     <div className={`ps-col-setup ${isMenuOpen ? '' : 'is-shut'}`}>
@@ -421,7 +423,7 @@ const handleEditProfileClean = useCallback(() => {
                 </div>
             </div>
 
-            <ToastContainer toasts={toasts} onRemoveToast={removeToast} />
+            <ToastContainer toasts={toasts} onRemoveToast={removeToast} isAboveLogs={hasLogs} />
             
                         <SuccessModal
                 isVisible={showSuccessModal}
@@ -516,26 +518,16 @@ const handleEditProfileClean = useCallback(() => {
                 loadingPlan={loadingPlan}
             />
     
-            {/* Fixed bottom log area */}
-            <div className="ps-noprint fixed bottom-0 left-0 right-0 z-[100] flex flex-col-reverse">
-                {showOrchestratorLogs && (
-                    <DiagnosticLogViewer logs={diagnosticLogs} height={logHeight} setHeight={setLogHeight} isOpen={isLogOpen} setIsOpen={setIsLogOpen} onDownloadLogs={handleDownloadLogs} />
-                )}
-                {/* UPDATED: Condition now uses showProductMatchTrace */}
-                {showProductMatchTrace && (
-                    <ProductMatchLogViewer 
-                        matchTraces={matchTraces} 
-                        onDownload={handleDownloadMatchTraceReport} 
-                    />
-                )}
-                {showMacroDebugLog && (
-                    <MacroDebugLogViewer macroDebug={macroDebug} onDownload={handleDownloadMacroDebugLogs} />
-                )}
-                {/* Updated condition to include showProductMatchTrace */}
-                {!showOrchestratorLogs && !showProductMatchTrace && !showMacroDebugLog && (
-                    <button type="button" className="ps-log-bar" onClick={() => setShowOrchestratorLogs(true)}>Show logs</button>
-                )}
-            </div>
+            {/* The logs, only when they're turned on in Settings */}
+            {hasLogs && (
+                <div className="ps-noprint fixed bottom-0 left-0 right-0 z-[100] flex flex-col-reverse">
+                    {showOrchestratorLogs && (
+                        <DiagnosticLogViewer logs={diagnosticLogs} height={logHeight} setHeight={setLogHeight} isOpen={isLogOpen} setIsOpen={setIsLogOpen} onDownloadLogs={handleDownloadLogs} />
+                    )}
+                    {showProductMatchTrace && <ProductMatchLogViewer matchTraces={matchTraces} onDownload={handleDownloadMatchTraceReport} />}
+                    {showMacroDebugLog && <MacroDebugLogViewer macroDebug={macroDebug} onDownload={handleDownloadMacroDebugLogs} />}
+                </div>
+            )}
 
             {selectedMeal && (
                 <RecipeModal 

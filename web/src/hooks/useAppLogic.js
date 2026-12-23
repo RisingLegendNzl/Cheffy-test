@@ -114,7 +114,9 @@ const profileOf = (form, targets) => ({
     }
 });
 
-const SETTINGS = ['showOrchestratorLogs', 'showMatchTraceLogs', 'showMacroDebugLog', 'showProductMatchTrace', 'selectedModel', 'look', 'measurementUnits'];
+const SETTINGS = ['showLogs', 'showMatchTraceLogs', 'showMacroDebugLog', 'showProductMatchTrace', 'selectedModel', 'look', 'measurementUnits'];
+// The log panel used to be on for everyone, chosen or not, and was saved that way. So the choice has a name of its own now.
+const LOGS_KEY = 'cheffy_show_logs', OLD_LOGS_KEY = 'cheffy_show_orchestrator_logs';
 const settingsText = (settings) => JSON.stringify(SETTINGS.map((name) => settings[name] ?? null));
 
 /**
@@ -142,7 +144,7 @@ const useAppLogic = ({
     // or a slow connection would have the standard form saved over the user's own.
     const savedProfile = useRef(null);
     const savedSettings = useRef(null);
-    const hadSettings = useRef(localStorage.getItem('cheffy_show_orchestrator_logs') !== null); // on this device, before today
+    const hadSettings = useRef([LOGS_KEY, OLD_LOGS_KEY].some((key) => localStorage.getItem(key) !== null)); // on this device, before today
     
     // --- State ---
     const [results, setResults] = useState({});
@@ -176,7 +178,7 @@ const useAppLogic = ({
     );
 
     const [showOrchestratorLogs, setShowOrchestratorLogs] = useState(
-      () => JSON.parse(localStorage.getItem('cheffy_show_orchestrator_logs') ?? 'true')
+      () => localStorage.getItem(LOGS_KEY) === 'true'
     );
     
     // Legacy: Keeping for compatibility but superseding with showProductMatchTrace logic
@@ -334,7 +336,7 @@ const useAppLogic = ({
 
     // --- Persist Log Visibility Preferences ---
     useEffect(() => {
-      localStorage.setItem('cheffy_show_orchestrator_logs', JSON.stringify(showOrchestratorLogs));
+      localStorage.setItem(LOGS_KEY, JSON.stringify(showOrchestratorLogs));
     }, [showOrchestratorLogs]);
 
     // Persistence for Product Match Trace (NEW)
@@ -499,7 +501,7 @@ const useAppLogic = ({
         }
 
         const settings = {
-            showOrchestratorLogs: showOrchestratorLogs,
+            showLogs: showOrchestratorLogs,
             showMatchTraceLogs: showMatchTraceLogs, // Legacy
             showMacroDebugLog: showMacroDebugLog,
             showProductMatchTrace: showProductMatchTrace,
@@ -539,7 +541,7 @@ const useAppLogic = ({
             }
             hadSettings.current = true;
 
-            setShowOrchestratorLogs(data.showOrchestratorLogs ?? true);
+            setShowOrchestratorLogs(data.showLogs ?? false);
 
             // UPDATED: Load showMatchTraceLogs, fallback to old key if missing, default to FALSE
             setShowMatchTraceLogs(data.showMatchTraceLogs ?? data.showFailedIngredientsLogs ?? false);

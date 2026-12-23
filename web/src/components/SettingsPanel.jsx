@@ -43,7 +43,7 @@ const SettingsPanel = ({
   measurementUnits = 'metric',
   onMeasurementUnitsChange,
   // Logs
-  showOrchestratorLogs = true,
+  showOrchestratorLogs = false,
   onToggleOrchestratorLogs,
   showMacroDebugLog = false,
   onToggleMacroDebugLog = () => {},

@@ -31,12 +31,12 @@ const Toast = ({ message, type = 'info', duration = 3000, onClose }) => {
  * Toast Container component to manage multiple toasts
  * Place this once in your App.jsx
  */
-export const ToastContainer = ({ toasts, onRemoveToast }) => {
+export const ToastContainer = ({ toasts, onRemoveToast, isAboveLogs = false }) => {
   if (!toasts || toasts.length === 0) return null;
 
   return (
     <div
-      className="ps-toasts"
+      className={`ps-toasts ${isAboveLogs ? 'is-above-logs' : ''}`}
       style={{ zIndex: Z_INDEX.tooltip }}
     >
       {toasts.map((toast) => (
