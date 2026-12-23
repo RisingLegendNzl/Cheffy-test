@@ -511,7 +511,7 @@ const handleEditProfileClean = useCallback(() => {
                 isOpen={showSavedPlansModal}
                 onClose={() => setShowSavedPlansModal(false)}
                 savedPlans={savedPlans || []}
-                activePlanId={activePlanId}
+                activePlanId={mealPlan?.length > 0 ? activePlanId : null}
                 onLoadPlan={handleLoadPlan}
                 onDeletePlan={handleDeletePlan}
                  onRenamePlan={handleRenamePlan}

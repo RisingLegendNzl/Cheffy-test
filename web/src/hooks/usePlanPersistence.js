@@ -122,6 +122,11 @@ const usePlanPersistence = ({
                 { planId: savedPlan?.planId, planName: savedPlan?.name }
             );
 
+            // The plan being saved is the one on screen, so it becomes the open one. An older plan
+            // would otherwise stay marked as open, and come back after a refresh.
+            await planService.setActivePlan({ userId, db, planId: savedPlan.planId })
+                .catch(err => console.warn('[PLAN_HOOK] Plan saved, but not marked as open:', err));
+
             await listPlans();
             showToast && showToast('Plan saved successfully!', 'success');
             return savedPlan;

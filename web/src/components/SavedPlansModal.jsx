@@ -1,5 +1,5 @@
 // web/src/components/SavedPlansModal.jsx
-// Plans the user has saved: open, rename or delete them.
+// Plans the user has saved: load, rename or delete them. Every plan can be loaded, the open one included.
 
 import React, { useState, useRef, useEffect } from 'react';
 import { Trash2, Pencil, Check, X } from 'lucide-react';
@@ -17,6 +17,7 @@ const SavedPlansModal = ({
     onRenamePlan,
     loadingPlan
 }) => {
+    const [loadingId, setLoadingId] = useState(null);
     const [deletingPlanId, setDeletingPlanId] = useState(null);
     const [renamingPlanId, setRenamingPlanId] = useState(null);
     const [renameValue, setRenameValue] = useState('');
@@ -38,7 +39,9 @@ const SavedPlansModal = ({
     if (!isOpen) return null;
 
     const handleLoadClick = async (planId) => {
+        setLoadingId(planId);
         const success = await onLoadPlan(planId);
+        setLoadingId(null);
         if (success) {
             onClose();
         }
@@ -153,6 +156,7 @@ const SavedPlansModal = ({
                                                 : 'Unknown date'}
                                             {days > 0 && `, ${days} ${days === 1 ? 'day' : 'days'}`}
                                         </p>
+                                        {isActive && <p className="ps-plan-now">Open now</p>}
                                     </div>
                                     <div className="ps-count">
                                         <button type="button" className="ps-step-btn" aria-label={`Rename ${name}`} onClick={() => startRename(plan)} disabled={busy}><Pencil size={18} /></button>
@@ -164,9 +168,9 @@ const SavedPlansModal = ({
                                         {Array.from({ length: Math.min(7, days) }, (_, i) => <span key={i} className="ps-day-dot is-mini" data-day={DAYS[i]} />)}
                                     </div>
                                 )}
-                                {isActive
-                                    ? <p className="ps-plan-now">This plan is open</p>
-                                    : <button type="button" className="ps-btn is-wide" onClick={() => handleLoadClick(plan.planId)} disabled={busy}>Open plan</button>}
+                                <button type="button" className={`ps-btn is-wide ${isActive ? 'is-plain' : ''}`} aria-label={`Load plan ${name}`} onClick={() => handleLoadClick(plan.planId)} disabled={busy}>
+                                    {loadingId === plan.planId ? 'Loading…' : 'Load plan'}
+                                </button>
                             </li>
                         );
                     })}
