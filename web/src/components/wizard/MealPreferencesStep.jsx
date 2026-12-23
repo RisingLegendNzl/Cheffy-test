@@ -1,6 +1,6 @@
 // web/src/components/wizard/MealPreferencesStep.jsx
 import React from 'react';
-import { Field, Select } from '../../prep/form';
+import { Select } from '../../prep/form';
 import DayPicker from './DayPicker';
 
 const MealPreferencesStep = ({ formData, onChange }) => (
@@ -16,17 +16,6 @@ const MealPreferencesStep = ({ formData, onChange }) => (
         { value: '3', label: '3 meals' },
         { value: '4', label: '4 meals (3 and a snack)' },
         { value: '5', label: '5 meals (3 and 2 snacks)' },
-      ]}
-    />
-
-    <Select
-      label="Diet"
-      name="dietary"
-      value={formData.dietary}
-      onChange={onChange}
-      options={[
-        { value: 'None', label: 'No restrictions' },
-        { value: 'Vegetarian', label: 'Vegetarian' },
       ]}
     />
 
@@ -64,10 +53,6 @@ const MealPreferencesStep = ({ formData, onChange }) => (
         { value: 'Low Repetition', label: 'Rarely repeat a meal' },
       ]}
     />
-
-    <Field label="Cuisine" optional>
-      {(box) => <input {...box} type="text" name="cuisine" value={formData.cuisine || ''} onChange={onChange} placeholder="Mediterranean, spicy Thai…" />}
-    </Field>
   </div>
 );
 

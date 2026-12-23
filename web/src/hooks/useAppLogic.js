@@ -99,7 +99,6 @@ const profileOf = (form, targets) => ({
     bodyFat: form.bodyFat,
     activityLevel: form.activityLevel,
     goal: form.goal,
-    dietary: form.dietary,
     cuisine: form.cuisine,
     days: form.days,
     eatingOccasions: form.eatingOccasions,
@@ -453,7 +452,6 @@ const useAppLogic = ({
                     bodyFat: data.bodyFat || '',
                     activityLevel: data.activityLevel || 'moderate',
                     goal: data.goal || 'cut_moderate',
-                    dietary: data.dietary || 'None',
                     cuisine: data.cuisine || '',
                     days: data.days || 7,
                     eatingOccasions: data.eatingOccasions || '3',
@@ -1280,7 +1278,7 @@ const useAppLogic = ({
             
             setFormData({ 
                 name: '', height: '180', weight: '75', age: '30', gender: 'male', 
-                activityLevel: 'moderate', goal: 'cut_moderate', dietary: 'None', 
+                activityLevel: 'moderate', goal: 'cut_moderate', 
                 days: 7, store: 'Woolworths', eatingOccasions: '3', 
                 costPriority: 'Best Value', mealVariety: 'Balanced Variety', 
                 cuisine: '', bodyFat: '', measurementUnits: 'metric'

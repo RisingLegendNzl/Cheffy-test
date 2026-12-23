@@ -66,7 +66,6 @@ const ReviewStep = ({ formData, measurementUnits = 'metric' }) => (
       rows={[
         ['Activity', ACTIVITY_LABELS[formData.activityLevel] || formData.activityLevel],
         ['Goal', GOAL_LABELS[formData.goal] || formData.goal],
-        ['Diet', formData.dietary === 'None' ? 'No restrictions' : formData.dietary],
       ]}
     />
     <Facts

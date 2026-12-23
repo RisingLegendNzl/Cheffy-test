@@ -26,10 +26,6 @@ const VARIETY = {
   'Balanced Variety': 'a normal mix of foods',
   'Low Repetition': 'as varied as it can be. No main food twice in the day, and nothing too obvious',
 };
-const DIET = {
-  None: 'no restrictions',
-  Vegetarian: 'vegetarian. No meat, poultry, fish or seafood, and nothing made from them',
-};
 
 const MEAL_PLANNER = `You are an expert dietitian who loves to cook. You choose one day of meals. An app then fine-tunes the portions, prices the foods at the store and writes the recipes.
 
@@ -83,14 +79,13 @@ const mealsFor = (occasions) => MEALS[occasions] || MEALS[3];
  * @param {{ main: object, snack: object }} ask.perMeal - The same for one main meal and one snack
  */
 function mealPlanPrompt({ day, days, formData, targets, perMeal }) {
-  const { age, gender, weight, height, goal, dietary, store, costPriority, mealVariety, cuisine } = formData;
+  const { age, gender, weight, height, goal, store, costPriority, mealVariety, cuisine } = formData;
   const meals = mealsFor(parseInt(formData.eatingOccasions, 10));
   const lines = [
     `Meals: ${meals.join(', ')}.`,
     `The day: ${amounts(targets)}.`,
     `Each main meal: about ${amounts(perMeal.main)}.`,
     meals.includes('Snack') && `Each snack: about ${amounts(perMeal.snack)}.`,
-    `Diet: ${said(DIET, dietary || 'None')}.`,
     cuisine?.trim() && `They feel like eating: ${cuisine.trim()}`,
     `Budget: ${said(BUDGET, costPriority || 'Best Value')}.`,
     `Variety: ${said(VARIETY, mealVariety || 'Balanced Variety')}.`,

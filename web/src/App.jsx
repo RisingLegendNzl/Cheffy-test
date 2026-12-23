@@ -66,7 +66,7 @@ const App = () => {
     // --- Form Data State (needed by hook and MainApp) ---
     const [formData, setFormData] = useState({ 
         name: '', height: '180', weight: '75', age: '30', gender: 'male', 
-        activityLevel: 'moderate', goal: 'cut_moderate', dietary: 'None', 
+        activityLevel: 'moderate', goal: 'cut_moderate', 
         days: 7, store: 'Woolworths', eatingOccasions: '3', 
         costPriority: 'Best Value', mealVariety: 'Balanced Variety', 
         cuisine: '', bodyFat: '', measurementUnits: 'metric'
