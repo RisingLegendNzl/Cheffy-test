@@ -2,16 +2,17 @@
 // Makes a meal plan and streams its progress to the app.
 //
 // 1. An AI chooses the meals, all days at once (utils/plan-prompts.js, utils/ask-ai.js).
-// 2. Code sets the portions to the day's calories, protein, fat and carbs (utils/portion-day.js).
-// 3. Side by side: the foods are found and priced (utils/find-product.js), in the saved product list of the store if there
-//    is one and with a search if not, and an AI writes the recipes. Both get the final amounts.
-// 4. The plan goes to the app. A copy is kept for an hour, for when the connection dropped (api/plan/status.js).
+// 2. Each food is looked for in its part of the shop (utils/find-product.js), and the product's nutrition label is read
+//    (utils/shop.js).
+// 3. As soon as a day's foods are in, code sets its portions to the day's calories, protein, fat and carbs
+//    (utils/portion-day.js), with the numbers on the labels, or Cheffy's own where there are none (utils/nutrition-facts.js).
+// 4. An AI writes that day's recipes, with the final amounts.
+// 5. The plan goes to the app. A copy is kept for an hour, for when the connection dropped (api/plan/status.js).
 
 const crypto = require('crypto');
 const { createClient } = require('@vercel/kv');
 
 const { normalizeKey } = require('../../scripts/normalize.js');
-const { normalizeToGramsOrMl } = require('../../utils/transforms.js');
 const { validateChefRecipeShape, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS } = require('../../utils/llm-provider.js');
 const { askAI } = require('../../utils/ask-ai');
 const { mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
@@ -19,23 +20,27 @@ const { tidyMeals } = require('../../utils/tidy-meals');
 const { portionDay, gramsOf } = require('../../utils/portion-day');
 const { addSearchTerms } = require('../../utils/search-terms');
 const { findProduct, NOT_FOUND_URL } = require('../../utils/find-product');
-const { loadList } = require('../../utils/product-list');
+const { openShop } = require('../../utils/shop');
+const { tableFacts, readFacts, labelForApp, weightsOf } = require('../../utils/nutrition-facts');
 
 // ============================================================================
 // SETTINGS
 // ============================================================================
 
 // Vercel stops a run after 300 seconds, plan or no plan. Nothing new starts late in a run, so it always gets to finish:
-// a food not looked for by then shows as not found, and a meal without a recipe says so.
+// a food not looked for by then shows as not found, and a meal without a recipe says so. The recipes wait for the
+// shopping, so that stops first. It gets some time in any case, however long the meals took.
 const SECOND = 1000;
-const LAST_SEARCH_AT = 200 * SECOND;
+const LAST_SEARCH_AT = 130 * SECOND, SHOPPING_TIME = 60 * SECOND, LATEST_SEARCH_AT = 180 * SECOND;
+const LABELS_AFTER = 15 * SECOND; // labels can still be read this long after the last search
 const LAST_RECIPE_AT = 215 * SECOND;
 
 const MEALS_AI = { timeoutMs: 90 * SECOND, backupAfterMs: 25 * SECOND };
 const RECIPE_AI = { timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
 
-const RECIPES_AT_ONCE = 8;
-const SEARCHES_AT_ONCE = 5; // the shops answer one search in about a second, but ten at once took over five each
+const RECIPES_AT_ONCE = 10;
+const FOODS_AT_ONCE = 8;
+const SEARCHES_AT_ONCE = 5; // without the new APIs. Those shops answer one search in about a second, but ten at once took over five each.
 
 const NO_RECIPE = {
     description: "Meal description could not be generated.",
@@ -267,14 +272,18 @@ function createLogger(run_id, responseStream = null) {
 // STEPS
 // ============================================================================
 
-/** Runs a job for each item, at most `limit` at a time. The answers keep the list's order. */
-async function mapAtMost(list, limit, job) {
-    const answers = new Array(list.length);
-    let next = 0;
-    await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
-        while (next < list.length) { const i = next++; answers[i] = await job(list[i], i); }
-    }));
-    return answers;
+/** Runs jobs in the order they come in, at most `limit()` at a time. Each gives a promise for its answer. */
+function inTurns(limit) {
+    const waiting = [];
+    let busy = 0;
+    const next = () => {
+        while (waiting.length > 0 && busy < limit()) {
+            const { job, resolve, reject } = waiting.shift();
+            busy += 1;
+            Promise.resolve().then(job).then(resolve, reject).finally(() => { busy -= 1; next(); });
+        }
+    };
+    return (job) => new Promise((resolve, reject) => { waiting.push({ job, resolve, reject }); next(); });
 }
 
 // Fills in how an amount is weighed when the AI left it out or made something up
@@ -383,26 +392,30 @@ async function chooseMeals(day, { days, formData, targets, perMeal, models, log 
     });
 
     const meals = usable(answer);
-    meals.forEach(meal => meal.items.forEach(item => normalizeStateHintForItem(item, log)));
+    meals.forEach(meal => meal.items.forEach(item => {
+        normalizeStateHintForItem(item, log);
+        item.normalizedKey = normalizeKey(item.key);
+    }));
     return meals;
 }
 
-/** Every food in the plan once, with how much of it is needed. */
-function listFoods(dayPlans) {
+/** Every food in the plan once, with how much of it to buy. */
+function listFoods(dayPlans, facts) {
     const foods = new Map();
     for (const { dayNumber, meals } of dayPlans) {
         for (const item of meals.flatMap(meal => meal.items)) {
-            const { value, unit } = normalizeToGramsOrMl(item, () => {});
+            const { eaten, bought, measure } = weightsOf(item);
+            const amount = facts.get(item.normalizedKey)?.state === 'cooked' ? eaten : bought;
             const food = foods.get(item.normalizedKey);
             if (food) {
-                food.requested_total_g += value;
+                food.requested_total_g += amount;
                 food.dayRefs.add(dayNumber);
             } else {
                 foods.set(item.normalizedKey, {
                     originalIngredient: item.key,
                     normalizedKey: item.normalizedKey,
-                    requested_total_g: value,
-                    requested_unit: unit, // 'g' or 'ml', shown next to the total in the app
+                    requested_total_g: amount,
+                    requested_unit: measure, // 'g' or 'ml', shown next to the total in the app
                     stateHint: item.stateHint,
                     dayRefs: new Set([dayNumber]),
                 });
@@ -412,40 +425,53 @@ function listFoods(dayPlans) {
     return [...foods.values()].map(food => ({ ...food, dayRefs: [...food.dayRefs] }));
 }
 
-/** Finds and prices each food. The answers go to the app as they come in. */
-async function shopFor(foods, { store, saved, log, sendEvent, giveUpAt }) {
-    const shop = { failures: 0 }, list = await saved;
-    if (list) log(`Looking in ${list.products.length} saved ${store} products first.`, 'INFO', 'MARKET_RUN');
-    return mapAtMost(addSearchTerms(foods, store), SEARCHES_AT_ONCE, async (food) => {
-        const key = food.normalizedKey;
-        sendEvent('ingredient:searching', { key });
-        let result;
-        try {
-            result = await findProduct(food, { store, log, list, shop, giveUpAt });
-        } catch (error) {
-            log(`Looking for "${food.originalIngredient}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
-            result = { ...food, source: 'error', error: error.message, allProducts: [], currentSelectionURL: NOT_FOUND_URL };
-        }
-        const product = result.allProducts.find(p => p.url === result.currentSelectionURL);
-        sendEvent('ingredient:priced', {
-            key,
-            found: Boolean(product),
-            price: product?.price ?? null,
-            size: product?.size ?? null,
-            pack_grams: product?.pack_grams ?? null,
-            needed: food.totalGramsRequired
-        });
-        if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });
-        return forApp(result, product, store);
+/** Finds one food, prices it and reads its label. The app hears about each step. */
+async function shopForFood(food, { store, shop, before, table, log, sendEvent, giveUpAt }) {
+    const key = food.normalizedKey;
+    sendEvent('ingredient:searching', { key });
+    let result;
+    try {
+        result = await findProduct(food, { store, log, shop, before, giveUpAt });
+    } catch (error) {
+        log(`Looking for "${food.originalIngredient}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
+        result = { ...food, source: 'error', error: error.message, allProducts: [], currentSelectionURL: NOT_FOUND_URL };
+    }
+    const product = result.allProducts.find(p => p.url === result.currentSelectionURL);
+    sendEvent('ingredient:priced', {
+        key,
+        found: Boolean(product),
+        price: product?.price ?? null,
+        size: product?.size ?? null,
+        pack_grams: product?.pack_grams ?? null,
+        needed: food.totalGramsRequired
     });
+    if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });
+
+    let facts = table;
+    if (product?.product_id && Date.now() < giveUpAt + LABELS_AFTER) {
+        try {
+            const label = await shop.label({ id: product.product_id, size: product.size }), read = readFacts(label, table, product.name);
+            product.label = labelForApp(label, table, product.name); // null for a product without one
+            facts = read.facts || table;
+            log(`[${food.originalIngredient}] ${read.facts ? 'Nutrition from the label' : `Nutrition from Cheffy's table (label: ${read.why})`}`, 'INFO', 'NUTRITION');
+        } catch (error) {
+            if (shop.open) log(`[${food.originalIngredient}] The label couldn't be read: ${error.message}`, 'WARN', 'NUTRITION');
+        }
+    }
+    sendEvent('ingredient:label', { key, source: facts.source });
+    return { result, product, facts };
 }
 
-/** What the app shows and saves for a food. The searches and rules behind it are in the match trace. */
-function forApp(result, product, store) {
-    const { originalIngredient, normalizedKey, dayRefs, stateHint, category, requested_unit, requested_total_g, allProducts, currentSelectionURL, source, error } = result;
+/**
+ * What the app shows and saves for a food. The searches and rules behind it are in the match trace.
+ * @param {object} food - From listFoods, with the final amount
+ * @param {object} table - Cheffy's own numbers for it, for products without a label
+ */
+function forApp({ result, product }, food, table, store) {
+    const { originalIngredient, normalizedKey, stateHint, category, allProducts, currentSelectionURL, source, error } = result;
     return {
-        originalIngredient, normalizedKey, dayRefs, stateHint, category,
-        requested_unit, requested_total_g, totalGramsRequired: requested_total_g,
+        originalIngredient, normalizedKey, dayRefs: food.dayRefs, stateHint, category,
+        requested_unit: food.requested_unit, requested_total_g: food.requested_total_g, totalGramsRequired: food.requested_total_g,
         source, ...(error ? { error } : {}),
         allProducts, currentSelectionURL,
         price: product?.price || 0,
@@ -454,6 +480,7 @@ function forApp(result, product, store) {
         packSize: product?.size || 'N/A',
         unitPrice: product?.unit_price_per_100 || 0,
         productName: product?.name || originalIngredient,
+        facts: table,
     };
 }
 
@@ -462,11 +489,11 @@ function checkRecipe(answer) {
     if (!answer.instructions.every(step => typeof step === 'string')) throw new Error('steps that aren\'t text');
 }
 
-/** Writes the recipe for each meal, and puts it on the meal. A meal without one still counts. */
-async function writeRecipes(dayPlans, { models, log, sendEvent, giveUpAt }) {
-    const meals = dayPlans.flatMap(day => day.meals);
+/** Gives a function that writes the recipe for a meal, and puts it on the meal. A meal without one still counts. */
+function recipeWriter(total, { models, log, sendEvent, giveUpAt }) {
+    const turn = inTurns(() => RECIPES_AT_ONCE);
     let done = 0;
-    await mapAtMost(meals, RECIPES_AT_ONCE, async (meal) => {
+    return (meal) => turn(async () => {
         let recipe = NO_RECIPE;
         if (Date.now() < giveUpAt) {
             recipe = await askAI({
@@ -476,18 +503,25 @@ async function writeRecipes(dayPlans, { models, log, sendEvent, giveUpAt }) {
         meal.description = recipe.description;
         meal.instructions = recipe.instructions;
         done += 1;
-        sendEvent('recipe:written', { done, total: meals.length });
+        sendEvent('recipe:written', { done, total });
     });
 }
 
 /** Rounded numbers, and items the way the app reads them. */
 function finishDay({ dayNumber, meals, totals, validation }) {
-    const round = (value) => Math.round(value || 0);
+    const round = (value) => Math.round(value || 0), weight = (value) => Math.round(value * 10) / 10;
     return {
         dayNumber,
         meals: meals.map(meal => ({
             ...meal,
-            items: meal.items.map(({ key, qty_value, qty_unit, stateHint }) => ({ key, qty: qty_value, unit: qty_unit, stateHint })),
+            // food, amount, measure and bought are for adding up the nutrition: see web/src/helpers/nutrition.js
+            items: meal.items.map((item) => {
+                const { eaten, bought, measure } = weightsOf(item);
+                return {
+                    key: item.key, qty: item.qty_value, unit: item.qty_unit, stateHint: item.stateHint,
+                    food: item.normalizedKey, amount: weight(eaten), measure, ...(bought !== eaten && { bought: weight(bought) }),
+                };
+            }),
             subtotal_kcal: round(meal.subtotal_kcal),
             subtotal_protein: round(meal.subtotal_protein),
             subtotal_fat: round(meal.subtotal_fat),
@@ -587,37 +621,66 @@ module.exports = async (request, response) => {
 
         const days = Math.min(7, Math.max(1, parseInt(formData.days, 10) || 7));
         const models = modelsFor(preferredModel, log);
-        const saved = loadList(store, log); // read while the meals are chosen
         const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3);
         log(`Planning ${days} days with ${models.join(', then ')}.`, 'INFO', 'SYSTEM');
+        const shop = openShop(store, { log });
+        const ready = shop?.start().catch(() => {}); // its categories are looked up while the meals are chosen
 
-        // 1 and 2. Meals and portions
-        const dayPlans = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, () => Promise.all(
+        // 1. Meals. The portions are only a first try, so that the shopping knows about how much is needed.
+        const facts = new Map(), tables = new Map();
+        const portions = (dayNumber, chosen, logs) => portionDay(dayNumber, chosen, { facts, targets, perMeal, log: logs });
+        const chosenDays = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, () => Promise.all(
             Array.from({ length: days }, async (_, i) => {
                 const chosen = await chooseMeals(i + 1, { days, formData, targets, perMeal, models, log });
-                const day = await portionDay(i + 1, chosen, { targets, perMeal, log });
+                for (const { key, normalizedKey } of chosen.flatMap(meal => meal.items)) {
+                    if (tables.has(normalizedKey)) continue;
+                    tables.set(normalizedKey, await tableFacts(key));
+                    facts.set(normalizedKey, tables.get(normalizedKey));
+                }
                 // Shown on the loading screen while the rest of the plan is made
                 sendEvent('day:planned', {
-                    day: day.dayNumber,
-                    meals: day.meals.map(({ type, name, items }) => ({ type, name, items: items.map(item => ({ key: item.normalizedKey, name: item.key })) }))
+                    day: i + 1,
+                    meals: chosen.map(({ type, name, items }) => ({ type, name, items: items.map(item => ({ key: item.normalizedKey, name: item.key })) }))
                 });
-                return day;
+                return { dayNumber: i + 1, chosen, meals: portions(i + 1, chosen, () => {}).meals };
             })
         ));
 
-        // 3. Shopping and recipes, side by side
-        const foods = listFoods(dayPlans);
+        // 2 to 4. Shopping. A day gets its portions and recipes once all its foods are in.
+        const foods = listFoods(chosenDays, facts);
         sendEvent('shopping:list', { items: foods.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
-        const recipes = writeRecipes(dayPlans, { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
-        const ingredients = await phase('market', `Finding ${foods.length} foods at ${store}...`, () => shopFor(foods, { store, saved, log, sendEvent, giveUpAt: startedAt + LAST_SEARCH_AT }));
-        await phase('writer', 'Writing the last recipes...', () => recipes);
+        const writeRecipe = recipeWriter(chosenDays.reduce((sum, { meals }) => sum + meals.length, 0), { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
+        const recipes = [], bought = new Map();
+        const dayPlans = await phase('market', `Finding ${foods.length} foods at ${store}...`, async () => {
+            await ready;
+            const giveUpAt = Math.min(startedAt + LATEST_SEARCH_AT, Math.max(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME));
+            const turn = inTurns(() => (shop?.open ? FOODS_AT_ONCE : SEARCHES_AT_ONCE)), before = { failures: 0 };
+            for (const food of addSearchTerms(foods, store)) {
+                bought.set(food.normalizedKey, turn(async () => {
+                    const found = await shopForFood(food, { store, shop, before, table: tables.get(food.normalizedKey), log, sendEvent, giveUpAt });
+                    facts.set(food.normalizedKey, found.facts);
+                    return found;
+                }));
+            }
+            const plans = await Promise.all(chosenDays.map(async ({ dayNumber, chosen }) => {
+                await Promise.all(chosen.flatMap(meal => meal.items).map(item => bought.get(item.normalizedKey)));
+                const day = portions(dayNumber, chosen, log);
+                recipes.push(...day.meals.map(writeRecipe));
+                return day;
+            }));
+            await shop?.leave();
+            return plans;
+        });
+        await phase('writer', 'Writing the last recipes...', () => Promise.all(recipes));
 
-        // 4. The plan
+        // 5. The plan
+        const finalFoods = listFoods(dayPlans, facts);
+        const ingredients = await Promise.all(finalFoods.map(async (food) => forApp(await bought.get(food.normalizedKey), food, tables.get(food.normalizedKey), store)));
         const plan = await phase('finalize', 'Putting your plan together...', async () => ({
             message: `Successfully generated full ${days}-day plan.`,
             mealPlan: dayPlans.map(finishDay),
             results: Object.fromEntries(ingredients.map(item => [item.normalizedKey, item])),
-            uniqueIngredients: ingredients.map(({ allProducts, ...item }) => item), // the list itself. The products are in results.
+            uniqueIngredients: ingredients.map(({ allProducts, facts: numbers, ...item }) => item), // the list itself. The products are in results.
             macroDebug: { days: dayPlans.map(day => day.debug), summary: summaryOf(dayPlans) }
         }));
 
@@ -625,7 +688,9 @@ module.exports = async (request, response) => {
             plan_total_ms: Date.now() - startedAt,
             ...timings,
             total_items: foods.length,
-            items_found: ingredients.filter(item => item.source === 'discovery').length
+            items_found: ingredients.filter(item => item.source === 'discovery').length,
+            labels_used: [...facts.values()].filter(({ source }) => source === 'label').length,
+            ...(shop && { api_calls: shop.used, api_calls_left: shop.calls?.left ?? null, api_problem: shop.problem?.message ?? null })
         });
         await record.finish('complete', fitForStorage(plan, log));
         sendFinalDataAndClose(plan);

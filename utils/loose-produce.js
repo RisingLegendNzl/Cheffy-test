@@ -9,6 +9,7 @@
  * 3. Some of it is priced per kilo but labelled with the step it's sold in: 12.50, "per 200g". So are fish and
  *    meat from the counter.
  * 4. A pack of meat that weighs "1.5kg - 2.2kg" is labelled with the price of the heaviest.
+ * 5. Coles sells it by the piece, with what one weighs, peel and all: 0.77, "approx. 170g".
  */
 
 'use strict';
@@ -127,8 +128,10 @@ function looseTerms(product, ingredient, plain) {
     if (most > least) return { price: Math.round(price * usual / most * 100) / 100, size, pack_grams: usual, unit_price_per_100: price / most * 100 };
   }
 
-  const pieces = piecesIn(size), item = plain && pieces > 0 ? produceFor(ingredient) : null;
-  if (!item?.each) return null;
+  const item = plain ? produceFor(ingredient) : null;
+  const one = /^approx\.?\s*(\d+(?:\.\d+)?)\s*(kg|g)$/i.exec(size), weighs = one ? Number(one[1]) * (/^kg$/i.test(one[2]) ? 1000 : 1) : 0;
+  const pieces = item?.each && weighs > 0 && weighs <= 2.5 * item.each ? 1 : piecesIn(size);
+  if (!item?.each || pieces === 0) return null;
   const grams = Math.round(pieces * gramsEach(item, product.product_name));
   return { price, size: pieces === 1 ? 'each' : size, pack_grams: grams, unit_price_per_100: price / grams * 100 };
 }

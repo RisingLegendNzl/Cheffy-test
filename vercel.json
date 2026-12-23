@@ -2,12 +2,6 @@
   "version": 2,
   "installCommand": "npm install && cd web && npm install",
   "outputDirectory": "web/dist",
-  "crons": [
-    {
-      "path": "/api/price-search",
-      "schedule": "0 17 * * *"
-    }
-  ],
   "rewrites": [
     {
       "source": "/api/:path*",

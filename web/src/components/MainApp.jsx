@@ -11,7 +11,6 @@ import CollapsibleSection from './CollapsibleSection';
 import SubstituteMenu from './SubstituteMenu';
 import GenerationProgressDisplay from './GenerationProgressDisplay';
 import PlanLoading from './PlanLoading';
-import NutritionalInfo from './NutritionalInfo';
 import IngredientResultBlock from './IngredientResultBlock';
 import MealPlanDisplay from './MealPlanDisplay';
 import ShoppingListWithDetails from './ShoppingListWithDetails';
@@ -130,8 +129,7 @@ const MainApp = ({
     prep,
     
     // Nutrition Cache
-    nutritionCache,
-    loadingNutritionFor,
+    labelState,
     
     // Modal State
     selectedMeal,
@@ -154,7 +152,7 @@ const MainApp = ({
     
     // Handlers
     handleGeneratePlan,
-    handleFetchNutrition,
+    handleReadLabel,
     handleSubstituteSelection,
     handleQuantityChange,
     handleDownloadMatchTraceReport,
@@ -267,28 +265,24 @@ const handleEditProfileClean = useCallback(() => {
         return (
             <MealPlanDisplay
                 mealPlan={mealPlan}
+                results={results}
                 selectedDay={selectedDay}
                 setSelectedDay={setSelectedDay}
                 eatenMeals={eatenMeals}
                 onToggleMealEaten={onToggleMealEaten}
                 formData={formData}
                 nutritionalTargets={nutritionalTargets}
-                nutritionCache={nutritionCache}
-                loadingNutritionFor={loadingNutritionFor}
-                onFetchNutrition={handleFetchNutrition}
                 onViewRecipe={handleViewRecipe}
                 showToast={showToast}
             />
         );
     }, [
         mealPlan, 
+        results,
         selectedDay, 
         eatenMeals, 
         formData, 
         nutritionalTargets, 
-        nutritionCache, 
-        loadingNutritionFor, 
-        handleFetchNutrition, 
         handleViewRecipe, 
         onToggleMealEaten, 
         setSelectedDay,
@@ -309,9 +303,8 @@ const handleEditProfileClean = useCallback(() => {
                 onSelectSubstitute={handleSubstituteSelection}
                 onQuantityChange={handleQuantityChange}
                 onShowToast={showToast}
-                onFetchNutrition={handleFetchNutrition}
-                nutritionCache={nutritionCache}
-                loadingNutritionFor={loadingNutritionFor}
+                labelState={labelState}
+                onReadLabel={handleReadLabel}
             />
         );
     }, [
@@ -322,9 +315,8 @@ const handleEditProfileClean = useCallback(() => {
         categorizedResults, 
         handleSubstituteSelection, 
         handleQuantityChange, 
-        handleFetchNutrition, 
-        nutritionCache, 
-        loadingNutritionFor, 
+        handleReadLabel,
+        labelState,
         showToast
     ]);
 
@@ -406,7 +398,8 @@ const handleEditProfileClean = useCallback(() => {
                                     <ProfileTab
                                         formData={formData}
                                         nutritionalTargets={nutritionalTargets}
-                                        planDays={mealPlan?.length || 0}
+                                        mealPlan={mealPlan}
+                                        results={results}
                                         onEditProfile={() => setIsMenuOpen(true)}
                                         onSeeMeals={() => handleTabChange('meals')}
                                     />
@@ -542,6 +535,8 @@ const handleEditProfileClean = useCallback(() => {
             {selectedMeal && (
                 <RecipeModal 
                     meal={selectedMeal} 
+                    results={results}
+                    nutritionalTargets={nutritionalTargets}
                     onClose={() => setSelectedMeal(null)} 
                 />
             )}

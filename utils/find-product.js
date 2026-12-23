@@ -3,16 +3,16 @@
  * ======================
  * Finds what to buy for one food: looks for it, keeps the products that really are that food, and picks one.
  *
- * With a saved product list of the shop, it looks there first (utils/product-list.js). Without one, or for what isn't on
- * it, it searches the shop. What to search for and what a name has to say come from utils/search-terms.js. Which of the
- * matches to buy is decided in utils/product-checker.js.
+ * It looks in the food's own part of the shop first (utils/shop-places.js). Without that API, or when it stops answering,
+ * it does the searches Cheffy had before. What to search for and what a name has to say come from utils/search-terms.js.
+ * Which of the matches to buy is decided in utils/product-checker.js.
  */
 
 'use strict';
 
 const { fetchPriceData } = require('../api/price-search.js');
 const { fetchColesCatalogData } = require('./coles-catalog-client.js');
-const { searchList } = require('./find-in-list');
+const { placesToLook } = require('./shop-places');
 const { runEnhancedChecklist, chooseProduct, unitPrice } = require('./product-checker');
 const { looseTerms } = require('./loose-produce');
 const { createMatchTrace } = require('./product-match-logger');
@@ -28,13 +28,13 @@ const SHOP_IS_DOWN = 8;
 
 const quiet = () => {}; // the match trace has the reasons, so the checker's own log only repeats them
 
-/** One search at a shop, as { results } or { error }. */
-async function searchShop(store, query, log) {
+/** One search the way Cheffy did before, as { results } or { error }. */
+async function plainSearch(store, query, log) {
   const search = store === 'Coles' ? fetchColesCatalogData : fetchPriceData;
   return (await search(store, query, 1, log)).data;
 }
 
-/** The usual check. From the saved list, what's in another part of the shop or sold out stays behind the rest. */
+/** The usual check. What's sold out stays behind the rest. */
 function checkProduct(raw, ...rest) {
   const result = runEnhancedChecklist(raw, ...rest);
   return result.pass && raw.behind ? { ...result, score: Math.max(0, result.score - 0.11 * raw.behind) } : result;
@@ -54,7 +54,7 @@ function matchesIn(rawProducts, ingredient, attempt) {
       unit_price_per_100: unitPrice(raw.current_price, raw.product_size),
       ...(raw.pack_grams && { pack_grams: raw.pack_grams, unit_price_per_100: raw.current_price / raw.pack_grams * 100 }), // an "8 pack"
       ...looseTerms(raw, ingredient.originalIngredient, plain), // by the piece or by weight
-      ...(raw.checked_at && { checked_at: raw.checked_at }), // from the saved list: when that was its price
+      ...(raw.checked_at && { product_id: raw.id, checked_at: raw.checked_at }), // when that was its price: see utils/shop.js
       _matchScore: score,
     };
   }).filter(Boolean);
@@ -84,21 +84,22 @@ function bestFirst(products, chosen) {
 /**
  * @param {object} ingredient - From addSearchTerms in utils/search-terms.js
  * @param {object} options
- * @param {object} [options.list] - The shop's saved products, from loadList in utils/product-list.js
- * @param {{ failures: number }} options.shop - Shared by every food in the plan: failed searches in a row
+ * @param {object|null} [options.shop] - From openShop in utils/shop.js
+ * @param {{ failures: number }} options.before - For the searches from before, shared by every food in the plan: how many
+ *   failed in a row
  * @param {number} [options.giveUpAt] - No new searches after this time
  * @returns {Promise<object>} The ingredient with allProducts, currentSelectionURL and source: 'discovery' or 'failed'
  */
-async function findProduct(ingredient, { store, log, list = null, shop = { failures: 0 }, giveUpAt = Infinity }) {
+async function findProduct(ingredient, { store, log, shop = null, before = { failures: 0 }, giveUpAt = Infinity }) {
   const name = ingredient.originalIngredient;
   const trace = createMatchTrace(name, ingredient);
   let products = [], best = 0, via = 'none', answers = 0, outOfTime = false;
 
-  /** Goes through what a search or the list came up with. */
+  /** Goes through what a search came up with. */
   const lookThrough = (rawProducts, type, query, attempt) => {
     let found = matchesIn(rawProducts, ingredient, attempt);
-    // Without the shop's name a search finds all sorts, so only the fruit or veg itself counts there
-    if (type === 'loose') found = found.filter((product) => product._matchScore >= STRONG);
+    // These come up with all sorts, so only the food itself counts there, not something that has it in its name
+    if (type === 'loose' || type === 'shop') found = found.filter((product) => product._matchScore >= STRONG);
     found = withoutOutliers(found, log, name);
     attempt.finalize(found.length > 0 ? 'success' : 'no_match', found.length);
 
@@ -109,34 +110,41 @@ async function findProduct(ingredient, { store, log, list = null, shop = { failu
     if (top > best) { best = top; via = type; }
   };
 
-  let spare = null;
-  if (list) {
-    const query = `${store}'s saved products`;
-    lookThrough(searchList(list, ingredient), 'list', query, trace.startAttempt('list', query));
-    answers += 1;
-    // Only near enough: better look in the shop, and come back to these if that finds nothing at all
-    if (best < STRONG) { spare = products; products = []; best = 0; }
-  }
-
-  const searches = [['loose', ingredient.looseQuery], ['tight', ingredient.tightQuery], ['normal', ingredient.normalQuery], ['wide', ingredient.wideQuery]]
-    .filter(([, query]) => query);
-  for (const [type, query] of searches) {
-    if (best >= STRONG || shop.failures >= SHOP_IS_DOWN) break;
+  for await (const { type, query, look } of shop ? placesToLook(shop, ingredient) : []) {
+    if (best >= STRONG) break;
     if (Date.now() > giveUpAt) { outOfTime = true; break; }
     const attempt = trace.startAttempt(type, query);
-    const answer = await searchShop(store, query, log);
-    if (!answer || answer.error) {
-      log(`[${name}] Search failed: "${query}"`, 'WARN', 'MARKET_RUN', answer?.error);
+    try {
+      const found = await look();
+      answers += 1;
+      lookThrough(found, type, query, attempt);
+    } catch (error) {
       attempt.finalize('fetch_error', 0);
-      shop.failures += 1;
-      if (shop.failures === SHOP_IS_DOWN) log(`${store}'s search isn't answering. Finishing the plan without prices for the rest.`, 'CRITICAL', 'MARKET_RUN');
-      continue;
+      if (!shop.open) break; // it wasn't remembered either
+      log(`[${name}] No answer: ${query} (${error.message})`, 'WARN', 'MARKET_RUN');
     }
-    shop.failures = 0;
-    answers += 1;
-    lookThrough(answer.results || [], type, `"${query}"`, attempt);
   }
-  if (products.length === 0 && spare?.length > 0) { products = spare; via = 'list'; }
+
+  if (!shop?.open || answers === 0) {
+    const searches = [['loose', ingredient.looseQuery], ['tight', ingredient.tightQuery], ['normal', ingredient.normalQuery], ['wide', ingredient.wideQuery]]
+      .filter(([, query]) => query);
+    for (const [type, query] of searches) {
+      if (best >= STRONG || before.failures >= SHOP_IS_DOWN) break;
+      if (Date.now() > giveUpAt) { outOfTime = true; break; }
+      const attempt = trace.startAttempt(type, query);
+      const answer = await plainSearch(store, query, log);
+      if (!answer || answer.error) {
+        log(`[${name}] Search failed: "${query}"`, 'WARN', 'MARKET_RUN', answer?.error);
+        attempt.finalize('fetch_error', 0);
+        before.failures += 1;
+        if (before.failures === SHOP_IS_DOWN) log(`${store}'s search isn't answering. Finishing the plan without prices for the rest.`, 'CRITICAL', 'MARKET_RUN');
+        continue;
+      }
+      before.failures = 0;
+      answers += 1;
+      lookThrough(answer.results || [], type, `"${query}"`, attempt);
+    }
+  }
 
   const chosen = products.length > 0 ? chooseProduct(products, ingredient.totalGramsRequired) : null;
   if (chosen) trace.setSelection(chosen, 'discovery', via);

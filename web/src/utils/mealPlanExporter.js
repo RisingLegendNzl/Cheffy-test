@@ -1,13 +1,15 @@
 // web/src/utils/mealPlanExporter.js
+import { addUp, describeAmount } from '../helpers/nutrition';
 
 /**
  * Exports the entire meal plan to a clean, human-readable text format
  * and copies it to the clipboard.
  * 
  * @param {Array} mealPlan - Array of day objects containing meals
+ * @param {object} results - The plan's foods, for the rest of the nutrition
  * @returns {Promise<{success: boolean, message: string}>}
  */
-export const exportMealPlanToClipboard = async (mealPlan) => {
+export const exportMealPlanToClipboard = async (mealPlan, results = {}) => {
     try {
         // Validate input
         if (!mealPlan || !Array.isArray(mealPlan) || mealPlan.length === 0) {
@@ -18,7 +20,7 @@ export const exportMealPlanToClipboard = async (mealPlan) => {
         }
 
         // Generate the formatted text
-        const textContent = formatMealPlanAsText(mealPlan);
+        const textContent = formatMealPlanAsText(mealPlan, results);
 
         // Attempt to copy to clipboard
         const copySuccess = await copyToClipboard(textContent);
@@ -47,9 +49,10 @@ export const exportMealPlanToClipboard = async (mealPlan) => {
  * Formats the meal plan data into a clean text structure
  * 
  * @param {Array} mealPlan - Array of day objects
+ * @param {object} results - The plan's foods
  * @returns {string} - Formatted text content
  */
-const formatMealPlanAsText = (mealPlan) => {
+const formatMealPlanAsText = (mealPlan, results) => {
     const lines = [];
     
     // Header
@@ -89,6 +92,9 @@ const formatMealPlanAsText = (mealPlan) => {
             
             // Macros line
             lines.push(`Macros: ${kcal} kcal | ${protein}g protein | ${fat}g fat | ${carbs}g carbs`);
+            // "+" for what some of the foods have no number for
+            const sum = addUp(items, results), rest = (sum?.rows || []).filter(({ id }) => !['energy', 'protein', 'fat', 'carbs'].includes(id));
+            if (rest.length > 0) lines.push(`Also: ${rest.map(({ name, amount, unit, from }) => `${describeAmount(amount, unit)}${from < sum.foods ? '+' : ''} ${name.toLowerCase()}`).join(' | ')}`);
             lines.push('');
 
             // Ingredients section

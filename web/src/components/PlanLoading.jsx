@@ -93,6 +93,7 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
 
   const items = Object.values(prep.items);
   const found = items.filter((item) => item.status === 'found').length;
+  const isReading = items.every((item) => /found|missing/.test(item.status)) && items.some((item) => !item.checked);
   const spent = items.reduce((sum, item) => sum + (item.cost || 0), 0);
   const plannedDays = Object.keys(prep.days).length;
   const step = STEP_ORDER.indexOf(activeStepKey);
@@ -108,7 +109,7 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
       small: kcal > 0 ? `Planned for ${kcal.toLocaleString()} kcal and ${protein}g protein` : 'Choosing your meals',
     },
     market: items.length > 0
-      ? { share: found / items.length, big: `${found} of ${items.length}`, unit: 'found', small: spent > 0 ? `About ${money(spent)} so far at ${store}` : `Checking prices at ${store}` }
+      ? { share: found / items.length, big: `${found} of ${items.length}`, unit: 'found', small: isReading ? 'Reading the nutrition labels' : spent > 0 ? `About ${money(spent)} so far at ${store}` : `Checking prices at ${store}` }
       : { share: 0, big: 'Shopping', small: 'Writing your shopping list' },
     recipes: prep.recipes
       ? { share: prep.recipes.done / prep.recipes.total, big: `${prep.recipes.done} of ${prep.recipes.total}`, unit: 'recipes', small: 'Writing the steps for each meal' }

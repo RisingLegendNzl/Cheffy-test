@@ -98,7 +98,7 @@ function createMatchTrace(ingredientKey, ingredientData) {
     const builder = {
         /**
          * Start recording a query attempt.
-         * @param {string} queryType - 'list' | 'loose' | 'tight' | 'normal' | 'wide' | 'fallback'. 'list' is the saved product list.
+         * @param {string} queryType - 'category' | 'shelf' | 'shop' (see utils/shop-places.js) | 'loose' | 'tight' | 'normal' | 'wide' | 'fallback'
          * @param {string} queryString - The actual query sent to the API
          * @returns {object} Attempt recorder
          */

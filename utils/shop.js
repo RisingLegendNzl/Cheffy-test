@@ -1,0 +1,219 @@
+/**
+ * utils/shop.js
+ * ==============
+ * A visit to Coles or Woolworths through utils/shop-api.js, with a memory: a food that was found this week, or a label that
+ * was read this season, doesn't take another call. Kept in Redis, all under cheffy:shop:
+ *   categories   two weeks
+ *   searches     a week, prices included. The app shows which day they're from.
+ *   labels       three months, or one if there was none
+ *   calls        what's left of the month, and what went wrong last
+ *
+ * When the API can't be used (no subscription, no calls left, no answer), the visit is over: `open` turns false, and
+ * utils/find-product.js goes on with the searches Cheffy had before.
+ */
+
+'use strict';
+
+const { createClient } = require('@vercel/kv');
+const { hasApi, categoriesOf, searchShop, openCategory, labelOf, ShopError } = require('./shop-api');
+
+const kv = createClient({ url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN });
+const hasStorage = () => Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+
+const MINUTE = 60 * 1000, DAY = 24 * 60 * MINUTE;
+const KEEP = { categories: 14 * DAY, search: 7 * DAY, nothing: DAY, label: 90 * DAY, noLabel: 30 * DAY, calls: 400 * DAY };
+const DOWN_AFTER = 4;            // failures in a row
+const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
+const STORAGE_MS = 1500;
+const QUICK_MS = 5000;
+
+const keyFor = (store, name) => `cheffy:shop:v1:${store.toLowerCase()}:${name}`;
+const parsed = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
+
+async function within(ms, promise) {
+  let timer;
+  try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer from storage')), ms); })]); } finally { clearTimeout(timer); }
+}
+
+/** What's left, by the time that's worth knowing: after the month is over there are calls again. */
+function callsNow(record) {
+  if (!record || record.left === undefined) return null;
+  const { limit = null, left, resetAt = null } = record, over = resetAt ? Date.now() > resetAt : left === 0 && Date.now() - record.at > DAY;
+  return { limit, left: over ? limit : left, resetAt: over ? null : resetAt };
+}
+
+/**
+ * @param {string} store
+ * @param {{ log?: function }} [options]
+ * @returns {object|null} Null for a shop without such an API
+ */
+function openShop(store, { log = () => {} } = {}) {
+  if (!hasApi(store)) return null;
+  let closed = null, failures = 0, used = 0, calls = null, storageFails = 0;
+  const writing = new Set(), asked = new Map();
+
+  // ── Storage. When it doesn't work, the visit goes on without. ──
+  const usable = () => hasStorage() && storageFails < 2;
+  async function recall(name) {
+    if (!usable()) return null;
+    try {
+      const value = parsed(await within(STORAGE_MS, kv.get(keyFor(store, name))));
+      storageFails = 0;
+      return value;
+    } catch (error) {
+      storageFails += 1;
+      log(`Storage: ${error.message}`, 'WARN', 'SHOP');
+      return null;
+    }
+  }
+  function keep(name, value, ms) {
+    if (!usable()) return;
+    const write = Promise.resolve(kv.set(keyFor(store, name), JSON.stringify(value), { px: ms }))
+      .catch((error) => { storageFails += 1; log(`Storage: ${error.message}`, 'WARN', 'SHOP'); })
+      .finally(() => writing.delete(write));
+    writing.add(write);
+  }
+
+  // ── Calls ──
+  function close(kind, message) {
+    if (closed) return;
+    closed = { kind, message, at: Date.now() };
+    log(`${store}'s API can't be used: ${message}`, 'WARN', 'SHOP');
+  }
+  /** One call, and once more if it went wrong right away. An answer that takes too long isn't waited for again. */
+  async function ask(job) {
+    const count = (quota) => { if (quota) calls = { limit: quota.limit ?? calls?.limit ?? null, left: quota.left, resetAt: quota.resetAt ?? calls?.resetAt ?? null, at: Date.now() }; };
+    for (let again = false; ; again = true) {
+      if (closed) throw new ShopError(closed.kind, closed.message);
+      const began = Date.now();
+      used += 1;
+      try {
+        const answer = await job();
+        count(answer.quota);
+        failures = 0;
+        return answer;
+      } catch (error) {
+        count(error.quota);
+        if (error.kind === 'refused' || error.kind === 'used-up') close(error.kind, error.message);
+        else if (error.kind !== 'missing' && ++failures >= DOWN_AFTER) close('down', error.message);
+        if (closed || again || error.kind !== 'failed' || Date.now() - began > QUICK_MS) throw error;
+      }
+    }
+  }
+  /** The same question twice in one plan gets the same answer. */
+  function once(name, make) {
+    if (!asked.has(name)) asked.set(name, make().catch((error) => { asked.delete(name); throw error; }));
+    return asked.get(name);
+  }
+
+  // ── What there is to ask ──
+  const dated = (products, at) => products.map((product) => ({ ...product, checked_at: at }));
+  const wordsIn = (query) => query.toLowerCase().trim().replace(/\s+/g, '_');
+
+  /** The shop's categories, or null. They're the first thing asked for, so they also show whether the API works. */
+  const categories = ({ fresh = false } = {}) => once('categories', async () => {
+    const saved = fresh ? null : await recall('categories');
+    if (saved?.departments?.length) return saved.departments;
+    try {
+      const { departments } = await ask(() => categoriesOf(store));
+      keep('categories', { at: Date.now(), departments }, KEEP.categories);
+      return departments;
+    } catch (error) {
+      close('down', error.message);
+      return null;
+    }
+  });
+
+  const search = (query, department = null) => {
+    const name = `search:${department?.id || 'all'}:${wordsIn(query)}`;
+    return once(name, async () => {
+      const saved = await recall(name);
+      if (saved) return dated(saved.products, saved.at);
+      const { products } = await ask(() => searchShop(store, query, department?.id)), at = Date.now();
+      keep(name, { at, products }, products.length > 0 ? KEEP.search : KEEP.nothing);
+      return dated(products, at);
+    });
+  };
+
+  /** One page of what's in a category: { products, pages }. */
+  const shelf = ({ id }, page = 1) => {
+    const name = `shelf:${id}:${page}`;
+    return once(name, async () => {
+      const saved = await recall(name);
+      if (saved) return { products: dated(saved.products, saved.at), pages: saved.pages };
+      const { products, pages } = await ask(() => openCategory(store, id, page)), at = Date.now();
+      keep(name, { at, products, pages }, products.length > 0 ? KEEP.search : KEEP.nothing);
+      return { products: dated(products, at), pages };
+    });
+  };
+
+  /** A product's label, or null when it has none. */
+  const label = ({ id, size }) => once(`label:${id}`, async () => {
+    const saved = await recall(`label:${id}`);
+    if (saved) return saved.label;
+    const found = await ask(() => labelOf(store, id, size)).catch((error) => { if (error.kind === 'missing') return { label: null }; throw error; });
+    keep(`label:${id}`, { at: Date.now(), label: found.label }, found.label ? KEEP.label : KEEP.noLabel);
+    return found.label;
+  });
+
+  /** Before anything else: is there any point? */
+  const start = () => once('start', async () => {
+    const record = await recall('calls');
+    calls = record && callsNow(record) ? { ...callsNow(record), at: record.at } : null;
+    if (record?.problem?.kind === 'down' && Date.now() - record.problem.at < TRY_AGAIN_MS) close('down', record.problem.message);
+    else if (calls?.left === 0) close('used-up', "this month's calls are used up");
+    return closed ? null : categories();
+  });
+
+  /** After the last question. Waits until what was found is saved, though not for long. */
+  async function leave() {
+    if (used > 0 || closed) keep('calls', { ...calls, at: calls?.at || Date.now(), problem: closed }, KEEP.calls);
+    await within(4000, Promise.allSettled([...writing])).catch(() => {});
+  }
+
+  return {
+    store, start, categories, search, shelf, label, leave,
+    get open() { return !closed; },
+    get problem() { return closed; },
+    get used() { return used; },
+    get calls() { return callsNow(calls); },
+  };
+}
+
+// ============================================================================
+// FOR SETTINGS
+// ============================================================================
+
+const countIn = (nodes) => (nodes || []).reduce((sum, node) => sum + 1 + countIn(node.nodes), 0);
+
+/**
+ * How a shop's connection is doing. state: 'ready', 'refused', 'used-up', 'down', or 'unknown' when it was never tried.
+ */
+async function connectionOf(store) {
+  if (!hasApi(store)) return { store, state: 'none' };
+  if (!hasStorage()) return { store, state: 'unknown' };
+  const [calls, categories] = (await Promise.all(['calls', 'categories'].map((name) => kv.get(keyFor(store, name))))).map(parsed);
+  const problem = calls?.problem || null, left = callsNow(calls);
+  const stillUsedUp = problem?.kind === 'used-up' && left?.left === 0;
+  const state = problem && (problem.kind !== 'used-up' || stillUsedUp) ? problem.kind : categories ? 'ready' : 'unknown';
+  return {
+    store, state,
+    calls: left?.limit ? left : null,
+    categories: categories ? { count: countIn(categories.departments), at: categories.at } : null,
+    ...(state === problem?.kind && { problem: { message: problem.message, at: problem.at } }),
+  };
+}
+
+/** Tries a shop's connection, with one call: its categories, which the next plan needs anyway. */
+async function checkConnection(store, log) {
+  const shop = openShop(store, { log });
+  if (!shop) return { store, state: 'none' };
+  const departments = await shop.categories({ fresh: true }).catch(() => null);
+  await shop.leave();
+  const connection = await connectionOf(store).catch(() => ({ store }));
+  // Without storage there's no record of it, so what was just found counts
+  if (shop.problem) return { ...connection, state: shop.problem.kind, problem: shop.problem };
+  return { ...connection, state: 'ready', calls: shop.calls?.limit ? shop.calls : null, categories: connection.categories || { count: countIn(departments), at: Date.now() }, problem: undefined };
+}
+
+module.exports = { openShop, connectionOf, checkConnection };

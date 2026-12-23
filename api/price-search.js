@@ -17,7 +17,7 @@
 
 const axios = require('axios');
 const { createClient } = require('@vercel/kv');
-const { updateList, updateAllLists, listStatus } = require('../utils/product-list');
+const { connectionOf, checkConnection } = require('../utils/shop');
 
 const kv = createClient({
     url: process.env.UPSTASH_REDIS_REST_URL,
@@ -329,9 +329,8 @@ async function fetchPriceData(store, query, page = 1, log = console.log) {
 
 // --- Vercel Handler ---
 // GET  ?store=&query=&page=  searches a store
-// GET  ?list=Woolworths      how that store's saved product list is doing (utils/product-list.js)
-// POST ?list=Woolworths      fills the list in, or checks its prices again
-// The daily job in vercel.json does the same for every list.
+// GET  ?connections=1        how the stores' new APIs are doing, for Settings (utils/shop.js)
+// POST ?connect=Coles        tries one of them
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -341,19 +340,15 @@ module.exports = async (req, res) => {
         return res.status(200).send();
     }
 
-    const listLog = (message, level = 'INFO', tag = 'PRODUCT_LIST') => { console.log(`[${level}] [${tag}] ${message}`); };
-    if (req.headers?.['x-vercel-cron-schedule'] || /^vercel-cron/i.test(req.headers?.['user-agent'] || '')) {
-        const lists = await updateAllLists(listLog);
-        listLog(JSON.stringify(lists));
-        return res.status(200).json({ lists });
-    }
-    if (req.query?.list) {
+    if (req.query?.connections || req.query?.connect) {
         res.setHeader('Cache-Control', 'no-store');
+        const shopLog = (message, level = 'INFO', tag = 'SHOP') => { console.log(`[${level}] [${tag}] ${message}`); };
         try {
-            return res.status(200).json(await (req.method === 'POST' ? updateList(req.query.list, { log: listLog }) : listStatus(req.query.list)));
+            if (req.query.connect && req.method === 'POST') return res.status(200).json(await checkConnection(req.query.connect, shopLog));
+            return res.status(200).json({ stores: await Promise.all(['Coles', 'Woolworths'].map(connectionOf)) });
         } catch (error) {
-            listLog(`The product list can't be reached: ${error.message}`, 'ERROR');
-            return res.status(503).json({ message: "The product list can't be reached right now." });
+            shopLog(`Connections: ${error.message}`, 'ERROR');
+            return res.status(503).json({ message: "The store connections can't be checked right now." });
         }
     }
 

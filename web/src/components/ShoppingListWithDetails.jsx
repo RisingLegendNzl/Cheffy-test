@@ -75,6 +75,8 @@ const ShoppingListWithDetails = ({
   onShowToast = () => {},
   onSelectSubstitute,
   onQuantityChange,
+  labelState,
+  onReadLabel,
 }) => {
   const [toggled, setToggled] = useState({});
   const [openKey, setOpenKey] = useState(null);
@@ -116,7 +118,7 @@ const ShoppingListWithDetails = ({
       size: selectedProduct ? describeUnits(units, selectedProduct) : '',
       need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${result.requested_unit || result.targetSize?.unit || 'g'}` : '',
       aisle: aisleOf(item.category),
-      priceFrom: selectedProduct?.checked_at, // only for products from the saved list
+      priceFrom: selectedProduct?.checked_at, // foods found earlier this week have the price from then
     };
   }), [ingredients, results]);
 
@@ -221,8 +223,11 @@ const ShoppingListWithDetails = ({
           ingredientKey={openKey}
           normalizedKey={openKey}
           {...modalProductData}
+          storeName={actualStoreName}
+          labelState={labelState}
           onSelectSubstitute={onSelectSubstitute}
           onQuantityChange={onQuantityChange}
+          onReadLabel={onReadLabel}
         />
       )}
     </div>

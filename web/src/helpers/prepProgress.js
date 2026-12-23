@@ -4,11 +4,11 @@ import { getUnitsToBuy } from './packs';
 
 export const EMPTY_PREP = {
   days: {},      // day number → meals, each with its name, type and items [{ key, name }]
-  items: {},     // ingredient key → { name, status: 'waiting' | 'finding' | 'found' | 'missing', cost }
+  items: {},     // ingredient key → { name, status: 'waiting' | 'finding' | 'found' | 'missing', cost, checked: its label was looked for }
   recipes: null, // { done, total }
 };
 
-export const PREP_EVENTS = ['day:planned', 'shopping:list', 'ingredient:searching', 'ingredient:priced', 'recipe:written'];
+export const PREP_EVENTS = ['day:planned', 'shopping:list', 'ingredient:searching', 'ingredient:priced', 'ingredient:label', 'recipe:written'];
 
 /** The progress after one more message from the server. */
 export function applyPrepEvent(prep, type, data) {
@@ -25,6 +25,8 @@ export function applyPrepEvent(prep, type, data) {
       const packs = getUnitsToBuy({ totalGramsRequired: data.needed }, data);
       return setItem(data.key, { status: 'found', cost: data.price > 0 ? data.price * packs : null });
     }
+    case 'ingredient:label':
+      return setItem(data.key, { checked: true });
     case 'recipe:written':
       return { ...prep, recipes: { done: data.done, total: data.total } };
     default:

@@ -5,6 +5,7 @@ import usePlanPersistence from './usePlanPersistence';
 import { authMessage } from '../helpers/authErrors';
 import { getUnitsToBuy } from '../helpers/packs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
+import { withNewNutrition } from '../helpers/nutrition';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
 import {
     cachePlan,
@@ -99,6 +100,8 @@ const useAppLogic = ({
     // --- Refs ---
     const abortControllerRef = useRef(null);
     const currentRunIdRef = useRef(null);
+    const planRef = useRef({}); // the plan as it is now, for answers that come in later
+    const pickedRef = useRef({}); // the product picked last for a food
     
     // --- State ---
     const [results, setResults] = useState({});
@@ -110,8 +113,7 @@ const useAppLogic = ({
     const [eatenMeals, setEatenMeals] = useState({});
     const [selectedDay, setSelectedDay] = useState(1);
     const [diagnosticLogs, setDiagnosticLogs] = useState(() => getCachedLogs());
-    const [nutritionCache, setNutritionCache] = useState({});
-    const [loadingNutritionFor, setLoadingNutritionFor] = useState(null);
+    const [labelState, setLabelState] = useState({}); // looking for a product's label, by its link: 'reading', 'off' or 'failed'
     const [logHeight, setLogHeight] = useState(250);
     const [isLogOpen, setIsLogOpen] = useState(false);
     
@@ -654,7 +656,7 @@ const useAppLogic = ({
         setLoading(true);
         setError(null);
         setDiagnosticLogs([]);
-        setNutritionCache({});
+        setLabelState({});
         if (nutritionalTargets.calories === 0) {
             setNutritionalTargets({ calories: 0, protein: 0, fat: 0, carbs: 0 });
         }
@@ -937,31 +939,44 @@ const useAppLogic = ({
         
     }, [formData, isLogOpen, recalculateTotalCost, selectedModel, showToast, nutritionalTargets, error, pollForCompletedPlan, getResponseErrorDetails]);
 
-    const handleFetchNutrition = useCallback(async (product) => {
-        if (!product || !product.url || nutritionCache[product.url]) { return; }
-        if (product.nutrition && product.nutrition.status === 'found') {
-             setNutritionCache(prev => ({...prev, [product.url]: product.nutrition}));
-             return;
-        }
-        setLoadingNutritionFor(product.url);
-        try {
-            const params = product.barcode ? `barcode=${product.barcode}` : `query=${encodeURIComponent(product.name)}`;
-            const response = await fetch(`${NUTRITION_API_URL}?${params}`);
-            if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-                const errorText = await response.text();
-                throw new Error(`Nutrition API Error ${response.status}: ${errorText || 'Invalid response'}`);
-            }
-            const nutritionData = await response.json();
-            setNutritionCache(prev => ({...prev, [product.url]: nutritionData}));
-        } catch (err) {
-            console.error("Failed to fetch nutrition for", product.name, ":", err);
-            setNutritionCache(prev => ({...prev, [product.url]: { status: 'not_found', source: 'fetch_error', reason: err.message }}));
-        } finally {
-            setLoadingNutritionFor(null);
-        }
-    }, [nutritionCache]); 
+    planRef.current = { mealPlan, results };
 
-    const handleSubstituteSelection = useCallback((key, newProduct) => {
+    /**
+     * Looks up a product's nutrition label. It's kept with the product, so a saved plan has it too.
+     * @returns {Promise<object|null|undefined>} Null when it has none, undefined when that isn't known
+     */
+    const handleReadLabel = useCallback(async (key, product) => {
+        const food = planRef.current.results?.[key];
+        if (!food || !product?.url || product.label !== undefined) return product?.label;
+        const say = (state) => setLabelState(prev => ({ ...prev, [product.url]: state }));
+        say('reading');
+        try {
+            const about = new URLSearchParams({
+                store: food.store || formData.store || '', product: String(product.product_id || product.url),
+                name: product.name || '', size: product.size || '', food: food.originalIngredient || key
+            });
+            const response = await fetch(`${NUTRITION_API_URL}?${about}`);
+            if (!response.ok) throw new Error(`Nutrition API Error ${response.status}`);
+            const { label, asked, facts } = await response.json();
+            setResults(prev => (!prev[key] ? prev : {
+                ...prev,
+                [key]: {
+                    ...prev[key],
+                    facts: prev[key].facts || (facts && { ...facts, added: true }), // the meals of an older plan don't go by them
+                    allProducts: (prev[key].allProducts || []).map(p => (asked && p?.url === product.url ? { ...p, label } : p))
+                }
+            }));
+            say(asked ? 'read' : 'off');
+            return asked ? label : undefined;
+        } catch (err) {
+            console.error('Failed to read the label of', product.name, ':', err);
+            say('failed');
+            return undefined;
+        }
+    }, [formData.store]);
+
+    const handleSubstituteSelection = useCallback(async (key, newProduct) => {
+        pickedRef.current[key] = newProduct.url;
         setResults(prev => {
             const { userQuantity, ...item } = prev[key];
             const before = item.allProducts?.find(p => p?.url === item.currentSelectionURL);
@@ -972,7 +987,21 @@ const useAppLogic = ({
             recalculateTotalCost(newResults); 
             return newResults;
         });
-    }, [recalculateTotalCost]); 
+
+        // The meals with this food come to something else now, by the label of the new product. The portions stay the same.
+        const label = await handleReadLabel(key, newProduct);
+        const { mealPlan: meals, results: foods } = planRef.current;
+        if (pickedRef.current[key] !== newProduct.url || !foods?.[key]) return; // another one was picked in the meantime
+        const picked = {
+            ...foods[key],
+            currentSelectionURL: newProduct.url,
+            allProducts: (foods[key].allProducts || []).map(p => (label !== undefined && p?.url === newProduct.url ? { ...p, label } : p))
+        };
+        const updated = withNewNutrition(meals, { ...foods, [key]: picked }, key);
+        if (updated.meals === 0) return;
+        setMealPlan(updated.plan);
+        showToast(`Nutrition updated in ${updated.meals === 1 ? '1 meal' : `${updated.meals} meals`}`, 'success');
+    }, [recalculateTotalCost, handleReadLabel, showToast]); 
 
     const handleQuantityChange = useCallback((key, newQuantity) => {
     setResults(prev => {
@@ -1237,8 +1266,7 @@ const useAppLogic = ({
         eatenMeals,
         selectedDay,
         diagnosticLogs,
-        nutritionCache,
-        loadingNutritionFor,
+        labelState,
         logHeight,
         isLogOpen,
         // REPLACED: failedIngredientsHistory -> matchTraces
@@ -1286,7 +1314,7 @@ const useAppLogic = ({
         handleSaveSettings,
         handleRefresh,
         handleGeneratePlan,
-        handleFetchNutrition,
+        handleReadLabel,
         handleSubstituteSelection,
         handleQuantityChange,
         // REPLACED: handleDownloadFailedLogs -> handleDownloadMatchTraceReport

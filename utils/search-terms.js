@@ -410,6 +410,7 @@ function addSearchTerms(ingredients, store) {
       _cleanName: name.replace(NOT_ON_LABELS, ' ').replace(/\s+/g, ' ').trim() || name,
       _kind: kind,
       _fine: fine,
+      _searches: searches, // for utils/shop-places.js. The three below are for the searches without categories.
       category,
       allowedCategories: [category],
       looseQuery: loose,

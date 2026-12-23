@@ -1,6 +1,6 @@
 // web/src/components/RecipeModal.jsx
-// One meal's recipe: the tray, its nutrition, the ingredients in tubs with their amounts, and the steps.
-// Tapping a step marks where you're up to.
+// One meal's recipe: the tray, its calories and macros, the ingredients in tubs with their amounts, the steps, and
+// everything else that's in it. Tapping a step marks where you're up to.
 
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize.js';
@@ -8,6 +8,7 @@ import VoiceCookingButton from './voice/VoiceCookingButton.jsx';
 import { shortName } from '../prep/food';
 import { Icon, MealTray, Shelves, Tape, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
+import { MealNutrition } from './Nutrition';
 
 const MODAL_Z = 9999;
 
@@ -26,7 +27,7 @@ const getAmount = (item) => {
   return `${value}${/^(g|kg|ml|l)$/i.test(unit) ? '' : unit && ' '}${unit}`;
 };
 
-const RecipeModal = ({ meal, onClose }) => {
+const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
   const [activeStep, setActiveStep] = useState(-1); // -1 = not started
 
   useEffect(() => { setActiveStep(-1); }, [meal]);
@@ -102,6 +103,8 @@ const RecipeModal = ({ meal, onClose }) => {
         )}
 
         {steps.length > 0 && <VoiceCookingButton meal={meal} />}
+
+        <MealNutrition meal={meal} results={results} targets={nutritionalTargets} describeItem={getAmount} />
       </div>
     </Sheet>
   );

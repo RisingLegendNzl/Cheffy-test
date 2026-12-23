@@ -1,11 +1,12 @@
 // web/src/components/ProfileTab.jsx
-// The Summary screen: Cheffy on the scale with the goal and the day's calorie target, a tub each for
-// protein, fat and carbs, and the details the targets were worked out from.
+// The Summary screen: Cheffy on the scale with the goal and the day's calorie target, a tub each for protein, fat and
+// carbs, what the plan really comes to, and the details the targets were worked out from.
 
 import React from 'react';
 import { GOAL_LABELS, ACTIVITY_LABELS } from '../constants';
 import { CheffyScale } from '../prep/scale';
 import { Shelves, Tape, Ticket, Tub } from '../prep/pieces';
+import { PlanNutrition } from './Nutrition';
 
 // formData stores kg whichever units the user picked
 const formatWeight = (weightKg, units) => {
@@ -19,7 +20,8 @@ const MACROS = [
   { key: 'carbs', label: 'Carbs', drawing: 'rice', kcal: 4 },
 ];
 
-const ProfileTab = ({ formData, nutritionalTargets, planDays = 0, onEditProfile, onSeeMeals }) => {
+const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, onEditProfile, onSeeMeals }) => {
+  const planDays = mealPlan?.length || 0;
   const hasPlan = planDays > 0;
   const calories = Math.round(nutritionalTargets?.calories || 0);
   const goal = GOAL_LABELS[formData.goal];
@@ -70,6 +72,8 @@ const ProfileTab = ({ formData, nutritionalTargets, planDays = 0, onEditProfile,
           />
         </section>
       )}
+
+      <PlanNutrition mealPlan={mealPlan} results={results} targets={nutritionalTargets} />
 
       <section className="ps-aisle">
         <h2 className="ps-aisle-tab"><Tape size={18} turn={1}>About you</Tape></h2>

@@ -1,11 +1,12 @@
 // web/src/components/MealPlanDisplay.jsx
-// The Meals screen: day dots, the day's food on the scale, and one card per meal.
+// The Meals screen: day dots, the day's food on the scale, one card per meal, and everything that's in the day.
 
 import React, { useMemo, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { exportMealPlanToClipboard } from '../utils/mealPlanExporter';
 import { DayDots, Icon, MealTray, TapeName, Ticket } from '../prep/pieces';
 import { DayScale } from '../prep/scale';
+import { DayNutrition } from './Nutrition';
 
 const NO_MEALS = [];
 
@@ -53,6 +54,7 @@ const MealCard = ({ meal, index, eaten, onOpen, onToggle }) => {
 
 const MealPlanDisplay = ({
     mealPlan,
+    results,
     selectedDay,
     setSelectedDay,
     nutritionalTargets,
@@ -96,7 +98,7 @@ const MealPlanDisplay = ({
     const handleCopyAllMeals = async () => {
         setCopying(true);
         try {
-            const result = await exportMealPlanToClipboard(mealPlan || []);
+            const result = await exportMealPlanToClipboard(mealPlan || [], results);
             if (showToast) showToast(result.message, result.success ? 'success' : 'error');
         } catch (error) {
             console.error('[MealPlanDisplay] Error copying meals:', error);
@@ -126,6 +128,8 @@ const MealPlanDisplay = ({
                     />
                 ) : null))}
             </ul>
+
+            <DayNutrition meals={dayMeals.filter((meal) => meal && meal.name)} isEaten={(meal) => Boolean(eatenToday?.[meal.name])} results={results} targets={nutritionalTargets} />
 
             <button type="button" className="ps-btn is-plain is-wide ps-noprint" onClick={handleCopyAllMeals} disabled={copying}>
                 <Copy size={18} />

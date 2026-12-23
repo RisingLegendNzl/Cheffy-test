@@ -168,12 +168,6 @@ function rulesFor(ingredient) {
 }
 
 
-/** A product's name the way it's compared: in lower case, without accents, and with one word for what shops say in several. */
-const readName = (name) => sameWords(name || '');
-
-/** A quick first look at a name, from readName: has it got every word that's needed? */
-const hasRequiredWords = (name, ingredient) => rulesFor(ingredient).required.every(word => word.test(name));
-
 /**
  * Picks the product to buy: the cheapest way to get the amount the plan needs, among the closest matches.
  * For much the same money it's the better value pack, so 1kg at $4.20 beats 500g at $4.00.
@@ -385,12 +379,12 @@ const BANNED_WHOLE_WORDS = ['pet', 'pet food', 'toy', 'gum', 'bird seed', 'birds
 module.exports = {
   runEnhancedChecklist,
   chooseProduct,
-  readName,
-  hasRequiredWords,
   passRequiredWords,
   passCategory,
   parseSize,
   unitPrice,
   sizeOk,
+  foodName,
+  IMPLIED_FOODS,
   DEFAULT_BANNED,
 };

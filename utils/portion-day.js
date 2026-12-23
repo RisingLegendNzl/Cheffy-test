@@ -1,15 +1,15 @@
 /**
  * utils/portion-day.js
  * =====================
- * Turns a day of chosen meals into portions: looks up every food's nutrition, sets the amounts to the day's targets
- * (utils/fit-portions.js) and adds up what each meal comes to.
+ * Turns a day of chosen meals into portions: sets the amounts to the day's targets (utils/fit-portions.js) and adds up
+ * what each meal comes to. What the foods are made of comes from utils/nutrition-facts.js.
  */
 
 'use strict';
 
 const { normalizeKey } = require('../scripts/normalize.js');
-const { lookupIngredientNutrition } = require('../api/nutrition-search.js');
-const { toAsSold, normalizeToGramsOrMl } = require('./transforms.js');
+const { normalizeToGramsOrMl } = require('./transforms.js');
+const { macrosOf } = require('./nutrition-facts');
 const { validateDayPlan } = require('./validation');
 const { fitPortions } = require('./fit-portions');
 
@@ -17,42 +17,21 @@ const quiet = () => {};
 const gramsOf = (item) => normalizeToGramsOrMl(item, quiet).value;
 const sumOf = (parts, kind) => parts.reduce((sum, part) => sum + part[kind], 0);
 
-/**
- * What an item comes to. Oil is counted once, as its own item: it used to be added again to whatever was fried in it.
- * @returns {{ p: number, f: number, c: number, kcal: number, grams: number }} grams: the weight as sold
- */
-function macrosOf(item, nutrition) {
-  const eaten = gramsOf(item);
-  // Cooked rice is listed by its cooked weight, so that weight is used as it is
-  const grams = nutrition?.state === 'cooked' ? eaten : toAsSold(item, eaten, quiet).grams_as_sold;
-  if (nutrition?.status !== 'found' || !(grams > 0)) return { p: 0, f: 0, c: 0, kcal: 0, grams: grams || 0 };
-  const per100 = (...names) => Number(names.map((name) => nutrition[name]).find(Boolean)) || 0;
-  const p = per100('protein', 'protein_g_per_100g') * grams / 100;
-  const f = per100('fat', 'fat_g_per_100g') * grams / 100;
-  const c = per100('carbs', 'carb_g_per_100g') * grams / 100;
-  return { p, f, c, kcal: 4 * p + 9 * f + 4 * c, grams };
-}
-
 const isSnack = (meal) => /snack/i.test(meal.type || '');
 const rounded = ({ p, f, c, kcal }) => ({ calories: Math.round(kcal), protein: Math.round(p), fat: Math.round(f), carbs: Math.round(c) });
 
 /**
  * @param {number} dayNumber
- * @param {object[]} chosen - Meals from utils/tidy-meals.js
+ * @param {object[]} chosen - Meals from utils/tidy-meals.js. They're left as they are.
  * @param {object} options
+ * @param {Map<string, object>} options.facts - What each food comes to, by its normalised name
  * @param {object} options.targets - The day's { calories, protein, fat, carbs }
  * @param {{ main: object, snack: object }} options.perMeal - The same for one main meal and one snack
- * @returns {Promise<{ dayNumber: number, meals: object[], totals: object, validation: object, debug: object }>}
+ * @returns {{ dayNumber: number, meals: object[], totals: object, validation: object, debug: object }}
  */
-async function portionDay(dayNumber, chosen, { targets, perMeal, log }) {
-  const nutrition = new Map(); // by the item's normalised name
-  for (const meal of chosen) {
-    for (const item of meal.items) {
-      item.normalizedKey = normalizeKey(item.key);
-      if (!nutrition.has(item.normalizedKey)) nutrition.set(item.normalizedKey, await lookupIngredientNutrition(item.key, log));
-    }
-  }
-  const macros = (item) => macrosOf(item, nutrition.get(item.normalizedKey || normalizeKey(item.key)));
+function portionDay(dayNumber, chosen, { facts, targets, perMeal, log }) {
+  const factsOf = (item) => facts.get(item.normalizedKey || normalizeKey(item.key));
+  const macros = (item) => macrosOf(item, factsOf(item));
 
   // Each meal's share of the day, for however many meals there turned out to be
   const targetFor = (meal) => (isSnack(meal) && perMeal.snack.calories > 0 ? perMeal.snack : perMeal.main);
@@ -74,7 +53,7 @@ async function portionDay(dayNumber, chosen, { targets, perMeal, log }) {
       computedTotals: got,
       deviation: Object.fromEntries(Object.keys(got).map((kind) => [`${kind}Diff`, targetMacros[kind] === null ? null : got[kind] - targetMacros[kind]])),
       items: meal.items.map((item, i) => {
-        const facts = nutrition.get(item.normalizedKey) || {};
+        const about = factsOf(item);
         return {
           key: item.key,
           displayName: item.key,
@@ -84,11 +63,10 @@ async function portionDay(dayNumber, chosen, { targets, perMeal, log }) {
           gramsInput: gramsOf(item),
           gramsAsSold: parts[i].grams,
           nutritionKey: item.normalizedKey,
-          per100: { kcal: facts.calories ?? null, protein: facts.protein ?? null, fat: facts.fat ?? null, carbs: facts.carbs ?? null },
+          per100: { kcal: about?.kcal ?? null, protein: about?.protein ?? null, fat: about?.fat ?? null, carbs: about?.carbs ?? null },
           computedMacros: rounded(parts[i]),
-          source: String(facts.source || 'missing').toLowerCase(),
-          notes: facts.status === 'found' ? null : 'Nutrition data missing or not found.',
-          lookupMethod: 'ingredient-centric',
+          source: about?.source || 'missing',
+          notes: about ? null : 'Nutrition data missing or not found.',
         };
       }),
     });
@@ -101,7 +79,8 @@ async function portionDay(dayNumber, chosen, { targets, perMeal, log }) {
   const words = ({ calories, protein, fat, carbs }) => `${Math.round(calories)} kcal, ${Math.round(protein)}g protein, ${Math.round(fat)}g fat, ${Math.round(carbs)}g carbs`;
   log(`Day ${dayNumber}: ${words(totals)}. Target: ${words(targets)}.`, 'INFO', 'SOLVER');
 
-  const validation = validateDayPlan({ meals, dayTotals: totals, targets, nutritionDataMap: nutrition, getMacros: macros, log });
+  const known = Object.fromEntries([...facts].map(([key, about]) => [key, { ...about, isFallback: about.source === 'estimate' }]));
+  const validation = validateDayPlan({ meals, dayTotals: totals, targets, nutritionDataMap: known, getMacros: macros, log });
   return { dayNumber, meals, totals, validation: validation.toJSON(), debug };
 }
 

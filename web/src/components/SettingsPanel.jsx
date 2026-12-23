@@ -5,7 +5,7 @@ import { APP_CONFIG } from '../constants';
 import { useTheme } from '../contexts/ThemeContext';
 import { OptionCard, Segment } from '../prep/form';
 import { Sheet } from '../prep/Sheet';
-import ProductListSettings from './ProductListSettings';
+import ShopConnections from './ShopConnections';
 
 // --- AI Model definitions ---
 const AI_MODELS = [
@@ -103,7 +103,7 @@ const SettingsPanel = ({
           </div>
         </section>
 
-        <ProductListSettings />
+        <ShopConnections />
 
         <section>
           <h3 className="ps-legend">Developer logs</h3>

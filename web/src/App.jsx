@@ -357,9 +357,8 @@ const App = () => {
                     generationStatus={logic.generationStatus}
                     prep={logic.prep}
                     
-                    // Nutrition Cache
-                    nutritionCache={logic.nutritionCache}
-                    loadingNutritionFor={logic.loadingNutritionFor}
+                    // Nutrition labels
+                    labelState={logic.labelState}
                     
                     // Modal State
                     selectedMeal={logic.selectedMeal}
@@ -382,7 +381,7 @@ const App = () => {
                     // Handlers
                     handleGeneratePlan={logic.handleGeneratePlan}
                     // handleLoadProfile/SaveProfile removed as UI triggers for them are gone
-                    handleFetchNutrition={logic.handleFetchNutrition}
+                    handleReadLabel={logic.handleReadLabel}
                     handleSubstituteSelection={logic.handleSubstituteSelection}
                     handleQuantityChange={logic.handleQuantityChange}
 handleDownloadMatchTraceReport={logic.handleDownloadMatchTraceReport || (() => {})}

@@ -1,6 +1,6 @@
 // web/src/components/ProductDetailModal.jsx
-// One item on the shopping list: how much is needed, how many to buy, the product chosen and the other
-// products that would do. Choosing another product keeps the page open so the change can be seen.
+// One item on the shopping list: how much is needed, how many to buy, the product chosen with its nutrition label, and the
+// other products that would do. Choosing another product keeps the page open so the change can be seen.
 
 import React, { useState } from 'react';
 import { ExternalLink, Minus, Plus } from 'lucide-react';
@@ -9,6 +9,7 @@ import { formatIngredientName } from '../helpers/humanize';
 import { isSingle, parsePackSize, unitName } from '../helpers/packs';
 import { Icon, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
+import { ProductNutrition } from './Nutrition';
 
 const MODAL_Z = 9998; // below the recipe (9999)
 
@@ -52,10 +53,14 @@ const ProductDetailModal = ({
   absoluteCheapestProduct,
   substitutes,
   currentQuantity,
+  storeName,
+  labelState = {},
   onSelectSubstitute,
   onQuantityChange,
+  onReadLabel,
 }) => {
   const [showAlternatives, setShowAlternatives] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState({}); // of the other products, by their link
   if (!isOpen) return null;
 
   const name = formatIngredientName(result?.originalIngredient || ingredientKey);
@@ -71,6 +76,9 @@ const ProductDetailModal = ({
   const isBest = (product) => Boolean(absoluteCheapestProduct && product?.url === absoluteCheapestProduct.url);
   const setUnits = (count) => onQuantityChange && onQuantityChange(normalizedKey, count);
   const unit = unitName(currentSelection, 1), units = unitName(currentSelection);
+  const nutrition = (product) => (
+    <ProductNutrition key={product?.url} product={product} picked={product?.url === currentSelection?.url} facts={result?.facts} food={result?.originalIngredient || ingredientKey} store={result?.store || storeName} state={labelState[product?.url]} onRead={() => onReadLabel?.(normalizedKey, product)} />
+  );
 
   return (
     <Sheet label={name} onClose={onClose} zIndex={MODAL_Z} title={<h2 className="ps-sheet-title">Product details</h2>}>
@@ -81,7 +89,10 @@ const ProductDetailModal = ({
         </div>
 
         {isFailed ? (
-          <p className="ps-note is-bad">We couldn't find this at the store you chose. You may need to pick it up somewhere else.</p>
+          <>
+            <p className="ps-note is-bad">We couldn't find this at the store you chose. You may need to pick it up somewhere else.</p>
+            {result.facts && nutrition(null)}
+          </>
         ) : (
           <>
             <section aria-label="Amounts" className="ps-enamel ps-readouts is-two">
@@ -111,6 +122,7 @@ const ProductDetailModal = ({
             ) : (
               <p className="ps-note is-bad">No product is chosen for this item.</p>
             )}
+            {currentSelection?.url ? nutrition(currentSelection) : result?.facts && nutrition(null)}
 
             {substitutes && substitutes.length > 0 && (
               <>
@@ -126,6 +138,12 @@ const ProductDetailModal = ({
                       <button type="button" className="ps-btn" onClick={() => onSelectSubstitute && onSelectSubstitute(normalizedKey, sub)}>Choose this</button>
                       {sub.url && <a className="ps-btn is-plain" href={sub.url} target="_blank" rel="noopener noreferrer">View<ExternalLink size={16} /></a>}
                     </div>
+                    {sub.url && (
+                      <button type="button" className="ps-nip-open" aria-expanded={Boolean(labelsOpen[sub.url])} onClick={() => setLabelsOpen((prev) => ({ ...prev, [sub.url]: !prev[sub.url] }))}>
+                        Nutrition label<Icon name={labelsOpen[sub.url] ? 'down' : 'go'} size={16} strokeWidth={2.8} />
+                      </button>
+                    )}
+                    {labelsOpen[sub.url] && nutrition(sub)}
                   </div>
                 ))}
               </>
