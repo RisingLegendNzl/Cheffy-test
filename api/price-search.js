@@ -29,8 +29,11 @@ const RAPID_API_HOSTS = {
     Woolworths: 'woolworths-products-api.p.rapidapi.com'
 };
 const RAPID_API_KEY = process.env.RAPIDAPI_KEY;
-const MAX_RETRIES = 3;
-const DELAY_MS = 1500;
+// Most searches take 1 to 6 seconds, and longer when several run at once. They used to be cut off at 6 and asked for
+// again up to twice, which made the shop slower still.
+const TIMEOUT_MS = 12000;
+const MAX_RETRIES = 2;
+const DELAY_MS = 800;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // --- CACHE CONFIGURATION ---
@@ -145,7 +148,6 @@ const inflightRefreshes = new Set();
 
 /**
  * Internal logic for fetching price data from the API.
- * UNCHANGED from V1 except timeout reduced from 8000 to 6000ms.
  */
 async function _fetchPriceDataFromApi(store, query, page = 1, log = console.log) {
     if (!RAPID_API_KEY) {
@@ -173,7 +175,7 @@ async function _fetchPriceDataFromApi(store, query, page = 1, log = console.log)
             const rapidResp = await axios.get(endpointUrl, {
                 params: apiParams,
                 headers: { 'x-rapidapi-key': RAPID_API_KEY, 'x-rapidapi-host': host },
-                timeout: 6000 // [PERF V2] Reduced from 8000ms
+                timeout: TIMEOUT_MS
             });
             const attemptLatency = Date.now() - attemptStartTime;
             log(`Successfully fetched products for "${query}" (Page ${page}).`, 'SUCCESS', 'RAPID_RESPONSE', { count: rapidResp.data.results?.length || 0, status: rapidResp.status, currentPage: rapidResp.data.current_page, totalPages: rapidResp.data.total_pages, latency_ms: attemptLatency });
@@ -183,7 +185,7 @@ async function _fetchPriceDataFromApi(store, query, page = 1, log = console.log)
             const attemptLatency = Date.now() - attemptStartTime;
             const status = error.response?.status;
             const is429 = status === 429;
-            const isRetryableNetworkError = error.code === 'ECONNABORTED' || error.code === 'EAI_AGAIN' || error.message.includes('timeout');
+            const isRetryableNetworkError = ['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(error.code) || error.message.includes('timeout') || status >= 500;
 
             log(`RapidAPI fetch failed (Attempt ${attempt + 1})`, 'WARN', 'RAPID_FAILURE', { store, query, page, status: status || 'Network/Timeout', message: error.message, is429, isRetryable: is429 || isRetryableNetworkError, latency_ms: attemptLatency });
 
@@ -195,7 +197,7 @@ async function _fetchPriceDataFromApi(store, query, page = 1, log = console.log)
 
             if (isRetryableNetworkError && attempt < MAX_RETRIES - 1) {
                 const delayTime = DELAY_MS * Math.pow(2, attempt);
-                log(`Retrying network error in ${delayTime}ms...`, 'WARN', 'RAPID_RETRY');
+                log(`Trying again in ${delayTime}ms...`, 'WARN', 'RAPID_RETRY');
                 await delay(delayTime);
                 continue;
             }

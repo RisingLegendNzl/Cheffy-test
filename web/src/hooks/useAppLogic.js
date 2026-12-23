@@ -744,9 +744,9 @@ const useAppLogic = ({
                 while (true) {
                     const { value, done } = await reader.read();
                     if (done) {
-                        if (!planComplete && !error) {
+                        if (!planComplete) {
                             console.error("Stream ended unexpectedly before 'plan:complete' event.");
-                            throw new Error("Stream ended unexpectedly. The plan may be incomplete.");
+                            throw Object.assign(new Error('The connection closed before your plan was ready.'), { interrupted: true });
                         }
                         break;
                     }
@@ -777,10 +777,7 @@ const useAppLogic = ({
                             case 'phase:start':
                                 const phaseMap = {
                                     'meals': 'planning',
-                                    'aggregate': 'planning',
                                     'market': 'market',
-                                    'nutrition': 'nutrition',
-                                    'solver': 'nutrition',
                                     'writer': 'recipes',
                                     'finalize': 'recipes'
                                 };
@@ -872,7 +869,9 @@ const useAppLogic = ({
                     return;
                 }
 
+                let reason = err;
                 const isStreamInterrupt = (
+                    err.interrupted ||
                     err instanceof TypeError ||
                     /load failed|network|failed to fetch|aborted|readable/i.test(err.message)
                 );
@@ -919,17 +918,18 @@ const useAppLogic = ({
                         }
                     } catch (pollErr) {
                         console.error('[GENERATE] Recovery polling failed:', pollErr);
+                        reason = pollErr; // why the plan failed, rather than that the connection dropped
                     }
                 }
 
                 clearPendingRun();
-                console.error("Batched plan generation failed critically:", err);
-                setError(`Critical failure: ${err.message}`);
+                console.error("Batched plan generation failed critically:", reason);
+                setError(`Critical failure: ${reason.message}`);
                 setGenerationStepKey('error');
                 clearRunState();
                 setDiagnosticLogs(prev => [...prev, {
                     timestamp: new Date().toISOString(), level: 'CRITICAL', tag: 'FRONTEND',
-                    message: `Critical failure: ${err.message}`
+                    message: `Critical failure: ${reason.message}`
                 }]);
             } finally {
                  setTimeout(() => setLoading(false), 2000);

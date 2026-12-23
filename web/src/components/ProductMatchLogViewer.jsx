@@ -96,12 +96,12 @@ const TraceItem = ({ trace }) => {
                         {trace.attempts.map((attempt, i) => (
                             <div key={i} className="bg-gray-900/50 rounded p-2 space-y-1">
                                 <div className="flex items-center justify-between">
-                                    <span className="text-[11px] font-mono text-indigo-300">"{attempt.query}"</span>
+                                    <span className="text-[11px] font-mono text-indigo-300">"{attempt.queryString}"</span>
                                     <AttemptBadge status={attempt.status} />
                                 </div>
-                                {attempt.rawResultsCount > 0 && (
+                                {attempt.rawCount > 0 && (
                                     <div className="text-[10px] text-gray-500">
-                                        {attempt.rawResultsCount} raw → {attempt.passedResultsCount} passed filters
+                                        {attempt.rawCount} raw → {attempt.passCount} passed filters
                                     </div>
                                 )}
                                 {attempt.rejections && attempt.rejections.length > 0 && (

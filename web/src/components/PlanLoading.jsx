@@ -9,7 +9,8 @@ import { shortName } from '../prep/food';
 import { formatIngredientName } from '../helpers/humanize';
 import { EMPTY_PREP } from '../helpers/prepProgress';
 
-const STEP_ORDER = ['targets', 'planning', 'market', 'nutrition', 'recipes', 'complete'];
+const STEPS = [['targets', 'Targets'], ['planning', 'Meals'], ['market', 'Shopping'], ['recipes', 'Recipes']];
+const STEP_ORDER = [...STEPS.map(([key]) => key), 'complete'];
 const TUBS_PER_MEAL = 4;
 const HOLD_MS = 2600;   // a day stays up at least this long before the screen moves on
 const BROWSE_MS = 5000; // how long each day shows once everything is found
@@ -109,7 +110,6 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
     market: items.length > 0
       ? { share: found / items.length, big: `${found} of ${items.length}`, unit: 'found', small: spent > 0 ? `About ${money(spent)} so far at ${store}` : `Checking prices at ${store}` }
       : { share: 0, big: 'Shopping', small: 'Writing your shopping list' },
-    nutrition: { share: 1, big: 'Nutrition', small: 'Weighing each meal against your targets' },
     recipes: prep.recipes
       ? { share: prep.recipes.done / prep.recipes.total, big: `${prep.recipes.done} of ${prep.recipes.total}`, unit: 'recipes', small: 'Writing the steps for each meal' }
       : { share: 1, big: 'Recipes', small: 'Writing the steps for each meal' },
@@ -117,7 +117,6 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
   }[activeStepKey] || { share: 0.5, big: 'One moment', small: 'Finding the plan you started' };
 
   const isDone = activeStepKey === 'complete', known = step >= 0;
-  const steps = [['targets', 'Targets'], ['planning', 'Meals'], ['market', 'Shopping'], activeStepKey === 'recipes' ? ['recipes', 'Recipes'] : ['nutrition', 'Nutrition']];
   const meals = day ? prep.days[day] : null;
   const waiting = Array.from({ length: totalDays }, (_, i) => i + 1).filter((d) => !prep.days[d]);
 
@@ -127,7 +126,7 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
         <h2 className="ps-say-title">{isDone ? `Your ${span} ${totalDays > 1 && totalDays < 7 ? 'are' : 'is'} ready` : known ? `Prepping your ${span}` : 'Welcome back'}</h2>
         {known ? (
           <ol className="ps-steps">
-            {steps.map(([key, label]) => {
+            {STEPS.map(([key, label]) => {
               const at = STEP_ORDER.indexOf(key), state = isDone || at < step ? 'is-done' : at === step ? 'is-now' : '';
               return (
                 <li key={key} className={`ps-step ${state}`} aria-current={state === 'is-now' ? 'step' : undefined}>
@@ -139,7 +138,7 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
           </ol>
         ) : <p className="ps-say-text">I kept prepping while you were away. Your plan should be here soon.</p>}
       </CheffyScale>
-      <p className="ps-sr" role="status">{isDone ? 'Your plan is ready' : known ? `Making your plan: ${steps.find(([key]) => key === activeStepKey)?.[1] || ''}` : 'Finding the plan you started'}</p>
+      <p className="ps-sr" role="status">{isDone ? 'Your plan is ready' : known ? `Making your plan: ${STEPS.find(([key]) => key === activeStepKey)?.[1] || ''}` : 'Finding the plan you started'}</p>
 
       {known && (
         <>

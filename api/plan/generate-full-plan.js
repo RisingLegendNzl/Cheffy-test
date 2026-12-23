@@ -1,76 +1,45 @@
 // --- Cheffy API: /api/plan/generate-full-plan.js ---
-// [NEW] Hybrid Batched Orchestrator (V14.1 - Enhanced Grocery Matching)
-// Implements the "full plan" architecture:
-// 1. Compute Targets (passed in)
-// 2. Generate ALL meals
-// 3. Aggregate/Dedupe ALL ingredients
-// 4. Run ONE Market Run (Enhanced with V13.1 Grocery Matching)
-// 5. [NEW] Separate Price Extraction (Mod Zone 3)
-// 6. [NEW] Run ONE Ingredient-Centric Nutrition Fetch (Mod Zone 1 & 2)
-// 7. Run Solver (V1) in SHADOW mode / Reconciler (V0) as LIVE path
-// 8. Assemble and return
+// Makes a meal plan and streams its progress to the app.
+//
+// 1. An AI chooses the meals, all days at once (utils/plan-prompts.js, utils/ask-ai.js).
+// 2. Code sets the portions to the day's calories, protein, fat and carbs (utils/portion-day.js).
+// 3. Side by side: the foods are found and priced at the store (utils/find-product.js), and an AI writes the recipes.
+//    Both get the final amounts.
+// 4. The plan goes to the app. A copy is kept for an hour, for when the connection dropped (api/plan/status.js).
 
-/// ===== IMPORTS-START ===== \\
-const fetch = require('node-fetch');
-// Ensure Response is available for the fix in Change 2.5
-const Response = fetch.Response || global.Response;
 const crypto = require('crypto');
 const { createClient } = require('@vercel/kv');
 
-// Import cache-wrapped microservices
-const { fetchPriceData } = require('../price-search.js');
-// [COLES CATALOG] Coles-only catalog client (library module, NOT a serverless route —
-// lives in utils/ so Vercel doesn't count it toward the function limit).
-const { fetchColesCatalogData } = require('../../utils/coles-catalog-client.js');
-// MOD ZONE 1.1: Import new ingredient-centric function
-const { fetchNutritionData, lookupIngredientNutrition } = require('../nutrition-search.js'); 
+const { normalizeKey } = require('../../scripts/normalize.js');
+const { normalizeToGramsOrMl } = require('../../utils/transforms.js');
+const { validateChefRecipeShape, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS } = require('../../utils/llm-provider.js');
+const { askAI } = require('../../utils/ask-ai');
+const { mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
+const { tidyMeals } = require('../../utils/tidy-meals');
+const { portionDay, gramsOf } = require('../../utils/portion-day');
+const { addSearchTerms } = require('../../utils/search-terms');
+const { findProduct, NOT_FOUND_URL } = require('../../utils/find-product');
 
-// Import utils
-// Note: Vercel bundles these relative to the project root, hence the `../`
-try {
-    var { normalizeKey } = require('../scripts/normalize.js');
-    var { toAsSold, getAbsorbedOil, TRANSFORM_VERSION, normalizeToGramsOrMl } = require('../utils/transforms.js');
-    var { reconcileNonProtein, reconcileMealLevel } = require('../utils/reconcileNonProtein.js'); // FIX: Import reconcileMealLevel
-    // Change 2.1: Import LLM provider (Primary path)
-    var { buildLLMRequest, parseLLMResponse, detectProvider, validateChefRecipeShape, callWithFallback, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS } = require('../utils/llm-provider.js');
-} catch (e) {
-    console.error("CRITICAL: Failed to import utils. Using local fallbacks.", e.message);
-    var { normalizeKey } = require('../../scripts/normalize.js');
-    var { toAsSold, getAbsorbedOil, TRANSFORM_VERSION, normalizeToGramsOrMl } = require('../../utils/transforms.js');
-    var { reconcileNonProtein, reconcileMealLevel } = require('../../utils/reconcileNonProtein.js'); // FIX: Import reconcileMealLevel
-    // Change 2.1: Import LLM provider (Fallback path)
-    var { buildLLMRequest, parseLLMResponse, detectProvider, validateChefRecipeShape, callWithFallback, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS } = require('../../utils/llm-provider.js');
-}
+// ============================================================================
+// SETTINGS
+// ============================================================================
 
-// --- [NEW] Import validation helper (Task 1) ---
-const { validateDayPlan } = require('../../utils/validation');
+// Vercel stops a run after 300 seconds, plan or no plan. Nothing new starts late in a run, so it always gets to finish:
+// a food not looked for by then shows as not found, and a meal without a recipe says so.
+const SECOND = 1000;
+const LAST_SEARCH_AT = 200 * SECOND;
+const LAST_RECIPE_AT = 215 * SECOND;
 
-// --- [NEW] Grocery Matching Integrations (V13.1) ---
-// Preserved generateFallbackQueries from old preprocessor
-const { generateFallbackQueries } = require('../../utils/ingredient-preprocessor');
-const { cleanIngredientBatch } = require('../../utils/ingredient-query-cleaner');
-const { runEnhancedChecklist, chooseProduct } = require('../../utils/product-checker');
-const { looseSearch, looseTerms } = require('../../utils/loose-produce');
-const { GROCERY_OPTIMIZER_SYSTEM_PROMPT: ENHANCED_GROCERY_PROMPT } = require('../../utils/grocery-prompts');
+const MEALS_AI = { timeoutMs: 90 * SECOND, backupAfterMs: 25 * SECOND };
+const RECIPE_AI = { timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
 
-// --- [NEW] Match Tracing Integrations (V13.2) ---
-const { createMatchTrace } = require('../../utils/product-match-logger');
-const { tracedScoring } = require('../../utils/traced-scoring');
+const RECIPES_AT_ONCE = 8;
+const SEARCHES_AT_ONCE = 5; // the shops answer one search in about a second, but ten at once took over five each
 
-/// ===== IMPORTS-END ===== ////
-
-// --- CONFIGURATION ---
-/// ===== CONFIG-START ===== \\
-// Note: API keys and endpoint URLs are managed centrally by utils/llm-provider.js.
-// Do not reference GEMINI_API_KEY or provider-specific URLs here.
-const TRANSFORM_CONFIG_VERSION = TRANSFORM_VERSION || 'v13.3-hybrid';
-
-const USE_SOLVER_V1 = process.env.CHEFFY_USE_SOLVER === '1'; // Default to false (use legacy reconcile)
-const ALLOW_PROTEIN_SCALING = process.env.CHEFFY_SCALE_PROTEIN === '1'; // D3: New feature flag for protein scaling
-
-// Change 2.2: GPT-5.1 as primary, Gemini as fallback (from llm-provider.js)
-const PLAN_MODEL_NAME_PRIMARY = PRIMARY_MODEL;
-const PLAN_MODEL_NAME_FALLBACK = FALLBACK_MODEL;
+const NO_RECIPE = {
+    description: "Meal description could not be generated.",
+    instructions: ["Cooking instructions could not be generated for this meal. Please rely on standard cooking methods for the ingredients listed."]
+};
 
 // --- Vercel KV Client ---
 const kv = createClient({
@@ -78,7 +47,6 @@ const kv = createClient({
     token: process.env.UPSTASH_REDIS_REST_TOKEN,
 });
 
-// Change 6.2: Add health check
 let kvReady = !!(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 (async () => {
     if (kvReady) {
@@ -92,102 +60,77 @@ let kvReady = !!(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS
     }
 })();
 
-const CACHE_PREFIX = `cheffy:plan:v3:t:${TRANSFORM_CONFIG_VERSION}`;
-const TTL_PLAN_MS = 1000 * 60 * 60 * 24; // 24 hours
 
-// --- Performance & API Constants ---
-const MAX_LLM_RETRIES = 2; // Change 2.3
-const LLM_REQUEST_TIMEOUT_MS = 45000; // Change 2.3: Increased for GPT-5.1 JSON mode latency
-const REQUIRED_WORD_SCORE_THRESHOLD = 0.60;
-const SKIP_STRONG_MATCH_THRESHOLD = 0.80;
-const MARKET_RUN_CONCURRENCY = 12; // [PERF V2] Increased from 6 — no 429s observed in logs
-const NUTRITION_CONCURRENCY = 10;  // [PERF V2] Increased from 6
-const TOKEN_BUCKET_CAPACITY = 10;
-const TOKEN_BUCKET_REFILL_PER_SEC = 10;
-const TOKEN_BUCKET_MAX_WAIT_MS = 250;
-const FAIL_FAST_CATEGORIES = ["produce", "meat", "dairy", "veg", "fruit", "seafood"];
+// ============================================================================
+// THE COPY KEPT FOR AN HOUR
+// ============================================================================
 
-// [REMOVED] Local BANNED_KEYWORDS array replaced by SCORER_BANNED_KEYWORDS in utils/product-scorer
-// const BANNED_KEYWORDS = [ ... ];
+const RUN_TTL_MS = 1000 * 60 * 60;
+const MAX_KV_PAYLOAD_BYTES = 900 * 1024; // storage takes about 1 MB
 
-const PRICE_OUTLIER_Z_SCORE = 2.0;
-const PANTRY_CATEGORIES = ["pantry", "grains", "canned", "spreads", "condiments", "drinks"];
-const MAX_CALORIES_PER_ITEM = 1200; // Sanity check
-
-/// ===== CONFIG-END ===== ////
-
-/// ===== MOCK-START ===== \\
-const MOCK_PRODUCT_TEMPLATE = { name: "Placeholder (Not Found)", brand: "MOCK DATA", price: 0, size: "N/A", url: "#", unit_price_per_100: 0, barcode: null };
-const MOCK_RECIPE_FALLBACK = {
-    description: "Meal description could not be generated.",
-    instructions: ["Cooking instructions could not be generated for this meal. Please rely on standard cooking methods for the ingredients listed."]
-};
-/// ===== MOCK-END ===== ////
-
-
-/// ===== HELPERS-START ===== \\
-
-// --- Cache Helpers ---
-async function cacheGet(key, log) {
-  if (!kvReady) return null;
-  try {
-    const hit = await kv.get(key);
-    if (hit) log(`Cache HIT for key: ${key.split(':').pop()}`, 'DEBUG', 'CACHE');
-    return hit;
-  } catch (e) {
-    log(`Cache GET Error: ${e.message}`, 'ERROR', 'CACHE');
-    return null;
-  }
-}
-async function cacheSet(key, val, ttl, log) {
-  if (!kvReady) return;
-  try {
-    await kv.set(key, val, { px: ttl });
-    log(`Cache SET for key: ${key.split(':').pop()}`, 'DEBUG', 'CACHE');
-  } catch (e) {
-    log(`Cache SET Error: ${e.message}`, 'ERROR', 'CACHE');
-  }
-}
-function hashString(str) {
-  return crypto.createHash('sha256').update(str).digest('hex').substring(0, 16);
-}
-
-// CHANGE 4: Persist `lastPhase` to KV for polling progress
-async function setRunStatus(runId, status, payload, log, lastPhase = null) {
+async function setRunStatus(runId, record, log) {
     if (!kvReady) return;
-    const key = `cheffy:run:${runId}`;
-    const ttl = 1000 * 60 * 60; // 1 hour
+    let timer;
     try {
-        const record = {
-            status,
-            payload,
-            updatedAt: new Date().toISOString(),
-        };
-        // Include lastPhase and startedAt for running status
-        if (lastPhase) record.lastPhase = lastPhase;
-        if (status === 'running') record.startedAt = record.startedAt || new Date().toISOString();
-
-        await kv.set(key, JSON.stringify(record), { px: ttl });
-        log(`Run status SET: ${key} → ${status}${lastPhase ? ` (phase: ${lastPhase})` : ''}`, 'DEBUG', 'RUN_STATUS');
+        await Promise.race([
+            kv.set(`cheffy:run:${runId}`, JSON.stringify({ ...record, updatedAt: new Date().toISOString() }), { px: RUN_TTL_MS }),
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer from storage')), 8 * SECOND); }),
+        ]);
     } catch (e) {
         log(`Run status SET Error: ${e.message}`, 'ERROR', 'RUN_STATUS');
+    } finally {
+        clearTimeout(timer);
     }
 }
 
 async function getRunStatus(runId, log) {
     if (!kvReady) return null;
-    const key = `cheffy:run:${runId}`;
     try {
-        const raw = await kv.get(key);
-        if (!raw) return null;
-        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const raw = await kv.get(`cheffy:run:${runId}`);
+        return typeof raw === 'string' ? JSON.parse(raw) : raw || null;
     } catch (e) {
         if (log) log(`Run status GET Error: ${e.message}`, 'ERROR', 'RUN_STATUS');
         return null;
     }
 }
-// --- End Cache Helpers ---
 
+/**
+ * Keeps the run's status up to date without holding it up: saves wait for each other, not the plan for them. The
+ * last save, with the plan in it, is the only one that's waited for, and nothing can overwrite it.
+ */
+function keepRunRecord(runId, log) {
+    const startedAt = new Date().toISOString();
+    let saves = Promise.resolve(), finished = false, detached = false, phase = 'start';
+    const running = (name = phase) => {
+        phase = name;
+        saves = saves.then(() => (finished ? null : setRunStatus(runId, { status: detached ? 'running_detached' : 'running', startedAt, lastPhase: phase }, log)));
+    };
+    return {
+        running,
+        /** The app is gone, but the plan is still being made. */
+        detach() { detached = true; if (!finished) running(); },
+        async finish(status, payload) {
+            finished = true;
+            await saves;
+            await setRunStatus(runId, { status, payload, startedAt }, log);
+        },
+    };
+}
+
+/** The plan as it's kept: without the debug numbers and most recipe steps if it's too large to store. */
+function fitForStorage(data, log) {
+    const bytes = Buffer.byteLength(JSON.stringify(data), 'utf-8');
+    if (bytes <= MAX_KV_PAYLOAD_BYTES) return data;
+    log(`Payload too large for KV (${(bytes / 1024).toFixed(0)} KB). Storing trimmed version.`, 'WARN', 'RUN_STATUS');
+    return {
+        ...data,
+        macroDebug: { _trimmed: true, reason: 'payload_size_limit' },
+        mealPlan: data.mealPlan.map(day => ({
+            ...day,
+            meals: day.meals.map(meal => ({ ...meal, instructions: [meal.instructions?.[0] || 'See full plan for instructions.'] }))
+        }))
+    };
+}
 
 // --- Logger (SSE Aware for Batched Plan) ---
 function createLogger(run_id, responseStream = null) {
@@ -319,235 +262,21 @@ function createLogger(run_id, responseStream = null) {
 // --- End Logger ---
 
 
-// --- Other Helpers ---
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+// ============================================================================
+// STEPS
+// ============================================================================
 
-function getSanitizedFormData(formData) {
-    try {
-        if (!formData || typeof formData !== 'object') return { error: "Invalid form data received." };
-        // Redact PII
-        const { name, height, weight, age, bodyFat, ...rest } = formData;
-        return { ...rest, user_profile: "[REDACTED]" };
-    } catch (e) { return { error: "Failed to sanitize form data." }; }
+/** Runs a job for each item, at most `limit` at a time. The answers keep the list's order. */
+async function mapAtMost(list, limit, job) {
+    const answers = new Array(list.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+        while (next < list.length) { const i = next++; answers[i] = await job(list[i], i); }
+    }));
+    return answers;
 }
 
-async function concurrentlyMap(array, limit, asyncMapper) {
-    const results = [];
-    const executing = [];
-    for (const item of array) {
-        const promise = asyncMapper(item)
-            .then(result => {
-                // Remove this promise from the executing list once it's done
-                const index = executing.indexOf(promise);
-                if (index > -1) executing.splice(index, 1);
-                return result;
-            })
-            .catch(error => {
-                // Handle errors gracefully
-                console.error(`Error in concurrentlyMap item "${item?.originalIngredient || item?.name || 'unknown'}":`, error);
-                const index = executing.indexOf(promise);
-                if (index > -1) executing.splice(index, 1);
-                // Return an error object to be handled by the caller
-                return { _error: true, message: error.message || 'Unknown concurrent map error', itemKey: item?.originalIngredient || item?.name || 'unknown' };
-            });
-        executing.push(promise);
-        results.push(promise);
-        if (executing.length >= limit) {
-            // Wait for at least one promise to resolve before adding more
-            await Promise.race(executing);
-        }
-    }
-    return Promise.all(results).then(res => res.filter(r => r != null)); // Filter out null/undefined results
-}
-
-// --- fetchLLMWithRetry with JSON Guard ---
-async function fetchLLMWithRetry(url, options, log, attemptPrefix = "LLM") {
-    for (let attempt = 1; attempt <= MAX_LLM_RETRIES; attempt++) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), LLM_REQUEST_TIMEOUT_MS);
-
-        try {
-            log(`${attemptPrefix} Attempt ${attempt}: Fetching from ${url} (Timeout: ${LLM_REQUEST_TIMEOUT_MS}ms)`, 'DEBUG', 'HTTP');
-            const response = await fetch(url, { ...options, signal: controller.signal });
-            clearTimeout(timeout); // Clear the timeout as the request completed
-
-            if (response.ok) {
-                // [FIX] Read as text first to check for non-JSON
-                const rawText = await response.text();
-                if (!rawText || rawText.trim() === "") {
-                    throw new Error("Response was 200 OK but body was empty.");
-                }
-                
-                const trimmedText = rawText.trim();
-                // [FIX] Change 2.5: Reconstruct Response object
-                if (trimmedText.startsWith('{') || trimmedText.startsWith('[')) {
-                    // It looks like JSON, return a new Response object
-                    return new Response(rawText, { 
-                        status: 200, 
-                        headers: { 'Content-Type': 'application/json' } 
-                    });
-                } else {
-                    // This is a 200 OK with a non-JSON body (e.g., "I cannot..." safety refusal)
-                    log(`${attemptPrefix} Attempt ${attempt}: 200 OK with non-JSON body. Retrying...`, 'WARN', 'HTTP', { body: trimmedText.substring(0, 100) });
-                    throw new Error(`200 OK with non-JSON body: ${trimmedText.substring(0, 100)}`);
-                }
-            }
-
-            // Handle non-OK statuses
-            if (response.status === 429 || response.status >= 500) {
-                // Retryable server errors
-                log(`${attemptPrefix} Attempt ${attempt}: Received retryable error ${response.status}. Retrying...`, 'WARN', 'HTTP');
-            } else {
-                // Client errors (400, 401, etc.) - not retryable
-                const errorBody = await response.text();
-                log(`${attemptPrefix} Attempt ${attempt}: Non-retryable error ${response.status}.`, 'CRITICAL', 'HTTP', { body: errorBody });
-                throw new Error(`${attemptPrefix} call failed with status ${response.status}. Body: ${errorBody}`);
-            }
-        } catch (error) {
-             clearTimeout(timeout); // Clear timeout on error
-             
-             if (error.name === 'AbortError') {
-                 // Request timed out
-                 log(`${attemptPrefix} Attempt ${attempt}: Fetch timed out after ${LLM_REQUEST_TIMEOUT_MS}ms. Retrying...`, 'WARN', 'HTTP');
-             } else if (error instanceof SyntaxError) {
-                 // This shouldn't happen with the new guard, but as a safety net
-                log(`${attemptPrefix} Attempt ${attempt}: Failed to parse response as JSON. Retrying...`, 'WARN', 'HTTP', { error: error.message });
-             } else if (!error.message?.startsWith(`${attemptPrefix} call failed with status`)) {
-                 // General network error or the 200-non-JSON error
-                log(`${attemptPrefix} Attempt ${attempt}: Fetch failed: ${error.message}. Retrying...`, 'WARN', 'HTTP');
-             } else {
-                 // This was a non-retryable error (e.g., 400)
-                 throw error; // Rethrow non-retryable or final attempt errors
-             }
-        }
-
-        // Wait before retrying
-        if (attempt < MAX_LLM_RETRIES) {
-            // Change 2.4: Reduced backoff
-            const delayTime = Math.pow(2, attempt -1) * 1000 + Math.random() * 500;
-            log(`Waiting ${delayTime.toFixed(0)}ms before ${attemptPrefix} retry...`, 'DEBUG', 'HTTP');
-            await delay(delayTime);
-        }
-    }
-    
-    // All retries failed
-    log(`${attemptPrefix} call failed definitively after ${MAX_LLM_RETRIES} attempts.`, 'CRITICAL', 'HTTP');
-    throw new Error(`${attemptPrefix} call to ${url} failed after ${MAX_LLM_RETRIES} attempts.`);
-}
-
-
-const calculateUnitPrice = (price, size) => {
-    if (!price || price <= 0 || typeof size !== 'string' || size.length === 0) return price;
-    const sizeLower = size.toLowerCase().replace(/\s/g, '');
-    let numericSize = 0;
-    const match = sizeLower.match(/(\d+\.?\d*)(g|kg|ml|l)/);
-    if (match) {
-        numericSize = parseFloat(match[1]);
-        const unit = match[2];
-        if (numericSize > 0) {
-            // Convert to base unit (g or ml)
-            let totalUnits = (unit === 'kg' || unit === 'l') ? numericSize * 1000 : numericSize;
-            if (totalUnits >= 100) {
-                // Calculate price per 100 units
-                return (price / totalUnits) * 100;
-            }
-        }
-    }
-    return price; // Fallback to item price if unit parse fails
-};
-
-function parseSize(sizeString) {
-    if (typeof sizeString !== 'string') return null;
-    const sizeLower = sizeString.toLowerCase().replace(/\s/g, '');
-    const match = sizeLower.match(/(\d+\.?\d*)\s*(g|kg|ml|l)/);
-    if (match) {
-        const value = parseFloat(match[1]);
-        let unit = match[2];
-        let valueInBaseUnits = value;
-        if (unit === 'kg') { valueInBaseUnits *= 1000; unit = 'g'; }
-        else if (unit === 'l') { valueInBaseUnits *= 1000; unit = 'ml'; }
-        return { value: valueInBaseUnits, unit: unit };
-    }
-    return null;
-}
-
-// --- Validation Helpers ---
-function passRequiredWords(title = '', required = []) {
-  if (!required || required.length === 0) return true;
-  const t = title.toLowerCase();
-  return required.every(w => {
-    if (!w) return true; // Handle empty strings in requiredWords array
-    const base = w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // Escape regex chars
-    // Match whole word, allow optional 's' for plural
-    const rx = new RegExp(`\\b${base}s?\\b`, 'i');
-    return rx.test(t);
-  });
-}
-
-const mean = (arr) => arr.length > 0 ? arr.reduce((acc, val) => acc + val, 0) / arr.length : 0;
-const stdev = (arr) => {
-    if (arr.length < 2) return 0;
-    const m = mean(arr);
-    const variance = arr.reduce((acc, val) => acc + Math.pow(val - m, 2), 0) / (arr.length - 1);
-    return Math.sqrt(variance);
-};
-
-function applyPriceOutlierGuard(products, log, ingredientKey) {
-    if (products.length < 3) return products; // Not enough data to check for outliers
-    const prices = products.map(p => p.product.unit_price_per_100).filter(p => p > 0);
-    if (prices.length < 3) return products;
-    
-    const m = mean(prices);
-    const s = stdev(prices);
-    if (s === 0) return products; // All prices are identical
-
-    return products.filter(p => {
-        const price = p.product.unit_price_per_100;
-        if (price <= 0) return true; // Keep items with no price data
-        const zScore = (price - m) / s;
-        if (zScore > PRICE_OUTLIER_Z_SCORE) {
-            log(`[${ingredientKey}] Demoting Price Outlier: "${p.product.name}" ($${price.toFixed(2)}/100) vs avg $${m.toFixed(2)}/100 (z=${zScore.toFixed(2)})`, 'INFO', 'PRICE_OUTLIER');
-            return false;
-        }
-        return true;
-    });
-}
-
-function passCategory(product = {}, allowed = []) {
-  if (!allowed || allowed.length === 0 || !product.product_category) return true;
-  const pc = product.product_category.toLowerCase();
-  return allowed.some(a => pc.includes(a.toLowerCase()));
-}
-
-function sizeOk(productSizeParsed, targetSize, allowedCategories = [], log, ingredientKey, checkLogPrefix) {
-    // If no target size is specified, or we can't parse the product size, it passes
-    if (!productSizeParsed || !targetSize || !targetSize.value || !targetSize.unit) return true;
-    
-    // If units mismatch (e.g., 'g' vs 'ml'), fail
-    if (productSizeParsed.unit !== targetSize.unit) {
-        log(`${checkLogPrefix}: WARN (Size Unit Mismatch ${productSizeParsed.unit} vs ${targetSize.unit})`, 'DEBUG', 'CHECKLIST');
-        return false;
-    }
-    
-    const prodValue = productSizeParsed.value;
-    const targetValue = targetSize.value;
-    
-    // Set multipliers based on category
-    const isPantry = PANTRY_CATEGORIES.some(c => allowedCategories?.some(ac => ac.toLowerCase() === c));
-    const maxMultiplier = 3.0; // Allow buying larger pantry items
-    const minMultiplier = 0.5; // Don't buy less than half the target size
-    
-    const lowerBound = targetValue * minMultiplier;
-    const upperBound = targetValue * maxMultiplier;
-
-    if (prodValue >= lowerBound && prodValue <= upperBound) return true;
-
-    // Fails size check
-    log(`${checkLogPrefix}: FAIL (Size ${prodValue}${productSizeParsed.unit} outside ${lowerBound.toFixed(0)}-${upperBound.toFixed(0)}${targetSize.unit} for ${isPantry ? 'pantry' : 'perishable'})`, 'DEBUG', 'CHECKLIST');
-    return false;
-}
-
-// --- State Hint Normalizer (New function for step 4) ---
+// Fills in how an amount is weighed when the AI left it out or made something up
 function normalizeStateHintForItem(item, log) {
   const key = (item.key || '').toLowerCase();
   let hint = (item.stateHint || '').toLowerCase().trim();
@@ -622,1749 +351,291 @@ function normalizeStateHintForItem(item, log) {
   return item;
 }
 
-function synthTight(ing, store) {
-  if (!ing || !store) return null;
-  const size = ing.targetSize?.value && ing.targetSize?.unit ? ` ${ing.targetSize.value}${ing.targetSize.unit}` : "";
-  const original = typeof ing.originalIngredient === 'string' ? ing.originalIngredient : '';
-  return `${store} ${original}${size}`.toLowerCase().trim();
-}
-function synthWide(ing, store) {
-  if (!ing || !store) return null;
-  const noun = (Array.isArray(ing.requiredWords) && ing.requiredWords.length > 0 && typeof ing.requiredWords[0] === 'string')
-    ? ing.requiredWords[0]
-    : (typeof ing.originalIngredient === 'string' ? ing.originalIngredient.split(" ")[0] : '');
-  if (!noun) return null;
-  return `${store} ${noun}`.toLowerCase().trim();
-}
-/// ===== HELPERS-END ===== ////
-
-
-/// ===== API-CALLERS-START ===== \\
-
-// --- LLM System Prompt (Step A1, A2, A3) ---
-const MEAL_PLANNER_SYSTEM_PROMPT = (weight, calories, mealMax, day, perMealTargets) => `
-You are an expert dietitian. Your SOLE task is to generate the \`meals\` for ONE day (Day ${day}).
-RULES:
-1.  Generate meals ('meals') & items ('items') used TODAY.
-2.  **CRITICAL PROTEIN CAP: Never exceed 3 g/kg total daily protein (User weight: ${weight}kg).**
-3.  MEAL PORTIONS: For each meal, populate 'items' with:
-    a) 'key': (string) The generic ingredient name.
-    b) 'qty_value': (number) The portion size for the user.
-    c) 'qty_unit': (string) e.g., 'g', 'ml', 'slice', 'egg'.
-    d) 'stateHint': (string) MANDATORY. The state of the ingredient. Must be one of: "dry", "raw", "cooked", "as_pack".
-    e) 'methodHint': (string | null) MANDATORY. Cooking method if state is "cooked". Must be one of: "boiled", "pan_fried", "grilled", "baked", "steamed", or null.
-4.  **CRITICAL UNIT RULE:** You MUST provide quantities in **'g'** (grams), **'ml'** (milliliters), or a specific single unit like **'egg'** or **'slice'**. You **MUST NOT** use ambiguous units like 'medium', 'large', or 'piece' for any item.
-5.  **PER-MEAL TARGETS (A2):** Each MAIN meal (Breakfast, Lunch, Dinner) should aim for ~${perMealTargets.main.calories} kcal, ~${perMealTargets.main.protein}g protein. Each SNACK should aim for ~${perMealTargets.snack.calories} kcal, ~${perMealTargets.snack.protein}g protein.
-6.  **PORTION SCALING (A3):** CRITICAL: Scale protein portions to match per-meal targets, using raw weights. Example: Raw chicken breast has ~22g protein per 100g. If per-meal protein target is 40g, use ~150g raw chicken breast and get the rest from the other items (not 250g).
-7.  The code will calculate total calories based on your plan; you do NOT need to estimate them.
-8.  Adhere to all user constraints.
-9.  'meals' array is MANDATORY. Do NOT include 'ingredients' array.
-10. Do NOT include calorie estimates in your response.
-
-CRITICAL STATE HINT RULES:
-- "dry": Quantity refers to dry or uncooked weight (oats, rice, pasta, noodles, lentils, quinoa, other grains).
-- "raw": Quantity refers to raw weight (meat, poultry, fish, eggs, raw vegetables).
-- "cooked": Quantity refers to cooked or prepared weight (only if the user explicitly says "cooked" or the food is eaten cooked and measured after cooking).
-- "as_pack": Quantity refers to packaged or ready-to-eat form (yogurt, milk, bread, cheese, ready-to-eat snacks).
-
-DEFAULT BY CATEGORY:
-- Grains and pasta (oats, rice, pasta, noodles, couscous, quinoa, bulgur, barley, polenta, etc.) → "dry" unless the user explicitly specifies cooked weight.
-- Meats and fish (chicken, beef, pork, lamb, fish, mince, etc.) → "raw" unless explicitly cooked.
-- Dairy, bread and packaged foods → "as_pack" unless clearly prepared differently.
-
-You MUST return a valid "stateHint" for every ingredient. Do NOT leave it null or empty.
-Valid values are only: "dry", "raw", "cooked", "as_pack".
-
-Output ONLY the valid JSON object described below. ABSOLUTELY NO PROSE OR MARKDOWN.
-
-JSON Structure:
-{
-  "meals": [
-    {
-      "type": "string",
-      "name": "string",
-      "items": [
-        {
-          "key": "string",
-          "qty_value": number,
-          "qty_unit": "string",
-          "stateHint": "string",
-          "methodHint": "string|null"
-        }
-      ]
-    }
-  ]
-}
-`;
-
-// --- Grocery Optimizer Prompt (REPLACED by ENHANCED_GROCERY_PROMPT from utils) ---
-// The prompt function definition has been removed in V13.0 and replaced by the imported version.
-
-// --- Chef AI Prompt (Consolidated Definition) ---
-const CHEF_SYSTEM_PROMPT = (store) => `
-You are an expert chef for ${store} shoppers. You write clear, safe, and appetizing recipes.
-RULES:
-1.  You will be given a meal name and a list of ingredients with quantities.
-2.  Your job is to generate an appetizing 1-sentence 'description' for the meal.
-3.  You MUST also generate a 'instructions' array, with each element being one step.
-4.  Instructions MUST be safe, clear, and logical.
-5.  **FOOD SAFETY IS CRITICAL:**
-    * If the recipe contains ANY meat or poultry (chicken, pork, beef, lamb, turkey, mince, etc.), include a step to cook it thoroughly to a safe internal temperature.
-    * If the recipe contains ANY produce (vegetables or fruit), include a step to wash them thoroughly.
-    * Do NOT include meat cooking safety instructions for recipes that contain NO meat (e.g. oatmeal, salads, smoothies).
-6.  Be concise. Aim for 4-7 steps.
-7.  Do NOT add any ingredients not in the provided list, except for "salt, pepper, and water" which are assumed.
-
-Output ONLY the valid JSON object described below. ABSOLUTELY NO PROSE OR MARKDOWN.
-
-JSON Structure:
-{
-  "description": "string",
-  "instructions": ["string"]
-}
-`;
-
-/**
- * Tries to generate a plan from an LLM, retrying on failure.
- * Change 2.4: Rewrite to use provider helpers
- */
-async function tryGenerateLLMPlan(modelName, payload, log, logPrefix, expectedJsonShape) {
-    log(`${logPrefix}: Attempting model: ${modelName} (${detectProvider(modelName)})`, 'INFO', 'LLM');
-
-    const req = buildLLMRequest(modelName, payload, { agentType: logPrefix.includes('Grocery') ? 'groceryQuery' : 'mealPlan' });
-
-    const response = await fetchLLMWithRetry(req.url, {
-        method: 'POST',
-        headers: req.headers,
-        body: req.body,
-    }, log, logPrefix);
-
-    const result = await response.json();
-    const { text: jsonText, finishReason } = parseLLMResponse(modelName, result);
-
-    if (finishReason === 'MAX_TOKENS') {
-        log(`${logPrefix}: Model ${modelName} failed with finishReason: MAX_TOKENS.`, 'WARN', 'LLM');
-        throw new Error(`Model ${modelName} failed: MAX_TOKENS.`);
-    }
-    if (finishReason !== 'STOP') {
-        log(`${logPrefix}: Model ${modelName} failed with non-STOP finishReason: ${finishReason}`, 'WARN', 'LLM', { result });
-        throw new Error(`Model ${modelName} failed: FinishReason was ${finishReason}.`);
-    }
-
-    log(`${logPrefix} Raw JSON Text`, 'DEBUG', 'LLM', { raw: jsonText.substring(0, 300) + '...' });
-
-    try {
-        const parsed = JSON.parse(jsonText.trim());
-        if (!parsed || typeof parsed !== 'object') throw new Error("Parsed response is not a valid object.");
-        for (const key in expectedJsonShape) {
-            if (!parsed.hasOwnProperty(key)) {
-                throw new Error(`Parsed JSON missing required top-level key: '${key}'.`);
-            }
-            if (Array.isArray(expectedJsonShape[key]) && !Array.isArray(parsed[key])) {
-                throw new Error(`Parsed JSON key '${key}' was not an array.`);
-            }
-        }
-        log(`${logPrefix}: Model ${modelName} succeeded.`, 'SUCCESS', 'LLM');
-        return parsed;
-    } catch (parseError) {
-        log(`Failed to parse/validate ${logPrefix} JSON from ${modelName}: ${parseError.message}`, 'CRITICAL', 'LLM', { jsonText: jsonText.substring(0, 300) });
-        throw new Error(`Model ${modelName} failed: Invalid JSON response. ${parseError.message}`);
-    }
+/** What one main meal and one snack should come to. Three meals share the day equally, and snacks are smaller. */
+function targetsPerMeal(targets, occasions) {
+    const [main, snack] = occasions >= 5 ? [0.25, 0.125] : occasions === 4 ? [0.28, 0.16] : [1 / 3, 0];
+    const part = (share) => Object.fromEntries(['calories', 'protein', 'fat', 'carbs'].map(kind => [kind, targets[kind] * share]));
+    return { main: part(main), snack: part(snack) };
 }
 
-
-/**
- * Generates a meal plan for a *single* day.
- * (Step A1, A4: Update signature and user query)
- */
-async function generateMealPlan_Single(day, formData, nutritionalTargets, log, perMealTargets, primaryModel = PLAN_MODEL_NAME_PRIMARY, fallbackModel = PLAN_MODEL_NAME_FALLBACK) {
-    const { name, height, weight, age, gender, goal, dietary, store, eatingOccasions, costPriority, mealVariety, cuisine } = formData;
-    const { calories, protein, fat, carbs } = nutritionalTargets;
-    
-    const mainMealCal = Math.round(perMealTargets.main.calories);
-    const mainMealP = Math.round(perMealTargets.main.protein);
-    const snackCal = Math.round(perMealTargets.snack.calories);
-    const snackP = Math.round(perMealTargets.snack.protein);
-
-    // Change 2.11: Removed plan caching
-    // const profileHash = hashString(JSON.stringify({ formData, nutritionalTargets, perMealTargets })); 
-    // const cacheKey = `${CACHE_PREFIX}:meals:day${day}:${profileHash}`;
-    // const cached = await cacheGet(cacheKey, log);
-    // if (cached) return { dayNumber: day, meals: cached.meals }; 
-    // log(`Cache MISS for key: ${cacheKey.split(':').pop()}`, 'INFO', 'CACHE');
-
-    // 2. Prepare Prompt
-    const mealTypesMap = {'3':['B','L','D'],'4':['B','L','D','S1'],'5':['B','L','D','S1','S2']};
-    const requiredMeals = mealTypesMap[eatingOccasions]||mealTypesMap['3'];
-    const cuisineInstruction = cuisine && cuisine.trim() ? `Focus: ${cuisine}.` : 'Neutral.';
-
-    // Removed outdated mealAvg/mealMax calculation
-
-    const systemPrompt = MEAL_PLANNER_SYSTEM_PROMPT(weight, calories, 0, day, perMealTargets); // mealMax parameter is now obsolete, passed 0
-    let userQuery = `Gen plan Day ${day} for ${name||'Guest'}. Profile: ${age}yo ${gender}, ${height}cm, ${weight}kg. Act: ${formData.activityLevel}. Goal: ${goal}. Store: ${store}. Day ${day} Targets: DAILY ~${calories} kcal. PER MAIN MEAL: ~${mainMealCal} kcal, ~${mainMealP}g protein. PER SNACK: ~${snackCal} kcal, ~${snackP}g protein. Dietary: ${dietary}. Meals: ${eatingOccasions} (${Array.isArray(requiredMeals) ? requiredMeals.join(', ') : '3 meals'}). Spend: ${costPriority}. Cuisine: ${cuisineInstruction}.`;
-
-    const logPrefix = `MealPlannerDay${day}`;
-    log(`Meal Planner AI Prompt for Day ${day}`, 'INFO', 'LLM_PROMPT', {
-        systemPromptStart: systemPrompt.substring(0, 200) + '...',
-        userQuery: userQuery,
-        targets: nutritionalTargets,
-    });
-
-    const payload = {
-        contents: [{ parts: [{ text: userQuery }] }],
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        generationConfig: {
-            temperature: 0.3, topK: 32, topP: 0.9, responseMimeType: "application/json",
-        }
-    };
-    const expectedShape = { "meals": [] };
-    
-    // 3. Execute LLM Call (V3.1: GPT-5.1 primary with fallback)
-    let parsedResult;
-    try {
-        parsedResult = await tryGenerateLLMPlan(primaryModel, payload, log, logPrefix, expectedShape);
-    } catch (primaryError) {
-        if (fallbackModel) {
-            log(`${logPrefix}: Primary model ${primaryModel} failed: ${primaryError.message}. Falling back to ${fallbackModel}.`, 'WARN', 'LLM_FALLBACK');
-            try {
-                parsedResult = await tryGenerateLLMPlan(fallbackModel, payload, log, logPrefix, expectedShape);
-            } catch (fallbackError) {
-                log(`${logPrefix}: Fallback model ${fallbackModel} also failed: ${fallbackError.message}.`, 'CRITICAL', 'LLM');
-                throw new Error(`Grocery Query generation failed: All models failed. Last error: ${fallbackError.message}`);
-            }
-        } else {
-            log(`${logPrefix}: ${primaryModel} failed: ${primaryError.message}. No fallback configured.`, 'CRITICAL', 'LLM');
-            throw new Error(`Grocery Query generation failed: ${primaryModel} failed. ${primaryError.message}`);
-        }
-    }
-    
-    // Change 2.11: Removed plan caching
-    // if (parsedResult && parsedResult.meals && parsedResult.meals.length > 0) {
-    //     await cacheSet(cacheKey, parsedResult, TTL_PLAN_MS, log);
-    // }
-    return { dayNumber: day, meals: parsedResult.meals || [] };
-}
-
-
-/**
- * Generates grocery query details for the *entire* aggregated list.
- * [V14.2] Model-agnostic: uses the model configured in AI Model settings.
- * No provider-specific model name is referenced in this function.
- */
-async function generateGroceryQueries_Batched(
-    aggregatedIngredients,
-    store,
-    log,
-    primaryModel  = PRIMARY_MODEL,   // <-- driven by CHEFFY_PRIMARY_MODEL env var
-    fallbackModel = FALLBACK_MODEL   // <-- driven by CHEFFY_FALLBACK_MODEL env var
-) {
-    if (!aggregatedIngredients || aggregatedIngredients.length === 0) {
-        log('generateGroceryQueries_Batched called with no ingredients. Returning empty.', 'WARN', 'LLM');
-        return { ingredients: [] };
-    }
-
-    // 1. Check Cache
-    const keysHash = hashString(JSON.stringify(aggregatedIngredients));
-    const cacheKey = `${CACHE_PREFIX}:queries-batched:${store}:${keysHash}`;
-    const cached = await cacheGet(cacheKey, log);
-    if (cached) return cached;
-    log(`Cache MISS for key: ${cacheKey.split(':').pop()}`, 'INFO', 'CACHE');
-
-    // 2. Preprocessing (V13.1) — clean ingredient names before LLM sees them
-    const preprocessedIngredients = cleanIngredientBatch(aggregatedIngredients);
-    const llmInput = preprocessedIngredients.map(item => ({
-        originalIngredient: item.originalIngredient,
-        cleanName:          item._cleanName,
-        requested_total_g:  item.requested_total_g,
-        _autoNegatives:     item._autoNegatives,
-    }));
-
-    // 3. Prepare Prompt
-    const isAustralianStore  = (store === 'Coles' || store === 'Woolworths');
-    const australianTermNote = isAustralianStore
-        ? " Use common Australian terms (e.g., 'spring onion', 'capsicum')."
-        : '';
-
-    const systemPrompt = ENHANCED_GROCERY_PROMPT(store, australianTermNote);
-    const userQuery    =
-        `Generate query JSON for the following ingredients.\n` +
-        `Use "cleanName" for generating queries, but set "originalIngredient" in the ` +
-        `output to match the "originalIngredient" field exactly.\n` +
-        JSON.stringify(llmInput);
-
-    const logPrefix = 'GroceryOptimizerFullPlan';
-    log('Grocery Optimizer AI Prompt', 'INFO', 'LLM_PROMPT', {
-        systemPromptStart: systemPrompt.substring(0, 200) + '...',
-        userQuery,
-        primaryModel,
-        fallbackModel,
-    });
-
-    // 4. Build provider-neutral payload (Gemini shape; llm-provider.js translates for OpenAI)
-    const payload = {
-        contents:          [{ parts: [{ text: userQuery }] }],
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        generationConfig:  {
-            temperature:      0.05,
-            topK:             20,
-            topP:             0.85,
-            responseMimeType: 'application/json',
+/** Asks for one day of meals and puts the answer in order. */
+async function chooseMeals(day, { days, formData, targets, perMeal, models, log }) {
+    const wanted = mealsFor(parseInt(formData.eatingOccasions, 10)).length;
+    const usable = (answer) => tidyMeals(answer?.meals, gramsOf).slice(0, wanted);
+    let short = null; // a day with a meal missing, better than none if that's all there is
+    const answer = await askAI({
+        models,
+        payload: mealPlanPrompt({ day, days, formData, targets, perMeal }),
+        task: 'mealPlan',
+        label: `Meals for day ${day}`,
+        log,
+        ...MEALS_AI,
+        check: (reply) => {
+            const count = usable(reply).length;
+            if (count === 0) throw new Error('no meals in the answer');
+            if (count < wanted) { short = short || reply; throw new Error(`${count} of ${wanted} meals`); }
         },
-    };
-    const expectedShape = { ingredients: [] };
+    }).catch((error) => {
+        if (short) return short;
+        log(`Day ${day} couldn't be planned: ${error.message}`, 'CRITICAL', 'LLM');
+        throw Object.assign(new Error(`The AI couldn't plan day ${day}. Please try again in a minute.`), { code: "PLAN_INVALID" });
+    });
 
-    // 5. Execute LLM call — model name comes from caller, never hardcoded here
-    let parsedResult;
-    try {
-        parsedResult = await tryGenerateLLMPlan(primaryModel, payload, log, logPrefix, expectedShape);
-    } catch (primaryError) {
-        if (fallbackModel) {
-            log(
-                `${logPrefix}: ${primaryModel} failed: ${primaryError.message}. ` +
-                `Falling back to ${fallbackModel}.`,
-                'WARN',
-                'LLM_FALLBACK'
-            );
-            try {
-                parsedResult = await tryGenerateLLMPlan(fallbackModel, payload, log, logPrefix, expectedShape);
-            } catch (fallbackError) {
-                log(
-                    `${logPrefix}: Fallback model ${fallbackModel} also failed: ${fallbackError.message}.`,
-                    'CRITICAL',
-                    'LLM'
-                );
-                throw new Error(
-                    `Grocery Query generation failed: all models failed. ` +
-                    `Primary (${primaryModel}): ${primaryError.message}. ` +
-                    `Fallback (${fallbackModel}): ${fallbackError.message}`
-                );
-            }
-        } else {
-            log(
-                `${logPrefix}: ${primaryModel} failed: ${primaryError.message}. No fallback configured.`,
-                'CRITICAL',
-                'LLM'
-            );
-            throw new Error(
-                `Grocery Query generation failed: ${primaryModel} failed. ${primaryError.message}`
-            );
-        }
-    }
-
-    // 6. Sanity-check: overwrite the LLM's grams estimate with our exact aggregated total
-    if (parsedResult && parsedResult.ingredients && parsedResult.ingredients.length > 0) {
-        const inputMap = new Map(
-            aggregatedIngredients.map(item => [item.originalIngredient, item.requested_total_g])
-        );
-        parsedResult.ingredients.forEach(ing => {
-            const requestedGrams = inputMap.get(ing.originalIngredient);
-            if (requestedGrams !== undefined && ing.totalGramsRequired !== requestedGrams) {
-                log(
-                    `Grocery Optimizer mismatch for "${ing.originalIngredient}": ` +
-                    `LLM said ${ing.totalGramsRequired}g, overwriting with ${requestedGrams}g.`,
-                    'WARN',
-                    'LLM_SANITY'
-                );
-                ing.totalGramsRequired = requestedGrams;
-            }
-        });
-
-        // 7. Cache the verified result
-        await cacheSet(cacheKey, parsedResult, TTL_PLAN_MS, log);
-    }
-
-    return parsedResult;
+    const meals = usable(answer);
+    meals.forEach(meal => meal.items.forEach(item => normalizeStateHintForItem(item, log)));
+    return meals;
 }
 
-/**
- * Tries to generate a recipe from an LLM, retrying on failure.
- * Change 2.5: Rewrite to use provider helpers
- */
-async function tryGenerateChefRecipe(modelName, payload, mealName, log) {
-    log(`Chef AI [${mealName}]: Attempting model: ${modelName} (${detectProvider(modelName)})`, 'INFO', 'LLM_CHEF');
-
-    const req = buildLLMRequest(modelName, payload, { agentType: 'chefRecipe' });
-
-    const response = await fetchLLMWithRetry(req.url, {
-        method: 'POST',
-        headers: req.headers,
-        body: req.body,
-    }, log, `Chef-${mealName}`);
-
-    const result = await response.json();
-    const { text: jsonText, finishReason } = parseLLMResponse(modelName, result);
-
-    if (finishReason !== 'STOP') {
-        log(`Chef AI [${mealName}]: Model ${modelName} failed with non-STOP finishReason: ${finishReason}`, 'WARN', 'LLM_CHEF', { result });
-        throw new Error(`Model ${modelName} failed: FinishReason was ${finishReason}.`);
-    }
-
-    try {
-        const trimmedText = jsonText.trim();
-        if (!trimmedText.startsWith('{') || !trimmedText.endsWith('}')) {
-            throw new Error(`Response text was not a JSON object. (Likely a safety refusal)`);
+/** Every food in the plan once, with how much of it is needed. */
+function listFoods(dayPlans) {
+    const foods = new Map();
+    for (const { dayNumber, meals } of dayPlans) {
+        for (const item of meals.flatMap(meal => meal.items)) {
+            const { value, unit } = normalizeToGramsOrMl(item, () => {});
+            const food = foods.get(item.normalizedKey);
+            if (food) {
+                food.requested_total_g += value;
+                food.dayRefs.add(dayNumber);
+            } else {
+                foods.set(item.normalizedKey, {
+                    originalIngredient: item.key,
+                    normalizedKey: item.normalizedKey,
+                    requested_total_g: value,
+                    requested_unit: unit, // 'g' or 'ml', shown next to the total in the app
+                    stateHint: item.stateHint,
+                    dayRefs: new Set([dayNumber]),
+                });
+            }
         }
-        const parsed = JSON.parse(trimmedText);
-        validateChefRecipeShape(parsed);
-        log(`Chef AI [${mealName}]: Model ${modelName} succeeded.`, 'SUCCESS', 'LLM_CHEF');
-        return parsed;
-    } catch (parseError) {
-        log(`Failed to parse/validate Chef AI JSON for [${mealName}] from ${modelName}: ${parseError.message}`, 'CRITICAL', 'LLM_CHEF', { jsonText: jsonText.substring(0, 300) });
-        throw new Error(`Model ${modelName} failed: Invalid JSON response. ${parseError.message}`);
     }
+    return [...foods.values()].map(food => ({ ...food, dayRefs: [...food.dayRefs] }));
 }
 
-async function generateChefInstructions(meal, store, log, primaryModel = PLAN_MODEL_NAME_PRIMARY, fallbackModel = PLAN_MODEL_NAME_FALLBACK) {
-    const mealName = meal.name || 'Unnamed Meal';
-    try {
-        // Change 2.12: Removed chef caching
-        // const mealHash = hashString(JSON.stringify(meal.items || []));
-        // const cacheKey = `${CACHE_PREFIX}:recipe:${mealHash}`;
-        // const cached = await cacheGet(cacheKey, log);
-        // if (cached) return { ...meal, ...cached }; 
-        // log(`Cache MISS for key: ${cacheKey.split(':').pop()}`, 'INFO', 'CACHE');
-
-        // 2. Prepare Prompt
-        const systemPrompt = CHEF_SYSTEM_PROMPT(store);
-        const ingredientList = meal.items.map(item => `- ${item.qty_value}${item.qty_unit} ${item.key}`).join('\n');
-        const userQuery = `Generate a recipe for "${meal.name}" using only these ingredients:\n${ingredientList}`;
-        
-        log(`Chef AI Prompt for [${mealName}]`, 'INFO', 'LLM_PROMPT', {
-            systemPromptStart: systemPrompt.substring(0, 200) + '...',
-            userQuery: userQuery
-        });
-
-        const payload = {
-            contents: [{ parts: [{ text: userQuery }] }],
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            generationConfig: {
-                temperature: 0.4, topK: 32, topP: 0.9, responseMimeType: "application/json", 
-            }
-        };
-
-        // 3. Execute LLM Call (Change 2.8: Added Fallback)
-        let recipeResult;
+/** Finds and prices each food. The answers go to the app as they come in. */
+function shopFor(foods, { store, log, sendEvent, giveUpAt }) {
+    const shop = { failures: 0 };
+    return mapAtMost(addSearchTerms(foods, store), SEARCHES_AT_ONCE, async (food) => {
+        const key = food.normalizedKey;
+        sendEvent('ingredient:searching', { key });
+        let result;
         try {
-            recipeResult = await tryGenerateChefRecipe(primaryModel, payload, mealName, log);
-        } catch (primaryError) {
-            log(`Chef AI [${mealName}]: Primary model ${primaryModel} failed: ${primaryError.message}. Falling back to ${fallbackModel}.`, 'WARN', 'LLM_FALLBACK');
-            try {
-                recipeResult = await tryGenerateChefRecipe(fallbackModel, payload, mealName, log);
-            } catch (fallbackError) {
-                log(`Chef AI [${mealName}]: Fallback model ${fallbackModel} also failed: ${fallbackError.message}. Using mock recipe.`, 'CRITICAL', 'LLM_CHEF');
-                recipeResult = MOCK_RECIPE_FALLBACK;
-            }
+            result = await findProduct(food, { store, log, shop, giveUpAt });
+        } catch (error) {
+            log(`Looking for "${food.originalIngredient}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
+            result = { ...food, source: 'error', error: error.message, allProducts: [], currentSelectionURL: NOT_FOUND_URL };
         }
-        
-        // Change 2.12: Removed chef caching
-        // if (recipeResult && recipeResult.description) {
-        //     await cacheSet(cacheKey, recipeResult, TTL_PLAN_MS, log);
-        // }
-        return { ...meal, ...recipeResult }; // Return the modified meal object
-    } catch (error) {
-        log(`CRITICAL Error in generateChefInstructions for [${mealName}]: ${error.message}`, 'CRITICAL', 'LLM_CHEF');
-        return { ...meal, ...MOCK_RECIPE_FALLBACK };
-    }
+        const product = result.allProducts.find(p => p.url === result.currentSelectionURL);
+        sendEvent('ingredient:priced', {
+            key,
+            found: Boolean(product),
+            price: product?.price ?? null,
+            size: product?.size ?? null,
+            pack_grams: product?.pack_grams ?? null,
+            needed: food.totalGramsRequired
+        });
+        if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });
+        return forApp(result, product, store);
+    });
 }
 
+/** What the app shows and saves for a food. The searches and rules behind it are in the match trace. */
+function forApp(result, product, store) {
+    const { originalIngredient, normalizedKey, dayRefs, stateHint, category, requested_unit, requested_total_g, allProducts, currentSelectionURL, source, error } = result;
+    return {
+        originalIngredient, normalizedKey, dayRefs, stateHint, category,
+        requested_unit, requested_total_g, totalGramsRequired: requested_total_g,
+        source, ...(error ? { error } : {}),
+        allProducts, currentSelectionURL,
+        price: product?.price || 0,
+        url: product?.url || NOT_FOUND_URL,
+        store,
+        packSize: product?.size || 'N/A',
+        unitPrice: product?.unit_price_per_100 || 0,
+        productName: product?.name || originalIngredient,
+    };
+}
 
-/// ===== API-CALLERS-END ===== ////
+function checkRecipe(answer) {
+    validateChefRecipeShape(answer);
+    if (!answer.instructions.every(step => typeof step === 'string')) throw new Error('steps that aren\'t text');
+}
 
+/** Writes the recipe for each meal, and puts it on the meal. A meal without one still counts. */
+async function writeRecipes(dayPlans, { models, log, sendEvent, giveUpAt }) {
+    const meals = dayPlans.flatMap(day => day.meals);
+    let done = 0;
+    await mapAtMost(meals, RECIPES_AT_ONCE, async (meal) => {
+        let recipe = NO_RECIPE;
+        if (Date.now() < giveUpAt) {
+            recipe = await askAI({
+                models, payload: recipePrompt(meal), task: 'chefRecipe', label: `Recipe for "${meal.name}"`, log, ...RECIPE_AI, check: checkRecipe,
+            }).catch((error) => { log(`No recipe for "${meal.name}": ${error.message}`, 'CRITICAL', 'LLM_CHEF'); return NO_RECIPE; });
+        } else log(`No time left for the recipe for "${meal.name}"`, 'WARN', 'LLM_CHEF');
+        meal.description = recipe.description;
+        meal.instructions = recipe.instructions;
+        done += 1;
+        sendEvent('recipe:written', { done, total: meals.length });
+    });
+}
 
-// --- Market Run Logic (Copied from day.js) ---
-/* The processSingleIngredientOptimized function was here but has been moved
-   inside the main handler (module.exports) where the 'log' and 'store' variables
-   are correctly scoped to fix the "log is not defined" error. 
-*/
+/** Rounded numbers, and items the way the app reads them. */
+function finishDay({ dayNumber, meals, totals, validation }) {
+    const round = (value) => Math.round(value || 0);
+    return {
+        dayNumber,
+        meals: meals.map(meal => ({
+            ...meal,
+            items: meal.items.map(({ key, qty_value, qty_unit, stateHint }) => ({ key, qty: qty_value, unit: qty_unit, stateHint })),
+            subtotal_kcal: round(meal.subtotal_kcal),
+            subtotal_protein: round(meal.subtotal_protein),
+            subtotal_fat: round(meal.subtotal_fat),
+            subtotal_carbs: round(meal.subtotal_carbs),
+        })),
+        totals: Object.fromEntries(Object.entries(totals).map(([kind, value]) => [kind, round(value)])),
+        validation,
+    };
+}
 
-// --- End Market Run Logic ---
+function summaryOf(dayPlans) {
+    const total = (kind) => Math.round(dayPlans.reduce((sum, day) => sum + day.totals[kind], 0)), days = dayPlans.length;
+    return {
+        totalDays: days,
+        totalCalories: total('calories'),
+        totalProtein: total('protein'),
+        totalFat: total('fat'),
+        totalCarbs: total('carbs'),
+        avgCaloriesPerDay: Math.round(total('calories') / days),
+        avgProteinPerDay: Math.round(total('protein') / days),
+    };
+}
 
+/** The model chosen in the app's settings, or the usual one, and another to back it up. */
+function modelsFor(preferred, log) {
+    if (!preferred || typeof preferred !== 'string') return [PRIMARY_MODEL, FALLBACK_MODEL];
+    if (!Object.keys(SUPPORTED_MODELS).includes(preferred)) {
+        log(`Ignoring unknown preferredModel: "${preferred}". Using default: ${PRIMARY_MODEL}`, 'WARN', 'MODEL_SELECT');
+        return [PRIMARY_MODEL, FALLBACK_MODEL];
+    }
+    return [preferred, preferred === PRIMARY_MODEL ? FALLBACK_MODEL : PRIMARY_MODEL];
+}
 
-/// ===== MAIN-HANDLER-START ===== \\
+// ============================================================================
+// HANDLER
+// ============================================================================
+
 module.exports = async (request, response) => {
-    const planStartTime = Date.now();
-    let dietitian_ms = 0, market_run_ms = 0, nutrition_ms = 0, solver_ms = 0, writer_ms = 0; // Telemetry timers
-    
+    const startedAt = Date.now();
     const run_id = crypto.randomUUID();
 
-    // --- FIX: Handle OPTIONS and method validation BEFORE setting headers ---
+    response.setHeader('Access-Control-Allow-Origin', '*');
+    response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     if (request.method === 'OPTIONS') {
-        response.setHeader('Access-Control-Allow-Origin', '*');
-        response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-        response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
         response.status(200).end();
         return;
     }
-
     if (request.method !== 'POST') {
-        response.setHeader('Access-Control-Allow-Origin', '*');
-        response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-        response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
         response.setHeader('Allow', 'POST, OPTIONS');
-        response.status(405).json({
-            message: `Method ${request.method} Not Allowed.`,
-            code: "METHOD_NOT_ALLOWED"
-        });
+        response.status(405).json({ message: `Method ${request.method} Not Allowed.`, code: "METHOD_NOT_ALLOWED" });
         return;
     }
 
-    // --- Setup SSE Stream (AFTER method validation) ---
     response.setHeader('Content-Type', 'text/event-stream');
     response.setHeader('Cache-Control', 'no-cache');
     response.setHeader('Connection', 'keep-alive');
-    response.setHeader('Access-Control-Allow-Origin', '*');
-    response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS'); 
-    response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization'); 
-    
-    // ── PERSISTENCE FIX: Send run_id as a header so the frontend gets it
-    // even if the SSE stream hasn't been parsed yet (e.g. on slow connections
-    // or if the browser buffers the initial SSE frames). ──
+    // The app finds a dropped plan again by its run ID, so it's sent twice: here, in case the stream is held back
+    // at first, and as the first event
     response.setHeader('X-Cheffy-Run-Id', run_id);
-
-    // Expose this custom header to the browser (CORS)
     response.setHeader('Access-Control-Expose-Headers', 'X-Cheffy-Run-Id');
 
-    // [FIX] Pass `run_id` to logger
-    const { log, getLogs, logErrorAndClose, sendFinalDataAndClose, sendEvent } = createLogger(run_id, response);
-    
-    await setRunStatus(run_id, 'running', null, log);
-
-    // ── PERSISTENCE FIX: Detect client disconnect ──
-    // When the browser tab closes, refreshes, or the SSE connection drops,
-    // this fires.  We set a flag so the pipeline continues to run but
-    // SSE writes are skipped (they already are via the writableEnded check
-    // in writeSseEvent, but this avoids noisy error logs and lets us
-    // update the KV status).
-    let clientDisconnected = false;
-
-    response.on('close', () => {
-        if (!response.writableEnded) {
-            clientDisconnected = true;
-            console.log(`[SSE] Client disconnected for run ${run_id}. Pipeline will continue.`);
-            // Update KV so the poller can distinguish "still running, client left"
-            setRunStatus(run_id, 'running_detached', null, (...args) => {
-                // Use a no-op SSE logger since the stream is dead
-                console.log('[DETACHED]', args[0]);
-            }).catch(() => {});
-        }
-    });
-
-    // --- End SSE Setup ---
-
-    log(`Plan generation request received.`, 'INFO', 'HTTP');
-
-    // FIX (v2): Send run_id to the client immediately — before any processing.
-    // This ensures the frontend can persist it to localStorage for recovery
-    // even if the stream drops during the first few seconds.
+    const { log, logErrorAndClose, sendFinalDataAndClose, sendEvent } = createLogger(run_id, response);
+    const record = keepRunRecord(run_id, log);
+    record.running('start');
     sendEvent('plan:start', { run_id });
 
-    let finalMealPlan = []; // This will hold the final, processed meals
-    let store = ''; // Must be defined outside try block for market run logic scope
+    // Closing the app doesn't stop the plan. It's picked up from the copy later.
+    response.on('close', () => {
+        if (response.writableEnded) return;
+        console.log(`[SSE] Client disconnected for run ${run_id}. Pipeline will continue.`);
+        record.detach();
+    });
+
+    const timings = {};
+    const phase = async (name, description, work) => {
+        const began = Date.now();
+        sendEvent('phase:start', { name, description });
+        record.running(name);
+        const result = await work();
+        timings[`${name}_ms`] = Date.now() - began;
+        sendEvent('phase:end', { name, duration_ms: timings[`${name}_ms`] });
+        return result;
+    };
 
     try {
-        const { formData, nutritionalTargets, preferredModel } = request.body;
-        const numDays = parseInt(formData.days, 10) || 7;
-
-        // --- Model Selection: honour user's preferred model if valid ---
-        let requestPrimary = PLAN_MODEL_NAME_PRIMARY;   // default from env / llm-provider
-        let requestFallback = PLAN_MODEL_NAME_FALLBACK;
-        if (preferredModel && typeof preferredModel === 'string') {
-            if (SUPPORTED_MODELS && SUPPORTED_MODELS[preferredModel]) {
-                requestPrimary = preferredModel;
-                // Set fallback to the "other" model
-                requestFallback = (preferredModel === PRIMARY_MODEL) ? FALLBACK_MODEL : PRIMARY_MODEL;
-                log(`User selected model: ${preferredModel} (fallback: ${requestFallback})`, 'INFO', 'MODEL_SELECT');
-            } else {
-                log(`Ignoring unknown preferredModel: "${preferredModel}". Using default: ${requestPrimary}`, 'WARN', 'MODEL_SELECT');
-            }
-        }
-
-        log(`Plan generation starting for ${numDays} days.`, 'INFO', 'SYSTEM');
-        // REMOVED (v2): Old sendEvent call removed to prevent duplicate/delayed run_id
-        // sendEvent('plan:start', { run_id, days: numDays, formData: getSanitizedFormData(formData), model: requestPrimary });
-
-        // --- Input Validation ---
+        const { formData, nutritionalTargets, preferredModel } = request.body || {};
         if (!formData || typeof formData !== 'object' || Object.keys(formData).length < 5) {
             throw new Error("Missing or invalid 'formData' in request body.");
         }
-        if (!nutritionalTargets || typeof nutritionalTargets !== 'object' || !nutritionalTargets.calories) {
+        const targets = Object.fromEntries(['calories', 'protein', 'fat', 'carbs'].map(kind => [kind, Number(nutritionalTargets?.[kind]) || 0]));
+        if (!(targets.calories > 0)) {
             throw new Error("Missing or invalid 'nutritionalTargets' in request body.");
         }
-        // CRITICAL: Define store variable
-        store = formData.store;
+        const { store } = formData;
         if (!store) throw new Error("'store' missing in formData.");
 
-        // --- Phase B: Implement Realistic Meal-Type Target Distribution (B2, B3, B4) ---
-        const eatingOccasions = parseInt(formData.eatingOccasions, 10) || 3;
-        const mainMealCount = Math.min(eatingOccasions, 3); // B, L, D
-        const snackCount = Math.max(0, eatingOccasions - mainMealCount);
+        const days = Math.min(7, Math.max(1, parseInt(formData.days, 10) || 7));
+        const models = modelsFor(preferredModel, log);
+        const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3);
+        log(`Planning ${days} days with ${models.join(', then ')}.`, 'INFO', 'SYSTEM');
 
-        let mainRatio, snackRatio;
-
-        if (eatingOccasions === 4) {
-            // B=28%, L=28%, D=28%, S1=16%. Total Main: 84%, Total Snack: 16%
-            mainRatio = 0.84;
-            snackRatio = 0.16;
-        } else if (eatingOccasions >= 5) {
-            // B=25%, L=25%, D=25%, S1=12.5%, S2=12.5%. Total Main: 75%, Total Snack: 25%
-            mainRatio = 0.75;
-            snackRatio = 0.25;
-        } else {
-            // 3 meals: B=33.3%, L=33.3%, D=33.3%. Total Main: 100%, Total Snack: 0%
-            mainRatio = 1.0;
-            snackRatio = 0.0;
-        }
-        
-        const mainMealSplit = mainMealCount > 0 ? mainRatio / mainMealCount : 0;
-        const snackSplit = snackCount > 0 ? snackRatio / snackCount : 0;
-
-        const targetsPerMealType = {
-            main: {
-                calories: nutritionalTargets.calories * mainMealSplit,
-                protein: nutritionalTargets.protein * mainMealSplit,
-                fat: nutritionalTargets.fat * mainMealSplit,
-                carbs: nutritionalTargets.carbs * mainMealSplit,
-            },
-            snack: {
-                calories: nutritionalTargets.calories * snackSplit,
-                protein: nutritionalTargets.protein * snackSplit,
-                fat: nutritionalTargets.fat * snackSplit,
-                carbs: nutritionalTargets.carbs * snackSplit,
-            },
-            // Used for solver macro logging (Phase 5)
-            mainCount: mainMealCount,
-            snackCount: snackCount
-        };
-
-
-        // --- Phase 1: Generate ALL Meals (Parallelized - Change 2.10) ---
-        sendEvent('phase:start', { name: 'meals', description: `Generating ${numDays}-day meal plan...` });
-        // CHANGE 4: Persist `lastPhase` to KV
-        await setRunStatus(run_id, 'running', null, log, 'meals');
-
-        const dietitianStartTime = Date.now();
-        const fullMealPlan = []; // This is the master list of day objects
-        
-        sendEvent('plan:progress', { pct: 10, message: `Generating ${numDays} days in parallel...` });
-        const dayPromises = [];
-        
-        for (let day = 1; day <= numDays; day++) {
-            dayPromises.push(
-                generateMealPlan_Single(day, formData, nutritionalTargets, log, targetsPerMealType, requestPrimary, requestFallback)
-                .then(dayPlan => {
-                    sendEvent('plan:progress', { message: `Day ${day} generated.` });
-                    // Shown on the loading screen while the rest of the plan is made
-                    sendEvent('day:planned', {
-                        day,
-                        meals: (dayPlan?.meals || []).map(meal => ({
-                            type: meal.type,
-                            name: meal.name,
-                            items: (meal.items || []).filter(item => item?.key).map(item => ({ key: normalizeKey(item.key), name: item.key }))
-                        }))
-                    });
-                    return dayPlan;
-                })
-                .catch(dayError => {
-                    log(`Failed to generate meals for Day ${day}: ${dayError.message}`, 'ERROR', 'LLM');
-                    throw new Error(`Meal plan generation failed for Day ${day}: ${dayError.message}`);
-                })
-            );
-        }
-        
-        const results = await Promise.all(dayPromises);
-        results.forEach(dayPlan => {
-            if (!dayPlan || !dayPlan.meals || dayPlan.meals.length === 0) {
-                 throw new Error(`Meal Planner AI returned no meals.`);
-            }
-            fullMealPlan.push(dayPlan);
-        });
-        // Sort by day number to ensure correct order
-        fullMealPlan.sort((a, b) => a.dayNumber - b.dayNumber);
-
-        dietitian_ms = Date.now() - dietitianStartTime;
-        sendEvent('phase:end', { name: 'meals', duration_ms: dietitian_ms, mealCount: fullMealPlan.reduce((acc, day) => acc + day.meals.length, 0) });
-        
-        if (fullMealPlan.length !== numDays) {
-            throw new Error(`Meal Planner AI failed: Expected ${numDays} days, but processed ${fullMealPlan.length}.`);
-        }
-
-        // --- [PERF V2] Phase 1.5: Launch Chef AI early (parallel with market run) ---
-        // Chef AI only needs meal names + ingredient lists, NOT solved quantities.
-        // By starting it here, it runs in parallel with aggregation + market run + nutrition + solver.
-        // We await the promise later in Phase 6.
-        log('Phase 1.5: Launching Chef AI early (parallel with market run)...', 'INFO', 'PHASE');
-        const earlyChefStartTime = Date.now();
-        const allMealsForChef = fullMealPlan.flatMap(day => 
-            day.meals.map(meal => ({ ...meal, _dayNumber: day.dayNumber }))
-        );
-        let recipesWritten = 0;
-        const earlyChefPromise = concurrentlyMap(allMealsForChef, 6, (meal) => 
-            generateChefInstructions(meal, store, log, requestPrimary, requestFallback)
-                .then(result => {
-                    recipesWritten += 1;
-                    sendEvent('recipe:written', { done: recipesWritten, total: allMealsForChef.length });
-                    return { ...result, _dayNumber: meal._dayNumber, _originalName: meal.name };
-                })
-        );
-
-        // --- Phase 2: Aggregate Ingredients ---
-        sendEvent('phase:start', { name: 'aggregate', description: 'Aggregating ingredient list...' });
-        // CHANGE 4: Persist `lastPhase` to KV
-        await setRunStatus(run_id, 'running', null, log, 'aggregate');
-
-        const aggregateStartTime = Date.now();
-        const ingredientMap = new Map(); // Use normalizedKey as the key
-
-        for (const day of fullMealPlan) {
-            for (const meal of day.meals) {
-                // Add normalizedKey to all items *early*
-                meal.items.forEach(item => { if(item && item.key) { item.normalizedKey = normalizeKey(item.key); } });
-
-                for (const item of meal.items) {
-                    // [Step 5] Ensure stateHint is normalized before use in quantity normalization
-                    normalizeStateHintForItem(item, log);
-                    
-                    // This is a "dry run" to get quantities. No log needed.
-                    // This function respects item.stateHint now that it is normalized
-                    const { value: gramsOrMl, unit: gramsOrMlUnit } = normalizeToGramsOrMl(item, () => {}); 
-                    
-                    const existing = ingredientMap.get(item.normalizedKey);
-                    if (existing) {
-                        existing.requested_total_g += gramsOrMl;
-                        existing.dayRefs.add(day.dayNumber);
-                        // Carry forward stateHint if not yet set
-                        if (!existing.stateHint) existing.stateHint = item.stateHint; 
-                    } else {
-                        ingredientMap.set(item.normalizedKey, {
-                            originalIngredient: item.key, // Use the first-seen name as the "original"
-                            normalizedKey: item.normalizedKey,
-                            requested_total_g: gramsOrMl,
-                            requested_unit: gramsOrMlUnit, // 'g' or 'ml', shown next to the total in the app
-                            dayRefs: new Set([day.dayNumber]),
-                            stateHint: item.stateHint // MOD ZONE 1.3: Pass stateHint
-                        });
-                    }
-                }
-            }
-        }
-        const aggregatedIngredients = Array.from(ingredientMap.values());
-        sendEvent('phase:end', { name: 'aggregate', duration_ms: Date.now() - aggregateStartTime, uniqueIngredients: aggregatedIngredients.length });
-        sendEvent('shopping:list', { items: aggregatedIngredients.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
-
-
-        // --- Phase 3: Generate Queries & Run Market (Batched) ---
-        sendEvent('phase:start', { name: 'market', description: `Querying ${store} for ${aggregatedIngredients.length} items...` });
-        // CHANGE 4: Persist `lastPhase` to KV
-        await setRunStatus(run_id, 'running', null, log, 'market');
-
-        sendEvent('plan:progress', { pct: 35, message: `Running market search...` });
-        const marketStartTime = Date.now();
-
-        // 3a. Generate Queries (LLM call)
-        const groceryQueryData = await generateGroceryQueries_Batched(aggregatedIngredients, store, log, requestPrimary, requestFallback);
-        const { ingredients: ingredientPlan } = groceryQueryData;
-        if (!ingredientPlan || ingredientPlan.length === 0) {
-             throw new Error(`Grocery Optimizer AI returned empty ingredients.`);
-        }
-        
-        // Map aggregated plan to full plan details
-        const fullIngredientPlan = aggregatedIngredients.map(aggItem => {
-            const planDetails = ingredientPlan.find(p => p.originalIngredient === aggItem.originalIngredient);
-            if (!planDetails) {
-                 log(`No plan details from LLM for "${aggItem.originalIngredient}". Using fallback.`, 'WARN', 'LLM');
-                 return {
-                     ...aggItem,
-                     totalGramsRequired: aggItem.requested_total_g,
-                     category: 'misc',
-                     normalQuery: `${store} ${aggItem.originalIngredient}`,
-                     requiredWords: aggItem.originalIngredient.split(' ').slice(0,1),
-                     negativeKeywords: [],
-                     allowedCategories: ['pantry', 'produce', 'meat', 'dairy', 'frozen']
-                 };
-            }
-            // CRITICAL: Ensure the store is included in the ingredient object for the market runner's synthTight/synthWide to work
-            return {
-                ...planDetails, // Contains LLM-generated query data
-                normalizedKey: aggItem.normalizedKey,
-                totalGramsRequired: aggItem.requested_total_g, // Overwrite LLM estimate with our sum
-                dayRefs: aggItem.dayRefs,
-                stateHint: aggItem.stateHint, // MOD ZONE 1.3: Pass stateHint
-                store: store, // Pass store name explicitly
-                category: planDetails.category || 'Uncategorized', // FIX: Ensure category always exists for FE grouping
-                // Ensure preprocessed data is carried over (V13.0)
-                _preprocessed: planDetails._preprocessed || null
-            };
-        });
-        
-        // --- Market Run Logic (Moved inside handler for proper scoping) ---
-        /**
-         * Runs market search logic for a single ingredient.
-         * Note: 'log' and 'store' are now correctly in scope from the enclosing handler.
-         */
-        const processSingleIngredientOptimized = async (ingredient) => {
-            let telemetry = { name: ingredient.originalIngredient, used: 'none', score: 0, page: 1 };
-            try {
-                if (!ingredient || !ingredient.originalIngredient) {
-                    log(`Market Run: Skipping invalid ingredient data`, 'WARN', 'MARKET_RUN', { ingredient });
-                    return { _error: true, itemKey: 'unknown_invalid', message: 'Invalid ingredient data' };
-                }
-                const ingredientKey = ingredient.originalIngredient;
-                
-                if (!ingredient.normalQuery || !Array.isArray(ingredient.requiredWords) || !Array.isArray(ingredient.negativeKeywords) || !Array.isArray(ingredient.allowedCategories) || ingredient.allowedCategories.length === 0) {
-                    log(`[${ingredientKey}] Skipping: Missing critical fields (normalQuery/validation)`, 'ERROR', 'MARKET_RUN', ingredient);
-                    return { [ingredientKey]: { ...ingredient, source: 'error', error: 'Missing critical query/validation fields', allProducts:[], currentSelectionURL: MOCK_PRODUCT_TEMPLATE.url } };
-                }
-                
-                const result = { ...ingredient, allProducts: [], currentSelectionURL: MOCK_PRODUCT_TEMPLATE.url, source: 'failed', searchAttempts: [] };
-                
-                // --- MATCH TRACE ---
-                const trace = createMatchTrace(ingredientKey, ingredient);
-
-                const qn = ingredient.normalQuery;
-                const qt = (ingredient.tightQuery && ingredient.tightQuery.trim()) ? ingredient.tightQuery : synthTight(ingredient, ingredient.store); // Use ingredient.store (passed from LLM) or infer from outer scope
-                const qw = (ingredient.wideQuery && ingredient.wideQuery.trim()) ? ingredient.wideQuery : synthWide(ingredient, ingredient.store);
-                
-                const queriesToTry = [ { type: 'loose', query: looseSearch(ingredientKey, store) }, { type: 'tight', query: qt }, { type: 'normal', query: qn }, { type: 'wide', query: qw } ].filter(q => q.query && q.query.trim());
-                
-                log(`[${ingredientKey}] Queries: Tight (${qt ? (ingredient.tightQuery ? 'AI' : 'Synth') : 'N/A'}), Normal (AI), Wide (${qw ? (ingredient.wideQuery ? 'AI' : 'Synth') : 'N/A'})`, 'DEBUG', 'MARKET_RUN');
-                
-                let acceptedQueryType = 'none';
-                let bestScore = 0;
-
-                for (const [index, { type, query }] of queriesToTry.entries()) {
-                    if (type === 'normal' && acceptedQueryType !== 'none') {
-                        continue; 
-                    }
-                    if (type === 'wide') {
-                        if (acceptedQueryType !== 'none') continue;
-                        const isFailFastCategory = ingredient.allowedCategories.some(c => FAIL_FAST_CATEGORIES.includes(c));
-                        if (isFailFastCategory) {
-                            log(`[${ingredientKey}] Skipping "wide" query due to fail-fast category.`, 'DEBUG', 'MARKET_RUN');
-                            continue;
-                        }
-                    }
-
-                    log(`[${ingredientKey}] Attempting "${type}" query: "${query}"`, 'DEBUG', 'HTTP');
-                    const attemptRecorder = trace.startAttempt(type, query);
-                    result.searchAttempts.push({ queryType: type, query: query, status: 'pending', foundCount: 0});
-                    const currentAttemptLog = result.searchAttempts.at(-1);
-
-                    // NOTE: The store variable from the outer scope is correctly captured here.
-                    const { data: priceData } = (store === 'Coles')
-                        ? await fetchColesCatalogData(store, query, 1, log)
-                        : await fetchPriceData(store, query, 1, log);
-
-                    if (priceData.error) {
-                        log(`[${ingredientKey}] Fetch failed (${type}): ${priceData.error.message}`, 'WARN', 'HTTP', { status: priceData.error.status });
-                        attemptRecorder.finalize('fetch_error', 0);
-                        currentAttemptLog.status = 'fetch_error'; 
-                        continue;
-                    }
-                    
-                    const rawProducts = priceData.results || [];
-                    currentAttemptLog.rawCount = rawProducts.length;
-                    const validProductsOnPage = [];
-                    
-                    for (const rawProduct of rawProducts) {
-                        if (!rawProduct || !rawProduct.product_name) continue;
-                        // log is correctly scoped here
-                        // [MODIFIED V13.1] Use Enhanced Checklist with Trace
-                        const checklistResult = tracedScoring(runEnhancedChecklist, rawProduct, ingredient, log, attemptRecorder);
-                        if (checklistResult.pass) {
-                            validProductsOnPage.push({ 
-                                product: { 
-                                    name: rawProduct.product_name, 
-                                    brand: rawProduct.product_brand, 
-                                    price: rawProduct.current_price, 
-                                    size: rawProduct.product_size, 
-                                    url: rawProduct.url, 
-                                    barcode: rawProduct.barcode, 
-                                    // calculateUnitPrice is module-scoped, fine
-                                    unit_price_per_100: calculateUnitPrice(rawProduct.current_price, rawProduct.product_size),
-                                    ...looseTerms(rawProduct, ingredientKey, checklistResult.plain) // by the piece or by weight
-                                }, 
-                                score: checklistResult.score
-                            });
-                        }
-                    }
-                    
-                    // log is correctly scoped here
-                    // Without the shop's name a search finds all sorts, so only the fruit or veg itself counts there
-                    const candidates = type === 'loose' ? validProductsOnPage.filter(p => p.score >= SKIP_STRONG_MATCH_THRESHOLD) : validProductsOnPage;
-                    const filteredProducts = applyPriceOutlierGuard(candidates, log, ingredientKey);
-                    // Syntax Fix applied previously: (max, p => Math.max...) -> (max, p) => Math.max...
-                    const currentBestScore = filteredProducts.length > 0 ? filteredProducts.reduce((max, p) => Math.max(max, p.score), 0) : 0;
-                    currentAttemptLog.bestScore = currentBestScore;
-                    
-                    attemptRecorder.finalize(filteredProducts.length > 0 ? 'success' : 'no_match_post_filter', filteredProducts.length);
-
-                    if (filteredProducts.length > 0) {
-                        log(`[${ingredientKey}] Found ${filteredProducts.length} valid (${type}).`, 'INFO', 'DATA');
-                        const currentUrls = new Set(result.allProducts.map(p => p.url));
-                        
-                        // [MODIFIED V13.0] Attach score to product before pushing to allProducts
-                        filteredProducts.forEach(vp => { 
-                            if (!currentUrls.has(vp.product.url)) { 
-                                vp.product._matchScore = vp.score;
-                                result.allProducts.push(vp.product); 
-                            } 
-                        });
-
-                        if (result.allProducts.length > 0) {
-                            const foundProduct = chooseProduct(result.allProducts, ingredient.totalGramsRequired);
-
-                            result.currentSelectionURL = foundProduct.url;
-                            result.source = 'discovery';
-                            currentAttemptLog.status = 'success';
-                            
-                            if (acceptedQueryType === 'none') {
-                                acceptedQueryType = type;
-                                bestScore = currentBestScore;
-                            }
-                            
-                            trace.setSelection(foundProduct, 'discovery', acceptedQueryType);
-
-                            if ((type === 'loose' || type === 'tight') && currentBestScore >= SKIP_STRONG_MATCH_THRESHOLD) {
-                                log(`[${ingredientKey}] Skip heuristic hit (Strong ${type} match).`, 'INFO', 'MARKET_RUN');
-                                break; 
-                            }
-                            if (type === 'normal') {
-                                log(`[${ingredientKey}] Found valid 'normal' match. Stopping search.`, 'DEBUG', 'MARKET_RUN');
-                                break;
-                            }
-                        } else { 
-                            currentAttemptLog.status = 'no_match_post_filter'; 
-                        }
-                    } else { 
-                        log(`[${ingredientKey}] No valid products (${type}).`, 'WARN', 'DATA'); 
-                        currentAttemptLog.status = 'no_match';
-                        attemptRecorder.finalize('no_match', 0);
-                    }
-                }
-                
-                if (result.source === 'failed') { 
-                    // [MODIFIED V13.0] Progressive Fallback Logic
-                    log(`[${ingredientKey}] Market Run failed after trying all queries. Attempting fallbacks...`, 'WARN', 'MARKET_RUN');
-                    
-                    const fallbackQueries = generateFallbackQueries(ingredientKey, store);
-                    
-                    for (const fbQuery of fallbackQueries) {
-                        log(`[${ingredientKey}] Fallback query: "${fbQuery}"`, 'DEBUG', 'MARKET_RUN');
-                        const fbAttemptRecorder = trace.startAttempt('fallback', fbQuery);
-                        result.searchAttempts.push({ queryType: 'fallback', query: fbQuery, status: 'pending', foundCount: 0 });
-                        const fbAttemptLog = result.searchAttempts.at(-1);
-                        
-                        try {
-                            const { data: searchData } = (store === 'Coles')
-                                ? await fetchColesCatalogData(store, fbQuery, 1, log)
-                                : await fetchPriceData(store, fbQuery, 1, log);
-                            const products = searchData?.results || [];
-                            fbAttemptLog.foundCount = products.length;
-                            
-                            if (products.length > 0) {
-                                const validProducts = products.map(p => {
-                                    const enrichedProduct = {
-                                        name: p.product_name || p.name,
-                                        brand: p.product_brand,
-                                        price: p.current_price,
-                                        size: p.product_size || p.size || '',
-                                        url: p.url,
-                                        barcode: p.barcode,
-                                        product_name: p.product_name || p.name, // Ensure product_name is set for scorer
-                                        product_category: p.product_category || p.category || '',
-                                        product_size: p.product_size || p.size || '',
-                                        unit_price_per_100: calculateUnitPrice(p.current_price, p.product_size || p.size || ''),
-                                    };
-                                    // [MODIFIED V13.1] Use Enhanced Checklist with Trace
-                                    const checkResult = tracedScoring(runEnhancedChecklist, enrichedProduct, ingredient, log, fbAttemptRecorder);
-                                    return checkResult.pass ? { product: { ...enrichedProduct, ...looseTerms(p, ingredientKey, checkResult.plain) }, score: checkResult.score } : null;
-                                }).filter(Boolean);
-                                
-                                fbAttemptRecorder.finalize(validProducts.length > 0 ? 'success' : 'no_match_post_filter', validProducts.length);
-
-                                if (validProducts.length > 0) {
-                                    // Sort by score descending, then by unit price ascending
-                                    validProducts.sort((a, b) => {
-                                        if (Math.abs(a.score - b.score) > 0.05) return b.score - a.score;
-                                        return (a.product.unit_price_per_100 ?? Infinity) - (b.product.unit_price_per_100 ?? Infinity);
-                                    });
-                                    
-                                    const currentUrls = new Set(result.allProducts.map(p => p.url));
-                                    validProducts.forEach(vp => { 
-                                        if (!currentUrls.has(vp.product.url)) { 
-                                            vp.product._matchScore = vp.score;
-                                            result.allProducts.push(vp.product); 
-                                        }
-                                    });
-                                    
-                                    if (result.allProducts.length > 0) {
-                                        const foundProduct = chooseProduct(result.allProducts, ingredient.totalGramsRequired);
-                                        
-                                        result.currentSelectionURL = foundProduct.url;
-                                        result.source = 'discovery';
-                                        fbAttemptLog.status = 'success';
-                                        acceptedQueryType = 'fallback';
-                                        bestScore = foundProduct._matchScore || 0;
-                                        log(`[${ingredientKey}] Fallback matched: "${foundProduct.product_name || foundProduct.name}"`, 'INFO', 'MARKET_RUN');
-                                        
-                                        trace.setSelection(foundProduct, 'fallback', 'fallback');
-                                        break; // Stop trying more fallbacks
-                                    }
-                                }
-                            } else {
-                                fbAttemptRecorder.finalize('no_match', 0);
-                            }
-                            fbAttemptLog.status = fbAttemptLog.status === 'pending' ? 'no_match' : fbAttemptLog.status;
-                        } catch (fbErr) {
-                            log(`[${ingredientKey}] Fallback query error: ${fbErr.message}`, 'WARN', 'MARKET_RUN');
-                            fbAttemptLog.status = 'error';
-                            fbAttemptRecorder.finalize('fetch_error', 0);
-                        }
-                    }
-
-                    if (result.source === 'failed') { 
-                        log(`[${ingredientKey}] Market Run failed after trying all queries + fallbacks.`, 'WARN', 'MARKET_RUN'); 
-                        trace.setFailed('All queries exhausted without a match');
-                    }
-                } else { 
-                    log(`[${ingredientKey}] Market Run success via '${acceptedQueryType}' query.`, 'DEBUG', 'MARKET_RUN'); 
-                }
-
-                telemetry.used = acceptedQueryType;
-                telemetry.score = bestScore;
-                log(`[${ingredientKey}] Market Run Telemetry`, 'INFO', 'MARKET_RUN', telemetry);
-
-                // Attach match trace to result
-                result._matchTrace = trace.build();
-                return { [ingredientKey]: result };
-
-            } catch(e) {
-                log(`CRITICAL Error in processSingleIngredient "${ingredient?.originalIngredient}": ${e.message}`, 'CRITICAL', 'MARKET_RUN', { stack: e.stack?.substring(0, 300) });
-                return { _error: true, itemKey: ingredient?.originalIngredient || 'unknown_error', message: `Internal Market Run Error: ${e.message}` };
-            }
-        };
-        // --- End Market Run Logic ---
-
-        // 3b. Execute market run in parallel
-        const parallelResultsArray = await concurrentlyMap(fullIngredientPlan, MARKET_RUN_CONCURRENCY, async (ingredient) => {
-            const key = ingredient.normalizedKey;
-            sendEvent('ingredient:searching', { key });
-            const outcome = await processSingleIngredientOptimized(ingredient);
-            const found = outcome?.[ingredient.originalIngredient];
-            const product = found?.source === 'discovery' ? found.allProducts?.find(p => p.url === found.currentSelectionURL) : null;
-            sendEvent('ingredient:priced', {
-                key,
-                found: Boolean(product),
-                price: product?.price ?? null,
-                size: product?.size ?? null,
-                pack_grams: product?.pack_grams ?? null,
-                needed: ingredient.totalGramsRequired
-            });
-            return outcome;
-        });
-        sendEvent('plan:progress', { pct: 50, message: `Market search complete...` });
-        
-        // Collate market results (fullResultsMap still needed to map key to selected product)
-        const fullResultsMap = new Map(); // Map<normalizedKey, result>
-        parallelResultsArray.forEach(currentResult => {
-             // FIX 1 & 2: Derive normalized key and look up plan item
-             const ingredientKey = Object.keys(currentResult)[0];
-             const normalizedKey = normalizeKey(ingredientKey);
-             const resultData = currentResult[ingredientKey];
-             
-             // Look up the enriched plan item using the normalized key
-             const planItem = fullIngredientPlan.find(i => i.normalizedKey === normalizedKey);
-
-             if (currentResult._error) {
-                 log(`Market Run Item Error for "${currentResult.itemKey}": ${currentResult.message}`, 'WARN', 'MARKET_RUN');
-                 const baseData = planItem || { originalIngredient: currentResult.itemKey, normalizedKey: normalizeKey(currentResult.itemKey) };
-                 fullResultsMap.set(normalizedKey, { ...baseData, source: 'error', error: currentResult.message, allProducts:[], currentSelectionURL: MOCK_PRODUCT_TEMPLATE.url });
-                 return;
-             }
-             
-             if (resultData && typeof resultData === 'object' && planItem) {
-                 // FIX 3: Merge resultData with the enriched planItem to carry over fields like 'category'
-                 fullResultsMap.set(normalizedKey, { ...planItem, ...resultData, normalizedKey: planItem.normalizedKey });
-
-                 // Emit Trace Event if available
-                 if (resultData._matchTrace) {
-                     sendEvent('ingredient:match_trace', {
-                         key: ingredientKey,
-                         trace: resultData._matchTrace
-                     });
-                 }
-             } else {
-                  log(`Invalid market result structure or missing plan item for "${normalizedKey}"`, 'ERROR', 'SYSTEM', { resultData, planItemExists: !!planItem });
-                  const baseData = planItem || { originalIngredient: ingredientKey, normalizedKey: normalizedKey };
-                  fullResultsMap.set(normalizedKey, { ...baseData, source: 'error', error: 'Invalid market result structure', allProducts:[], currentSelectionURL: MOCK_PRODUCT_TEMPLATE.url });
-             }
-        });
-        
-        market_run_ms = Date.now() - marketStartTime;
-        sendEvent('phase:end', { name: 'market', duration_ms: market_run_ms, itemsFound: Array.from(fullResultsMap.values()).filter(v => v.source === 'discovery').length });
-
-
-        // --- Phase 3.5: Price Extraction (Mod Zone 3) ---
-        sendEvent('phase:start', { name: 'price_extract', description: 'Extracting price data...' });
-        // CHANGE 4: Persist `lastPhase` to KV
-        await setRunStatus(run_id, 'running', null, log, 'price_extract');
-
-        const priceExtractStartTime = Date.now();
-        const priceDataMap = new Map(); 
-
-        for (const [normalizedKey, result] of fullResultsMap.entries()) {
-            const selected = result.allProducts.find(p => p && p.url === result.currentSelectionURL);
-            
-            if (selected) {
-                priceDataMap.set(normalizedKey, {
-                    price: selected.price || 0,
-                    url: selected.url,
-                    store: store,
-                    packSize: selected.size, 
-                    unitPrice: selected.unit_price_per_100 || 0,
-                    productName: selected.name || result.originalIngredient
+        // 1 and 2. Meals and portions
+        const dayPlans = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, () => Promise.all(
+            Array.from({ length: days }, async (_, i) => {
+                const chosen = await chooseMeals(i + 1, { days, formData, targets, perMeal, models, log });
+                const day = await portionDay(i + 1, chosen, { targets, perMeal, log });
+                // Shown on the loading screen while the rest of the plan is made
+                sendEvent('day:planned', {
+                    day: day.dayNumber,
+                    meals: day.meals.map(({ type, name, items }) => ({ type, name, items: items.map(item => ({ key: item.normalizedKey, name: item.key })) }))
                 });
-            } else {
-                 // Even if no product was found, create an entry with zero price data
-                 priceDataMap.set(normalizedKey, {
-                    price: 0,
-                    url: MOCK_PRODUCT_TEMPLATE.url,
-                    store: store,
-                    packSize: 'N/A', 
-                    unitPrice: 0,
-                    productName: result.originalIngredient
-                });
-            }
-        }
-        sendEvent('phase:end', { name: 'price_extract', duration_ms: Date.now() - priceExtractStartTime });
+                return day;
+            })
+        ));
 
+        // 3. Shopping and recipes, side by side
+        const foods = listFoods(dayPlans);
+        sendEvent('shopping:list', { items: foods.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
+        const recipes = writeRecipes(dayPlans, { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
+        const ingredients = await phase('market', `Finding ${foods.length} foods at ${store}...`, () => shopFor(foods, { store, log, sendEvent, giveUpAt: startedAt + LAST_SEARCH_AT }));
+        await phase('writer', 'Writing the last recipes...', () => recipes);
 
-        // --- Phase 4: Nutrition Fetch (Mod Zone 1 & 2: Ingredient-Centric) ---
-        sendEvent('phase:start', { name: 'nutrition', description: 'Fetching ingredient nutrition data...' });
-        // CHANGE 4: Persist `lastPhase` to KV
-        await setRunStatus(run_id, 'running', null, log, 'nutrition');
-
-        sendEvent('plan:progress', { pct: 75, message: `Fetching nutrition data...` });
-        const nutritionStartTime = Date.now();
-        const nutritionDataMap = new Map(); // Map<normalizedKey, nutritionData>
-        let canonicalHitsToday = 0; // Keep tracking canonical fallbacks
-
-        // MOD ZONE 1.1: Gather items for ingredient lookup (ALL aggregated ingredients)
-        const itemNutritionRequests = aggregatedIngredients.map(item => ({
-            normalizedKey: item.normalizedKey,
-            query: item.originalIngredient,
-            stateHint: item.stateHint // MOD ZONE 1.3: Pass stateHint
+        // 4. The plan
+        const plan = await phase('finalize', 'Putting your plan together...', async () => ({
+            message: `Successfully generated full ${days}-day plan.`,
+            mealPlan: dayPlans.map(finishDay),
+            results: Object.fromEntries(ingredients.map(item => [item.normalizedKey, item])),
+            uniqueIngredients: ingredients.map(({ allProducts, ...item }) => item), // the list itself. The products are in results.
+            macroDebug: { days: dayPlans.map(day => day.debug), summary: summaryOf(dayPlans) }
         }));
-        
-        // 4b. Fetch in parallel using the ingredient-centric lookup
-        if (itemNutritionRequests.length > 0) {
-            log(`Fetching nutrition for ${itemNutritionRequests.length} unique ingredients...`, 'INFO', 'HTTP');
-            const nutritionResults = await concurrentlyMap(itemNutritionRequests, NUTRITION_CONCURRENCY, async (item) => {
-                 try {
-                     // MOD ZONE 2.1, 2.2, 2.3: Call lookupIngredientNutrition with only ingredientKey
-                     const nut = await lookupIngredientNutrition(item.query, log); 
-                     
-                     // Check if it's a Canonical hit for telemetry
-                     if (nut?.source === 'canonical') canonicalHitsToday++;
-                     
-                     return { ...item, nut };
-                 } catch (err) {
-                     log(`Nutrition fetch error for ${item.query}: ${err.message}`, 'WARN', 'HTTP');
-                     return { ...item, nut: { status: 'not_found', source: 'error', error: `Nutrition fetch failed: ${err.message}` } };
-                 }
-             });
-            // 4c. Collate nutrition results
-            nutritionResults.forEach(item => {
-                 if (item && item.normalizedKey && item.nut) {
-                    nutritionDataMap.set(item.normalizedKey, item.nut);
-                 }
-            });
-        }
-        
-        // 4d. Canonical Fallback count is now tracked inside the lookup, so we log the total here
-        if (canonicalHitsToday > 0) log(`Used ${canonicalHitsToday} canonical fallbacks.`, 'INFO', 'CALC');
-        
-        nutrition_ms = Date.now() - nutritionStartTime;
-        sendEvent('phase:end', { name: 'nutrition', duration_ms: nutrition_ms, itemsFetched: nutritionDataMap.size });
 
-
-        // --- Phase 5: Solver (Calculate Final Macros) ---
-        sendEvent('phase:start', { name: 'solver', description: 'Calculating final macros...' });
-        // CHANGE 4: Persist `lastPhase` to KV
-        await setRunStatus(run_id, 'running', null, log, 'solver');
-
-        sendEvent('plan:progress', { pct: 85, message: `Calculating final macros...` });
-        const solverStartTime = Date.now();
-        finalMealPlan = []; // Reset final plan, will be rebuilt here
-
-        // [NEW] Macro Debug Data Initialization
-        // Removed outdated targetsPerMeal calculation (B1)
-        
-        const macroDebugDaysData = [];
-
-        /**
-         * Calculates the macros for a single item using the master nutrition map.
-         * This function returns a detailed object including debug information required for the macroDebug payload.
-         */
-        const computeDetailedItemMacros = (item, mealItems) => { // Relies on closure 'log' and 'nutritionDataMap'
-             const normalizedKey = item.normalizedKey; 
-             
-             // 1. Get user-facing quantity
-             const { value: gramsOrMl } = normalizeToGramsOrMl(item, log);
-             const gramsInput = gramsOrMl; // Normalized grams/ml before transforms
-
-             // Initialize debug item structure
-             const debugItem = {
-                key: item.key,
-                displayName: item.key, // Using key as fallback
-                qtyValue: item.qty_value || null,
-                qtyUnit: item.qty_unit || null,
-                stateHint: item.stateHint || null,
-                methodHint: item.methodHint || null,
-                gramsInput: gramsInput,
-                gramsAsSold: null,
-                nutritionKey: normalizedKey,
-                per100: { kcal: null, protein: null, fat: null, carbs: null },
-                computedMacros: { calories: 0, protein: 0, fat: 0, carbs: 0 },
-                source: 'missing',
-                notes: null,
-                lookupMethod: 'ingredient-centric' // MOD ZONE 4.3: Add ingredient-centric flag
-             };
-             
-             // ... (rest of initial checks) ...
-             if (!Number.isFinite(gramsInput) || gramsInput < 0 || gramsInput === 0) {
-                 if (gramsInput !== 0) {
-                    log(`[MACRO_DEBUG] Invalid quantity for item '${item.key}'.`, 'ERROR', 'CALC', { item, gramsInput });
-                 }
-                 return { p: 0, f: 0, c: 0, kcal: 0, key: item.key, debugItem };
-             }
-             
-             // 2. Convert to 'as_sold' (e.g., 200g cooked rice -> 67g dry rice)
-             const { grams_as_sold, inferredMethod } = toAsSold(item, gramsInput, log);
-             
-             debugItem.gramsAsSold = grams_as_sold;
-             debugItem.methodHint = item.methodHint || inferredMethod || null;
-             
-             // 3. Get nutrition data (per 100g)
-             const nutritionData = nutritionDataMap.get(normalizedKey);
-             // Cooked rice is listed by its cooked weight, so that weight is used as it is
-             const grams = nutritionData?.state === 'cooked' ? gramsInput : grams_as_sold;
-             let p = 0, f = 0, c = 0, kcal = 0;
-             
-             let source = 'missing';
-
-             if (nutritionData && nutritionData.status === 'found') {
-                 // Use real data
-                 const proteinPer100 = Number(nutritionData.protein || nutritionData.protein_g_per_100g) || 0;
-                 const fatPer100 = Number(nutritionData.fat || nutritionData.fat_g_per_100g) || 0;
-                 const carbsPer100 = Number(nutritionData.carbs || nutritionData.carb_g_per_100g) || 0;
-
-                 // RFC-001: calories is the primary field from nutrition-search.js
-                 // Fallback chain: calories → kcal → kcal_per_100g → reconstruct from macros
-                 const kcalPer100 = 
-                     Number(nutritionData.calories) ||
-                     Number(nutritionData.kcal) || 
-                     Number(nutritionData.kcal_per_100g) || 
-                     ((proteinPer100 * 4) + (fatPer100 * 9) + (carbsPer100 * 4));
-
-
-                 // Populate debug per100
-                 debugItem.per100.kcal = kcalPer100;
-                 debugItem.per100.protein = proteinPer100;
-                 debugItem.per100.fat = fatPer100;
-                 debugItem.per100.carbs = carbsPer100;
-                 
-                 p = (proteinPer100 / 100) * grams;
-                 f = (fatPer100 / 100) * grams;
-                 c = (carbsPer100 / 100) * grams;
-                 
-                 source = nutritionData.source.toLowerCase();
-                 debugItem.source = source;
-                 
-                 // MOD ZONE 4.2: Log warning if an external API was used
-                 // In the ingredient-centric flow, the only valid sources are HOT_PATH, CANONICAL, or FALLBACK
-                 if (source !== 'hot_path' && source !== 'canonical' && source !== 'fallback' && gramsInput > 0) {
-                     log(`[MACRO_DEBUG] WARNING: External API used for '${item.key}'. Potential for macro drift. Source: ${nutritionData.source}`, 'WARN', 'CALC');
-                 }
-             } else { 
-                if (gramsInput > 0) {
-                   log(`[MACRO_DEBUG] No nutrition found for '${item.key}'. Macros set to 0.`, 'WARN', 'CALC', { normalizedKey }); 
-                }
-                debugItem.notes = 'Nutrition data missing or not found.';
-             }
-             
-             // 4. Add extras (e.g., oil absorption)
-             const { absorbed_oil_g } = getAbsorbedOil(item, debugItem.methodHint, mealItems, log);
-             if (absorbed_oil_g > 0) { 
-                 f += absorbed_oil_g; 
-                 debugItem.notes = (debugItem.notes ? debugItem.notes + '; ' : '') + `Added ${absorbed_oil_g.toFixed(1)}g fat from absorbed oil.`;
-             }
-             
-             // 5. Calculate final kcal
-             kcal = (p * 4) + (f * 9) + (c * 4);
-
-             // Populate debug computed macros
-             debugItem.computedMacros.calories = kcal;
-             debugItem.computedMacros.protein = p;
-             debugItem.computedMacros.fat = f;
-             debugItem.computedMacros.carbs = c;
-             
-             // 6. Set Final Source and Log Anomalies
-             
-             if (kcal === 0 && gramsInput > 0) {
-                 // Log anomaly: Zero-calorie item with non-zero quantity (Rule 4)
-                 log(`[MACRO_DEBUG] Zero-calorie item with non-zero qty: '${item.key}' (${gramsInput.toFixed(0)}g). Source: ${source}`, 'WARN', 'CALC');
-             }
-             
-             if (source === 'canonical' && gramsInput > 0) {
-                 // Log anomaly: Canonical fallback used (Rule 4)
-                 log(`[MACRO_DEBUG] Canonical fallback used for '${item.key}'.`, 'INFO', 'CALC');
-             }
-
-             if (kcal > MAX_CALORIES_PER_ITEM && !item.key.toLowerCase().includes('oil')) {
-                log(`CRITICAL: Item '${item.key}' calculated to ${kcal.toFixed(0)} kcal, exceeding sanity limit.`, 'CRITICAL', 'CALC', { item, grams, p, f, c });
-                // Nullify macros to prevent breaking the plan
-                kcal = 0; p = 0; f = 0; c = 0;
-                debugItem.computedMacros = { calories: 0, protein: 0, fat: 0, carbs: 0 };
-                debugItem.notes = (debugItem.notes ? debugItem.notes + '; ' : '') + 'Macros nullified due to sanity check failure.';
-             }
-
-             return { p, f, c, kcal, key: item.key, debugItem };
-        };
-
-
-        // Redefine the simple helper that calculateTotals and reconcilerGetItemMacros expects.
-        // This function replaces the original `computeItemMacros` but maintains the simple return structure.
-        const computeItemMacros = (item, mealItems) => {
-             const result = computeDetailedItemMacros(item, mealItems);
-             return { p: result.p, f: result.f, c: result.c, kcal: result.kcal, key: result.key };
-        };
-
-
-        // Helper to calculate totals for a list of meals
-        const calculateTotals = (mealList, dayNum) => {
-            let totalKcal = 0, totalP = 0, totalF = 0, totalC = 0;
-            let planHasInvalidItems = false;
-            for (const meal of mealList) {
-                 let mealKcal = 0, mealP = 0, mealF = 0, mealC = 0;
-                 for (const item of meal.items) {
-                     // Attach normalizedKey again as it was lost in deep copy
-                     item.normalizedKey = normalizeKey(item.key); 
-                     
-                     // Ensure stateHint is normalized before macro calculation
-                     normalizeStateHintForItem(item, log);
-                     
-                     // This is the call to the macro calculator (the getMacros function for validation)
-                     const macros = computeItemMacros(item, meal.items);
-                     mealKcal += macros.kcal; mealP += macros.p; mealF += macros.f; mealC += macros.c;
-                 }
-                 meal.subtotal_kcal = mealKcal; meal.subtotal_protein = mealP; meal.subtotal_fat = mealF; meal.subtotal_carbs = mealC;
-                 if (meal.subtotal_kcal <= 0 && meal.items.length > 0) { // Only log if not an empty meal
-                     log(`[Solver] Meal "${meal.name}" (Day ${dayNum}) has zero/negative kcal.`, 'WARN', 'CALC', { items: meal.items.map(i => i.key) });
-                     planHasInvalidItems = true;
-                 }
-                 totalKcal += mealKcal; totalP += mealP; totalF += mealF; totalC += mealC;
-            }
-            // Return total object, which serves as the dayTotals input for validation
-            return { totalKcal, totalP, totalF, totalC, planHasInvalidItems };
-        };
-
-
-        // --- Run Solver V1 (Shadow) vs Reconciler V0 (Live) ---
-        for (const day of fullMealPlan) {
-            let mealsForThisDay = JSON.parse(JSON.stringify(day.meals)); // Deep copy for safety
-            // nutritionalTargets is the targets object for the current day
-            const targetCalories = nutritionalTargets.calories;
-            
-            // Determine per meal targets for logging (Phase 5)
-            const targetsPerMeal = (meal) => {
-                const isSnack = meal.type && meal.type.toLowerCase().includes('snack');
-                return isSnack ? targetsPerMealType.snack : targetsPerMealType.main;
-            };
-
-            // Phase C5 & C6: Per-meal reconciliation loop
-            let reconciliationHappened = false;
-            
-            for (let i = 0; i < mealsForThisDay.length; i++) {
-                const meal = mealsForThisDay[i];
-                const mealTargets = targetsPerMeal(meal);
-                
-                // Use a deep copy for the reconciliation input as it mutates the meal object internally
-                const mealCopy = JSON.parse(JSON.stringify(meal));
-
-                const { adjusted, factor, meal: reconciledMeal } = reconcileMealLevel({
-                    meal: mealCopy,
-                    targetKcal: mealTargets.calories,
-                    targetProtein: mealTargets.protein,
-                    getItemMacros: computeItemMacros,
-                    log: log,
-                    tolPct: 15 // Use 15% tolerance for individual meal adjustment
-                });
-                
-                if (adjusted) {
-                    reconciliationHappened = true;
-                    // Replace the original meal with the reconciled one
-                    mealsForThisDay[i] = reconciledMeal; 
-                }
-            }
-
-            if (reconciliationHappened) {
-                 log(`[MEAL_RECON] Per-meal reconciliation applied on Day ${day.dayNumber}. Recalculating day totals.`, 'INFO', 'SOLVER');
-            }
-
-            // --- 1. Run Solver V1 (Shadow Path) ---
-            const solverV1Meals = JSON.parse(JSON.stringify(mealsForThisDay)); // Fresh deep copy (start from possibly reconciled state)
-            const solverV1Totals = calculateTotals(solverV1Meals, day.dayNumber);
-
-            // --- 2. Run Reconciler V0 (Live Path by default) ---
-            const reconcilerGetItemMacros = (item) => {
-                item.normalizedKey = normalizeKey(item.key); // Ensure key is normalized
-                // State hint is normalized inside calculateTotals, but we must ensure consistency here too
-                normalizeStateHintForItem(item, log);
-                
-                const mealContext = mealsForThisDay.find(m => m.items.some(i => i.key === item.key))?.items || [];
-                return computeItemMacros(item, mealContext);
-            };
-
-            const { adjusted, factor, meals: scaledMeals } = reconcileNonProtein({
-                meals: mealsForThisDay.map(m => ({ ...m, items: m.items.map(i => ({ ...i, qty: i.qty_value, unit: i.qty_unit })) })),
-                targetKcal: targetCalories,
-                getItemMacros: reconcilerGetItemMacros, // Use our master calculator
-                tolPct: 5,
-                // D1, D2, D3: Pass parameters for protein scaling logic
-                allowProteinScaling: ALLOW_PROTEIN_SCALING,
-                targetProtein: nutritionalTargets.protein,
-                log: log
-            });
-
-            // Re-format scaled meals and calculate their *final* totals
-            const reconcilerV0Meals = scaledMeals.map(m => ({ ...m, items: m.items.map(i => ({ ...i, qty_value: i.qty, qty_unit: i.unit })) }));
-            const reconcilerV0Totals = calculateTotals(reconcilerV0Meals, day.dayNumber);
-            
-            // --- Determine which meal/total set to use ---
-            let selectedMeals = USE_SOLVER_V1 ? solverV1Meals : reconcilerV0Meals;
-            let selectedTotals = USE_SOLVER_V1 ? solverV1Totals : reconcilerV0Totals;
-
-            // --- 3. Log Comparison ---
-            log(`[Solver] Day ${day.dayNumber} Shadow Mode Comparison:`, 'INFO', 'SOLVER', {
-                day: day.dayNumber,
-                target: targetCalories,
-                solver_v1_kcal: solverV1Totals.totalKcal.toFixed(0),
-                reconciler_v0_kcal: reconcilerV0Totals.totalKcal.toFixed(0),
-                reconciler_adjusted: adjusted,
-                reconciler_factor: factor
-            });
-
-            // --- 4. Validation (Task 3) ---
-            const validationResult = validateDayPlan({
-              meals: selectedMeals,
-              dayTotals: {
-                calories: selectedTotals.totalKcal,
-                protein: selectedTotals.totalP,
-                fat: selectedTotals.totalF,
-                carbs: selectedTotals.totalC
-              },
-              targets: nutritionalTargets, 
-              nutritionDataMap: nutritionDataMap,
-              getMacros: computeItemMacros,
-              log: log
-            });
-
-            // --- 5. Optional Log Validation Issues (Task 5) ---
-            if (validationResult && validationResult.hasIssues && validationResult.hasIssues()) {
-              log(
-                `[VALIDATION] Day ${day.dayNumber}: ${validationResult.issues.length} issues (confidence=${validationResult.confidenceScore.toFixed(2)})`,
-                'WARN',
-                'CALC'
-              );
-            }
-            // --- End Validation ---
-
-            // --- 6. Select Path and Finalize Day Object (Task 4) ---
-            log(`[Solver] Using ${USE_SOLVER_V1 ? 'SOLVER_V1' : 'RECONCILER_V0'} for Day ${day.dayNumber}`, 'INFO', 'SOLVER');
-
-            // --- [NEW] Collect Macro Debug Data for this Day ---
-            const dayDebug = {
-                dayIndex: day.dayNumber - 1, // 0-based
-                dayLabel: `Day ${day.dayNumber}`,
-                meals: []
-            };
-            
-            for (const meal of selectedMeals) {
-                // Use per-meal target function for logging (Phase 5)
-                const targetMacros = targetsPerMeal(meal); 
-
-                const mealDebug = {
-                    mealName: meal.name,
-                    mealId: null, // Not available
-                    targetMacros: {
-                        calories: targetMacros.calories ? Math.round(targetMacros.calories) : null,
-                        protein: targetMacros.protein ? Math.round(targetMacros.protein) : null,
-                        fat: targetMacros.fat ? Math.round(targetMacros.fat) : null,
-                        carbs: targetMacros.carbs ? Math.round(targetMacros.carbs) : null
-                    },
-                    computedTotals: {
-                        calories: Math.round(meal.subtotal_kcal || 0),
-                        protein: Math.round(meal.subtotal_protein || 0),
-                        fat: Math.round(meal.subtotal_fat || 0),
-                        carbs: Math.round(meal.subtotal_carbs || 0)
-                    },
-                    deviation: {
-                        caloriesDiff: targetMacros.calories ? Math.round((meal.subtotal_kcal || 0) - targetMacros.calories) : null,
-                        proteinDiff: targetMacros.protein ? Math.round((meal.subtotal_protein || 0) - targetMacros.protein) : null,
-                        fatDiff: targetMacros.fat ? Math.round((meal.subtotal_fat || 0) - targetMacros.fat) : null,
-                        carbsDiff: targetMacros.carbs ? Math.round((meal.subtotal_carbs || 0) - targetMacros.carbs) : null
-                    },
-                    items: []
-                };
-
-                for (const item of meal.items) {
-                    // Recalculate item macros using the detailed function to get the debug object
-                    const { debugItem } = computeDetailedItemMacros(item, meal.items);
-                    // Round the final computed macros in the debug item
-                    debugItem.computedMacros.calories = Math.round(debugItem.computedMacros.calories);
-                    debugItem.computedMacros.protein = Math.round(debugItem.computedMacros.protein);
-                    debugItem.computedMacros.fat = Math.round(debugItem.computedMacros.fat);
-                    debugItem.computedMacros.carbs = Math.round(debugItem.computedMacros.carbs);
-                    
-                    mealDebug.items.push(debugItem);
-                }
-                dayDebug.meals.push(mealDebug);
-            }
-            macroDebugDaysData.push(dayDebug);
-            
-            
-            finalMealPlan.push({ 
-                dayNumber: day.dayNumber, 
-                meals: selectedMeals, 
-                totals: {
-                    calories: selectedTotals.totalKcal,
-                    protein: selectedTotals.totalP,
-                    fat: selectedTotals.totalF,
-                    carbs: selectedTotals.totalC
-                },
-                // [NEW] Attach validation result (Task 4)
-                validation: validationResult.toJSON()
-            });
-        }
-        solver_ms = Date.now() - solverStartTime;
-        sendEvent('phase:end', { name: 'solver', duration_ms: solver_ms, using_solver_v1: USE_SOLVER_V1 });
-
-
-        // --- Phase 6: Chef AI (Writer) — [PERF V2] Await early promise ---
-        // Chef AI was launched in Phase 1.5, running in parallel with market run + nutrition + solver.
-        // Here we just await the already-running promise and assemble results.
-        sendEvent('phase:start', { name: 'writer', description: 'Finalizing recipes...' });
-        await setRunStatus(run_id, 'running', null, log, 'writer');
-
-        sendEvent('plan:progress', { pct: 95, message: `Finalizing recipes...` });
-        const writerStartTime = Date.now();
-        
-        // Await the promise that was started in Phase 1.5
-        const recipeResults = await earlyChefPromise;
-        
-        // Create a map to re-assemble the plan
-        const recipeMap = new Map();
-        recipeResults.forEach((result) => {
-            if (result && !result._error && result._dayNumber != null && result._originalName) {
-                recipeMap.set(`${result._dayNumber}:${result._originalName}`, result);
-            }
+        log('Plan Generation Telemetry:', 'INFO', 'SYSTEM', {
+            plan_total_ms: Date.now() - startedAt,
+            ...timings,
+            total_items: foods.length,
+            items_found: ingredients.filter(item => item.source === 'discovery').length
         });
-
-        // Re-inject recipes into the final plan
-        for (const day of finalMealPlan) {
-            day.meals = day.meals.map(meal => {
-                const recipe = recipeMap.get(`${day.dayNumber}:${meal.name}`);
-                if (recipe) {
-                    // Merge recipe data (description, instructions) onto the solver-adjusted meal
-                    // Keep the solver's adjusted quantities but use chef's description + instructions
-                    const { _dayNumber, _originalName, _error, ...recipeData } = recipe;
-                    return { ...meal, description: recipeData.description, instructions: recipeData.instructions };
-                }
-                return { ...meal, ...MOCK_RECIPE_FALLBACK };
-            });
-        }
-        writer_ms = Date.now() - writerStartTime;
-        // Log total chef time including parallel execution
-        const totalChefMs = Date.now() - earlyChefStartTime;
-        log(`Chef AI total elapsed: ${totalChefMs}ms (${writerStartTime - earlyChefStartTime}ms hidden behind other phases)`, 'INFO', 'PERF');
-        sendEvent('phase:end', { name: 'writer', duration_ms: writer_ms, recipesGenerated: recipeMap.size, total_chef_ms: totalChefMs });
-
-        // --- Phase 7: Finalize ---
-        sendEvent('phase:start', { name: 'finalize', description: 'Assembling final plan...' });
-        // CHANGE 4: Persist `lastPhase` to KV
-        await setRunStatus(run_id, 'running', null, log, 'finalize');
-
-        // Clean up meal objects for the frontend
-        let totalCalories = 0, totalProtein = 0, totalFat = 0, totalCarbs = 0;
-        
-        // The solver scales portions after the shopping totals were first summed (Phase 2),
-        // so sum them again from the final meals. Otherwise they don't match the recipes.
-        const finalNeeded = new Map(); // Map<normalizedKey, grams or ml>
-        for (const day of finalMealPlan) {
-            for (const meal of day.meals) {
-                for (const item of meal.items) {
-                    const key = normalizeKey(item.key);
-                    const { value } = normalizeToGramsOrMl(item, () => {});
-                    finalNeeded.set(key, (finalNeeded.get(key) || 0) + value);
-                }
-            }
-        }
-
-        // 1. Create the final unique ingredient ARRAY (for uniqueIngredients field)
-        const finalUniqueIngredients = aggregatedIngredients.map(({ normalizedKey, dayRefs, ...rest }) => {
-             const priceData = priceDataMap.get(normalizedKey) || {};
-             const marketResult = fullResultsMap.get(normalizedKey) || {}; // GET THE FULL RESULT
-             const needed = finalNeeded.get(normalizedKey) ?? rest.requested_total_g;
-             
-             // Merge market data (which contains allProducts, currentSelectionURL, source, etc.)
-             // then override with the cleaner priceData structure where available.
-             return {
-                 ...rest, // originalIngredient, requested_total_g, stateHint
-                 normalizedKey,  // Keep normalizedKey for frontend lookups
-                 dayRefs: Array.from(dayRefs), // Convert Set to Array
-                 // Include ALL market result data (allProducts, currentSelectionURL, source)
-                 ...marketResult,
-                 requested_total_g: needed,
-                 totalGramsRequired: needed,
-                 // Include price data (overwrites for cleaner structure)
-                 ...priceData
-             };
-        });
-
-        // 2. Convert the array to an OBJECT keyed by normalizedKey (for the 'results' field)
-        const resultsObject = {};
-        finalUniqueIngredients.forEach(item => {
-            if (item.normalizedKey) {
-                resultsObject[item.normalizedKey] = item;
-            }
-        });
-
-
-        finalMealPlan.forEach(day => {
-            // Store rounded totals separately for frontend consumption
-            const dayTotals = day.totals;
-            day.totals = {
-                calories: Math.round(dayTotals.calories || 0),
-                protein: Math.round(dayTotals.protein || 0),
-                fat: Math.round(dayTotals.fat || 0),
-                carbs: Math.round(dayTotals.carbs || 0),
-            }
-            // Aggregate totals for the summary (Rule 3)
-            totalCalories += dayTotals.calories;
-            totalProtein += dayTotals.protein;
-            totalFat += dayTotals.fat;
-            totalCarbs += dayTotals.carbs;
-
-
-            day.meals.forEach(meal => {
-                // Round meal macros
-                meal.subtotal_kcal = Math.round(meal.subtotal_kcal || 0);
-                meal.subtotal_protein = Math.round(meal.subtotal_protein || 0);
-                meal.subtotal_fat = Math.round(meal.subtotal_fat || 0);
-                meal.subtotal_carbs = Math.round(meal.subtotal_carbs || 0);
-                // Simplify item structure
-                meal.items = meal.items.map(item => ({
-                    key: item.key,
-                    qty: item.qty_value,
-                    unit: item.qty_unit,
-                    stateHint: item.stateHint,
-                    methodHint: item.methodHint
-                }));
-            });
-        });
-
-        // [NEW] Calculate Summary Debug Data (Rule 3)
-        const macroDebugSummary = {
-            totalDays: numDays,
-            totalCalories: Math.round(totalCalories),
-            totalProtein: Math.round(totalProtein),
-            totalFat: Math.round(totalFat),
-            totalCarbs: Math.round(totalCarbs),
-            avgCaloriesPerDay: numDays > 0 ? Math.round(totalCalories / numDays) : null,
-            avgProteinPerDay: numDays > 0 ? Math.round(totalProtein / numDays) : null,
-        };
-        
-        // Prepare the final payload
-        const responseData = {
-            message: `Successfully generated full ${numDays}-day plan.`,
-            mealPlan: finalMealPlan,
-            // FIX: Use the OBJECT structure for 'results' expected by the ShoppingList component
-            results: resultsObject,           
-            // Keep the ARRAY structure for 'uniqueIngredients' (used by list views)
-            uniqueIngredients: finalUniqueIngredients,
-            // [NEW] Macro Debug Payload (Rule 1)
-            macroDebug: {
-                days: macroDebugDaysData,
-                summary: macroDebugSummary
-            }
-        };
-
-        const plan_total_ms = Date.now() - planStartTime;
-        log(`Plan Generation Telemetry:`, 'INFO', 'SYSTEM', { 
-            plan_total_ms,
-            dietitian_ms,
-            market_run_ms,
-            nutrition_ms,
-            solver_ms,
-            writer_ms,
-            total_items: aggregatedIngredients.length,
-            canonical_hits: canonicalHitsToday,
-            solver_path_live: USE_SOLVER_V1 ? 'SOLVER_V1' : 'RECONCILER_V0'
-        });
-
-        // ── PERSISTENCE FIX: Guard against KV payload size limits ──
-        // Upstash KV has a ~1 MB value limit.  A full 7-day plan with recipes
-        // and macroDebug can exceed this.  If so, store a trimmed version.
-        const fullPayloadStr = JSON.stringify({ status: 'complete', payload: responseData, updatedAt: new Date().toISOString() });
-        const payloadSizeBytes = Buffer.byteLength(fullPayloadStr, 'utf-8');
-        const MAX_KV_PAYLOAD_BYTES = 900 * 1024; // 900 KB safety margin
-
-        if (payloadSizeBytes > MAX_KV_PAYLOAD_BYTES) {
-            log(`Payload too large for KV (${(payloadSizeBytes / 1024).toFixed(0)} KB). Storing trimmed version.`, 'WARN', 'RUN_STATUS');
-            
-            // Create a trimmed copy — strip macroDebug and truncate recipe instructions
-            const trimmedData = {
-                ...responseData,
-                macroDebug: { _trimmed: true, reason: 'payload_size_limit' },
-                mealPlan: responseData.mealPlan.map(day => ({
-                    ...day,
-                    meals: day.meals.map(meal => ({
-                        ...meal,
-                        instructions: meal.instructions
-                            ? [meal.instructions[0] || 'See full plan for instructions.']
-                            : ['See full plan for instructions.']
-                    }))
-                }))
-            };
-            await setRunStatus(run_id, 'complete', trimmedData, log);
-        } else {
-            await setRunStatus(run_id, 'complete', responseData, log);
-        }
-
-        sendFinalDataAndClose(responseData);
-
+        await record.finish('complete', fitForStorage(plan, log));
+        sendFinalDataAndClose(plan);
     } catch (error) {
         log(`CRITICAL Orchestrator ERROR: ${error.message}`, 'CRITICAL', 'SYSTEM', { stack: error.stack?.substring(0, 500) });
-        console.error(`FULL PLAN UNHANDLED ERROR:`, error);
-        
-        const isPlanError = error.message.startsWith('Meal Planner AI failed');
-        const errorCode = isPlanError ? "PLAN_INVALID" : "SERVER_FAULT_PLAN";
-
-        await setRunStatus(run_id, 'failed', { error: error.message, code: errorCode }, log).catch(() => {});
-        logErrorAndClose(error.message, errorCode);
-        return; 
-    }
-    finally {
-        // Ensure the stream is closed if execution somehow reaches here
-        if (response && !response.writableEnded) {
-            log('Stream not ended, forcing close.', 'WARN', 'SYSTEM');
-            try { response.end(); } catch {}
+        const code = error.code === "PLAN_INVALID" ? error.code : "SERVER_FAULT_PLAN";
+        await record.finish('failed', { error: error.message, code });
+        logErrorAndClose(error.message, code);
+    } finally {
+        if (!response.writableEnded) {
+            try { response.end(); } catch { /* the app is gone */ }
         }
     }
 };
 
 module.exports.getRunStatus = getRunStatus;
-
-/// ===== MAIN-HANDLER-END ===== ////
-

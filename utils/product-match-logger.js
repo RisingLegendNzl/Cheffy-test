@@ -63,7 +63,7 @@ const MAX_SCORED_PRODUCTS_PER_QUERY = 5;
  *   const traceData = trace.build();
  *
  * @param {string} ingredientKey - The original ingredient name
- * @param {object} ingredientData - The full ingredient data from LLM
+ * @param {object} ingredientData - The ingredient with its searches and rules (see utils/search-terms.js)
  * @returns {object} Trace builder with chainable methods
  */
 function createMatchTrace(ingredientKey, ingredientData) {
@@ -78,12 +78,13 @@ function createMatchTrace(ingredientKey, ingredientData) {
         ingredient: ingredientKey,
         normalizedIngredient: ingredientData?.normalizedKey || null,
         queries: {
+            loose: ingredientData?.looseQuery || null,
             tight: ingredientData?.tightQuery || null,
             normal: ingredientData?.normalQuery || null,
             wide: ingredientData?.wideQuery || null,
         },
         validationRules: {
-            requiredWords: ingredientData?.requiredWords || [],
+            requiredWords: (ingredientData?.requiredWords || []).map(word => [word].flat().join(' or ')),
             negativeKeywords: ingredientData?.negativeKeywords || [],
             allowedCategories: ingredientData?.allowedCategories || [],
             targetSize: ingredientData?.targetSize || null,

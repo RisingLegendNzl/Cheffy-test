@@ -39,9 +39,9 @@ const CATALOG_API_KEY = process.env.COLES_CATALOG_API_KEY;
 // Convention required by the API.
 const CONTEXT_MODE = 'delivery';
 
-const REQUEST_TIMEOUT_MS = 6000;
-const MAX_RETRIES = 3;            // network/5xx attempts
-const BACKOFF_BASE_MS = 1200;
+const REQUEST_TIMEOUT_MS = 12000; // answers usually take 1 to 6 seconds: see api/price-search.js
+const MAX_RETRIES = 2;            // network/5xx attempts
+const BACKOFF_BASE_MS = 800;
 const ONE_429_RETRY_DELAY_MS = 700;
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -259,7 +259,7 @@ async function _getOnce(path, params, log) {
       const status = err.response?.status;
       const is429 = status === 429;
       const is5xx = status >= 500 && status <= 599;
-      const isNetwork = err.code === 'ECONNABORTED' || err.code === 'EAI_AGAIN'
+      const isNetwork = ['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(err.code)
         || (err.message || '').includes('timeout');
 
       log(`Catalog GET failed ${path} (attempt ${attempt + 1}/${MAX_RETRIES})`, 'WARN', 'COLES_CAT_HTTP', {

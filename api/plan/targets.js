@@ -1,5 +1,6 @@
 // --- Cheffy API: /api/plan/targets.js ---
 // Calculates nutritional targets based on user profile.
+// The setup form shows the same numbers before a plan is made: change web/src/helpers/targets.js along with this.
 // [MODIFIED] Now uses LBM-based protein calculation.
 
 const crypto = require('crypto'); // For run_id

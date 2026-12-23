@@ -55,12 +55,28 @@ const OPENAI_BASE_URL = 'https://api.openai.com/v1/chat/completions';
 const getGeminiApiUrl = (modelName) =>
     `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
 
-// V3.1: groceryQuery raised 2048 → 4096 for GPT-5.1 reasoning-token overhead
+// The most a model may write. Thinking counts towards it, so there's room to spare.
 const DEFAULT_MAX_TOKENS = {
-    mealPlan:     4096,
+    mealPlan:     8192,
     groceryQuery: 4096,
-    chefRecipe:   1024,
+    chefRecipe:   2048,
     default:      4096,
+};
+
+// How hard a reasoning model thinks before it writes. It's most of the wait: at 'medium', a day of meals took 37 to
+// 45 seconds or more. The code sets the portions (utils/fit-portions.js), so choosing the foods needs little of it,
+// and a recipe none.
+const THINKING = {
+    mealPlan:     'low',
+    groceryQuery: 'medium',
+    chefRecipe:   'none',
+    default:      'medium',
+};
+
+/** Only GPT-5.1 and later can skip thinking altogether. For the rest, 'low' is the least. */
+const thinkingFor = (modelName, agentType) => {
+    const effort = THINKING[agentType] || THINKING.default;
+    return effort === 'none' && !/^gpt-5\.\d/i.test(modelName) ? 'low' : effort;
 };
 
 // Supported models that the frontend is allowed to select.
@@ -213,7 +229,7 @@ function _buildOpenAIRequest(modelName, geminiPayload, options = {}) {
 
     if (reasoning) {
         // Reasoning models (gpt-5.x, o-series): temperature/top_p cause 400 errors
-        body.reasoning_effort = 'medium';
+        body.reasoning_effort = thinkingFor(modelName, agentType);
     } else {
         // Standard models (gpt-4.x): full sampling params
         body.temperature = genConfig.temperature ?? 0.3;

@@ -68,6 +68,21 @@ const UNIT_WEIGHTS = {
         large: 60,
         small: 30
     },
+    'wrap': {
+        default: 50,
+        large: 65,
+        mini: 25
+    },
+    'pita': { default: 60 },
+    'bagel': { default: 90 },
+    'muffin': { default: 60 },
+    'crumpet': { default: 50 },
+
+    // Asked not to use these, but in case: anything unknown counts as 150g, which is a lot of garlic
+    'clove': { default: 5 },
+    'scoop': { default: 30 },
+    'rasher': { default: 25 },
+    'handful': { default: 30 },
     
     // Produce
     'banana': {

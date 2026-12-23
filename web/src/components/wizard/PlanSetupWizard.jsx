@@ -23,6 +23,7 @@ import ReviewStep from './ReviewStep';
 const PlanSetupWizard = ({
   // Form data (owned by App.jsx)
   formData,
+  measurementUnits,
   onChange,
   onSliderChange,
   onSubmit,
@@ -169,6 +170,7 @@ const PlanSetupWizard = ({
             formData={formData}
             onChange={handleFieldChange}
             errors={errors}
+            measurementUnits={measurementUnits}
           />
         );
       case 'goals':
@@ -188,7 +190,7 @@ const PlanSetupWizard = ({
           <MealInspirationStep formData={formData} onChange={handleFieldChange} />
         );
       case 'review':
-        return <ReviewStep formData={formData} />;
+        return <ReviewStep formData={formData} measurementUnits={measurementUnits} />;
       default:
         return null;
     }

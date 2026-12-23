@@ -13,6 +13,10 @@ const kv = createClient({
     token: process.env.UPSTASH_REDIS_REST_TOKEN,
 });
 
+// Vercel stops a run after 5 minutes without a word, which leaves it marked as running
+const LONGEST_RUN_MS = 1000 * 60 * 5.5;
+const isCutOff = ({ status, startedAt, updatedAt }) => /^running/.test(status) && Date.now() - Date.parse(startedAt || updatedAt) > LONGEST_RUN_MS;
+
 let kvReady = !!(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 
 module.exports = async (req, res) => {
@@ -61,6 +65,14 @@ module.exports = async (req, res) => {
 
         const record = typeof raw === 'string' ? JSON.parse(raw) : raw;
 
+        if (isCutOff(record)) {
+            return res.status(200).json({
+                status: 'failed',
+                payload: { error: 'Your plan took too long to make and was stopped. Please try again.', code: 'TIMED_OUT' },
+                updatedAt: record.updatedAt
+            });
+        }
+
         switch (record.status) {
             case 'complete':
                 return res.status(200).json({
@@ -79,6 +91,7 @@ module.exports = async (req, res) => {
             case 'running':
                 return res.status(200).json({
                     status: 'running',
+                    lastPhase: record.lastPhase,
                     updatedAt: record.updatedAt
                 });
 
@@ -90,6 +103,7 @@ module.exports = async (req, res) => {
                 return res.status(200).json({
                     status: 'running',          // normalise to 'running' for the frontend
                     detached: true,             // optional hint that the client disconnected
+                    lastPhase: record.lastPhase,
                     updatedAt: record.updatedAt
                 });
 

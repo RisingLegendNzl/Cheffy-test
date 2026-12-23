@@ -23,10 +23,8 @@ const GOAL_LABELS = {
 const formatHeight = (heightCm, units) => {
   if (!heightCm) return '—';
   if (units === 'imperial') {
-    const totalIn = parseFloat(heightCm) / 2.54;
-    const ft = Math.floor(totalIn / 12);
-    const inches = Math.round(totalIn % 12);
-    return `${ft}' ${inches}"`;
+    const totalIn = Math.round(parseFloat(heightCm) / 2.54);
+    return `${Math.floor(totalIn / 12)}' ${totalIn % 12}"`;
   }
   return `${heightCm} cm`;
 };

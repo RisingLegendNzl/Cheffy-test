@@ -4,14 +4,14 @@
 const sizeOf = (product) => product?.size || product?.product_size || '';
 
 /**
- * Reads a pack size: "1.5kg" → { amount: 1500, unit: 'g' }, "4 x 250mL" → { amount: 1000, unit: 'ml' }.
- * Null when the size has no weight or volume ("each", "12 pack").
+ * Reads a pack size: "1.5kg" → { amount: 1500, unit: 'g' }, "4 x 250mL" or "250mL x 4 pack" → { amount: 1000, unit: 'ml' }.
+ * Null when the size has no weight or volume ("each", "12 pack"). The server counts the same way: see parseSize in utils/product-checker.js.
  */
 export function parsePackSize(size) {
-  const match = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b/i.exec(size || '');
+  const match = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b(?:\s*x\s*(\d+))?/i.exec(size || '');
   if (!match) return null;
   const unit = match[3].toLowerCase();
-  const amount = Number(match[1] || 1) * Number(match[2]) * (unit === 'kg' || unit === 'l' ? 1000 : 1);
+  const amount = Number(match[1] || 1) * Number(match[2]) * Number(match[4] || 1) * (unit === 'kg' || unit === 'l' ? 1000 : 1);
   return amount > 0 ? { amount, unit: unit === 'kg' || unit === 'g' ? 'g' : 'ml' } : null;
 }
 
