@@ -1,64 +1,6 @@
 // web/src/components/wizard/MacroPreviewCard.jsx
-import React, { useState, useEffect, useRef } from 'react';
-import { COLORS } from '../../constants';
-
-// Animated counter hook
-const useAnimatedNumber = (target, duration = 600) => {
-  const [display, setDisplay] = useState(0);
-  const rafRef = useRef(null);
-
-  useEffect(() => {
-    const start = display;
-    const diff = target - start;
-    if (diff === 0) return;
-
-    const startTime = performance.now();
-    const tick = (now) => {
-      const t = Math.min((now - startTime) / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 3); // ease-out cubic
-      setDisplay(Math.round(start + diff * eased));
-      if (t < 1) rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [target]);
-
-  return display;
-};
-
-// Individual macro display
-const MacroItem = ({ icon, label, value, unit }) => {
-  const animatedValue = useAnimatedNumber(value);
-
-  return (
-    <div
-      className="rounded-xl p-3.5"
-      style={{
-        background: 'rgba(255,255,255,0.08)',
-        backdropFilter: 'blur(10px)',
-        border: '1px solid rgba(255,255,255,0.1)',
-      }}
-    >
-      <div className="flex items-center gap-1.5 mb-1.5">
-        <span style={{ fontSize: '14px' }}>{icon}</span>
-        <span
-          className="font-semibold uppercase"
-          style={{ fontSize: '11px', letterSpacing: '0.05em', opacity: 0.7 }}
-        >
-          {label}
-        </span>
-      </div>
-      <div style={{ fontSize: '24px', fontWeight: '800', letterSpacing: '-0.02em' }}>
-        {animatedValue.toLocaleString()}
-        <span
-          style={{ fontSize: '13px', fontWeight: '500', opacity: 0.6, marginLeft: '3px' }}
-        >
-          {unit}
-        </span>
-      </div>
-    </div>
-  );
-};
+// A quick estimate of the day's targets, shown before the plan is made.
+import React from 'react';
 
 const MacroPreviewCard = ({ formData }) => {
   // Parse inputs
@@ -98,38 +40,22 @@ const MacroPreviewCard = ({ formData }) => {
   const fatG = Math.round((calories * 0.25) / 9);
   const carbG = Math.round((calories - proteinG * 4 - fatG * 9) / 4);
 
-  const macros = [
-    { icon: '🔥', label: 'Calories', value: calories, unit: 'kcal' },
-    { icon: '💪', label: 'Protein', value: proteinG, unit: 'g' },
-    { icon: '🌾', label: 'Carbs', value: Math.max(0, carbG), unit: 'g' },
-    { icon: '🥑', label: 'Fat', value: fatG, unit: 'g' },
+  const readouts = [
+    [`${proteinG}g`, 'Protein'],
+    [`${fatG}g`, 'Fat'],
+    [`${Math.max(0, carbG)}g`, 'Carbs'],
   ];
 
   return (
-    <div
-      className="rounded-2xl p-6 text-white"
-      style={{
-        background: `linear-gradient(135deg, ${COLORS.primary[900]}, ${COLORS.primary[700]})`,
-      }}
-    >
-      {/* Header */}
-      <div
-        className="font-semibold uppercase mb-1"
-        style={{ fontSize: '11px', letterSpacing: '0.08em', opacity: 0.7 }}
-      >
-        Estimated Daily Targets
+    <section className="ps-enamel ps-estimate" aria-label="Estimated daily target">
+      <div className="ps-pane-box ps-estimate-main">
+        <b>{calories.toLocaleString()} kcal</b>
+        <span>a day, estimated</span>
       </div>
-      <div className="mb-5" style={{ fontSize: '13px', opacity: 0.5 }}>
-        Based on your profile. Final values calculated server-side.
+      <div className="ps-readouts is-three">
+        {readouts.map(([value, label]) => <div key={label} className="ps-pane-box"><b>{value}</b><span>{label}</span></div>)}
       </div>
-
-      {/* Macro grid */}
-      <div className="grid grid-cols-2 gap-3">
-        {macros.map((m) => (
-          <MacroItem key={m.label} {...m} />
-        ))}
-      </div>
-    </div>
+    </section>
   );
 };
 

@@ -1,90 +1,48 @@
 // web/src/components/wizard/FitnessGoalsStep.jsx
-// UPDATED: Full dark mode support — section labels use theme-aware colors.
 import React from 'react';
-import OptionCard from './OptionCard';
-import { COLORS } from '../../constants';
-import { useTheme } from '../../contexts/ThemeContext';
+import { OptionCard } from '../../prep/form';
+import { Barbell, Needle } from './stepIcons';
 
 const ACTIVITY_OPTIONS = [
-  { value: 'sedentary', icon: '🪑', label: 'Sedentary', desc: 'Desk job, minimal exercise' },
-  { value: 'light', icon: '🚶', label: 'Lightly Active', desc: 'Light exercise 1–3 days/week' },
-  { value: 'moderate', icon: '🏃', label: 'Moderately Active', desc: 'Moderate exercise 3–5 days/week' },
-  { value: 'active', icon: '🏋️', label: 'Active', desc: 'Hard exercise 6–7 days/week' },
-  { value: 'veryActive', icon: '⚡', label: 'Very Active', desc: 'Intense daily training or physical job' },
+  { value: 'sedentary', plates: 0, label: 'Sedentary', desc: 'Desk job, minimal exercise' },
+  { value: 'light', plates: 1, label: 'Lightly Active', desc: 'Light exercise 1–3 days a week' },
+  { value: 'moderate', plates: 2, label: 'Moderately Active', desc: 'Moderate exercise 3–5 days a week' },
+  { value: 'active', plates: 3, label: 'Active', desc: 'Hard exercise 6–7 days a week' },
+  { value: 'veryActive', plates: 4, label: 'Very Active', desc: 'Intense daily training or physical job' },
 ];
 
 const GOAL_OPTIONS = [
-  { value: 'cut_aggressive', icon: '🔥', label: 'Aggressive Cut', desc: '~25% calorie deficit' },
-  { value: 'cut_moderate', icon: '📉', label: 'Moderate Cut', desc: '~15% calorie deficit' },
-  { value: 'maintain', icon: '⚖️', label: 'Maintain', desc: 'Stay at current weight' },
-  { value: 'bulk_lean', icon: '📈', label: 'Lean Bulk', desc: '~15% calorie surplus' },
-  { value: 'bulk_aggressive', icon: '💪', label: 'Aggressive Bulk', desc: '~25% calorie surplus' },
+  { value: 'cut_aggressive', lean: -2, label: 'Aggressive Cut', desc: 'About 25% fewer calories' },
+  { value: 'cut_moderate', lean: -1, label: 'Moderate Cut', desc: 'About 15% fewer calories' },
+  { value: 'maintain', lean: 0, label: 'Maintain', desc: 'Stay at your current weight' },
+  { value: 'bulk_lean', lean: 1, label: 'Lean Bulk', desc: 'About 15% more calories' },
+  { value: 'bulk_aggressive', lean: 2, label: 'Aggressive Bulk', desc: 'About 25% more calories' },
 ];
 
-const SectionLabel = ({ children, error, isDark }) => (
-  <div
-    className="font-semibold uppercase mb-2.5"
-    style={{
-      fontSize: '11px',
-      letterSpacing: '0.05em',
-      color: isDark ? '#9ca3b0' : COLORS.gray[400],
-    }}
-  >
-    {children}
-    {error && (
-      <span style={{ color: COLORS.error.main, textTransform: 'none', marginLeft: '6px' }}>
-        — {error}
-      </span>
-    )}
+const Group = ({ title, name, error, options, picture, value, onChange }) => (
+  <div role="radiogroup" aria-label={title}>
+    <p className="ps-legend">{title}</p>
+    {error && <p className="ps-field-error" role="alert" style={{ marginBottom: 8 }}>{error}</p>}
+    <div className="ps-options">
+      {options.map((opt) => (
+        <OptionCard
+          key={opt.value}
+          icon={picture(opt)}
+          label={opt.label}
+          description={opt.desc}
+          selected={value === opt.value}
+          onClick={() => onChange({ target: { name, value: opt.value } })}
+        />
+      ))}
+    </div>
   </div>
 );
 
-const FitnessGoalsStep = ({ formData, onChange, errors }) => {
-  const { isDark } = useTheme();
-
-  const handleSelect = (name, value) => {
-    onChange({ target: { name, value } });
-  };
-
-  return (
-    <div className="flex flex-col gap-5">
-      {/* Activity Level */}
-      <div>
-        <SectionLabel error={errors.activityLevel} isDark={isDark}>Activity Level</SectionLabel>
-        <div className="flex flex-col gap-2">
-          {ACTIVITY_OPTIONS.map((opt) => (
-            <OptionCard
-              key={opt.value}
-              icon={opt.icon}
-              label={opt.label}
-              description={opt.desc}
-              selected={formData.activityLevel === opt.value}
-              onClick={() => handleSelect('activityLevel', opt.value)}
-              accentColor="#f59e0b"
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Fitness Goal */}
-      <div>
-        <SectionLabel error={errors.goal} isDark={isDark}>Fitness Goal</SectionLabel>
-        <div className="flex flex-col gap-2">
-          {GOAL_OPTIONS.map((opt) => (
-            <OptionCard
-              key={opt.value}
-              icon={opt.icon}
-              label={opt.label}
-              description={opt.desc}
-              selected={formData.goal === opt.value}
-              onClick={() => handleSelect('goal', opt.value)}
-              accentColor={COLORS.primary[500]}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-};
+const FitnessGoalsStep = ({ formData, onChange, errors }) => (
+  <div className="ps-form" style={{ gap: 24 }}>
+    <Group title="How active are you?" name="activityLevel" error={errors.activityLevel} options={ACTIVITY_OPTIONS} picture={(opt) => <Barbell plates={opt.plates} />} value={formData.activityLevel} onChange={onChange} />
+    <Group title="What's your goal?" name="goal" error={errors.goal} options={GOAL_OPTIONS} picture={(opt) => <Needle lean={opt.lean} />} value={formData.goal} onChange={onChange} />
+  </div>
+);
 
 export default FitnessGoalsStep;

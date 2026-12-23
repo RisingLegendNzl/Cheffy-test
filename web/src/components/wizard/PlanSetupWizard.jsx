@@ -1,15 +1,11 @@
 // web/src/components/wizard/PlanSetupWizard.jsx
-// UPDATED: Full dark mode support across the entire Plan Setup flow.
-import React, { useState, useCallback, useMemo } from 'react';
-import { RefreshCw, Zap, X, ChevronRight } from 'lucide-react';
-import { COLORS, SHADOWS } from '../../constants';
-import { useTheme } from '../../contexts/ThemeContext';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { RefreshCw } from 'lucide-react';
 
 // Wizard internals
 import { WIZARD_STEPS } from './wizardSteps';
 import { STEP_VALIDATORS, isStepValid } from './wizardValidation';
-import StepProgressBar from './StepProgressBar';
-import WizardStepHeader from './WizardStepHeader';
+import { Icon, Snap, Tape } from '../../prep/pieces';
 
 // Step content components
 import PersonalInfoStep from './PersonalInfoStep';
@@ -47,7 +43,13 @@ const PlanSetupWizard = ({
   const [errors, setErrors] = useState({});
   const [slideDirection, setSlideDirection] = useState('right');
   const [isAnimating, setIsAnimating] = useState(false);
-  const { isDark } = useTheme();
+  const rootRef = useRef(null);
+
+  // Each step starts at its top, not where the last one was scrolled to
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root && root.getBoundingClientRect().top < 90) root.scrollIntoView({ block: 'start' });
+  }, [currentStep]);
 
   const stepConfig = WIZARD_STEPS[currentStep];
   const isLastStep = currentStep === WIZARD_STEPS.length - 1;
@@ -192,181 +194,59 @@ const PlanSetupWizard = ({
     }
   };
 
-  // ── Dark theme palette ──
-  const cardBg = isDark ? '#1e2130' : '#fff';
-  const cardBorder = isDark ? '#2d3148' : COLORS.gray[200];
-  const cardShadow = isDark
-    ? '0 2px 10px rgba(0,0,0,0.35), 0 0 0 1px rgba(99,102,241,0.06)'
-    : SHADOWS.lg;
-  const footerBorderTop = isDark ? '1px solid #2d3148' : 'none';
-  const backBtnColor = isDark ? '#9ca3b0' : COLORS.gray[600];
-  const backBtnBorder = isDark ? '#3d4158' : COLORS.gray[300];
-  const disabledBtnBg = isDark ? '#252839' : COLORS.gray[200];
-  const disabledBtnColor = isDark ? '#6b7280' : COLORS.gray[400];
-  const stepCounterColor = isDark ? '#6b7280' : COLORS.gray[400];
+  const blocked = loading || !isAuthReady || !firebaseConfig;
 
   return (
-    <div>
-      {/* ===== WIZARD HEADER ===== */}
-      <div className="flex justify-between items-center mb-5">
-        <h2
-          className="text-2xl font-bold"
-          style={{ color: isDark ? '#ffffff' : COLORS.primary[600] }}
-        >
-          Plan Setup
-        </h2>
-        <div className="flex items-center space-x-2">
-          {/* Mobile close button */}
-          {onClose && (
-            <button
-              type="button"
-              className="md:hidden p-1.5"
-              onClick={onClose}
-              style={{ color: isDark ? '#9ca3b0' : undefined }}
-            >
-              <X size={20} />
-            </button>
-          )}
-        </div>
+    <div ref={rootRef} className="ps-setup">
+      <div className="ps-row">
+        <h2 style={{ margin: 0 }}><Tape size={22} turn={-1.4}>Plan setup</Tape></h2>
+        {onClose && <Snap icon="close" label="Close plan setup" size={20} className="ps-phone" onClick={onClose} />}
       </div>
 
-      {/* ===== PROGRESS BAR ===== */}
-      <StepProgressBar
-        currentStep={currentStep}
-        steps={WIZARD_STEPS}
-        onStepClick={goToStep}
-        canReachStep={canReachStep}
-      />
+      <ol className="ps-setup-steps">
+        {WIZARD_STEPS.map((step, i) => {
+          const isComplete = i < currentStep, isActive = i === currentStep;
+          return (
+            <li key={step.id} className={isComplete ? 'is-done' : isActive ? 'is-now' : ''}>
+              <button
+                type="button"
+                className="ps-setup-step"
+                disabled={!isActive && !canReachStep(i)}
+                aria-current={isActive ? 'step' : undefined}
+                aria-label={`Step ${i + 1}: ${step.title}${isComplete ? ', done' : ''}`}
+                onClick={() => goToStep(i)}
+              >
+                {isComplete ? <Icon name="check" size={20} strokeWidth={3.6} /> : i + 1}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
 
-      {/* ===== CARD CONTAINER ===== */}
-      <form
-        onSubmit={handleFormSubmit}
-        className="rounded-2xl overflow-hidden"
-        style={{
-          background: cardBg,
-          border: `1px solid ${cardBorder}`,
-          boxShadow: cardShadow,
-        }}
-      >
-        {/* Step header */}
-        <WizardStepHeader step={stepConfig} />
-
-        {/* Animated content area */}
-        <div
-          className={getAnimationClass()}
-          style={{
-            padding: '24px',
-            maxHeight: 'calc(100vh - 380px)',
-            overflowY: 'auto',
-          }}
-        >
+      <form onSubmit={handleFormSubmit} className="ps-card ps-setup-card">
+        <div className={getAnimationClass()}>
+          <div className="ps-setup-head">
+            <h3 className="ps-title" style={{ fontSize: 24 }}>{stepConfig.title}</h3>
+            <p>{stepConfig.subtitle}</p>
+          </div>
           {renderStepContent()}
         </div>
 
-        {/* ===== FOOTER ===== */}
-        <div
-          className="flex justify-between items-center gap-3"
-          style={{
-            padding: '16px 24px 24px',
-            borderTop: footerBorderTop,
-          }}
-        >
-          {/* Back button */}
-          {!isFirstStep ? (
-            <button
-              type="button"
-              onClick={goBack}
-              disabled={isAnimating}
-              className="flex items-center px-5 py-2.5 rounded-lg text-sm font-semibold transition-colors"
-              style={{
-                color: backBtnColor,
-                border: `1px solid ${backBtnBorder}`,
-                backgroundColor: 'transparent',
-              }}
-            >
-              Back
-            </button>
-          ) : (
-            <div />
-          )}
-
-          {/* Continue or Generate button */}
+        <div className="ps-setup-foot">
+          {!isFirstStep && <button type="button" className="ps-btn is-plain" onClick={goBack} disabled={isAnimating}>Back</button>}
           {isLastStep ? (
-            <button
-              type="submit"
-              disabled={loading || !isAuthReady || !firebaseConfig}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold text-white transition-all hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{
-                background:
-                  loading || !isAuthReady || !firebaseConfig
-                    ? COLORS.gray[300]
-                    : `linear-gradient(135deg, ${COLORS.primary[500]}, ${COLORS.success.main})`,
-                color:
-                  loading || !isAuthReady || !firebaseConfig
-                    ? COLORS.gray[500]
-                    : '#fff',
-                cursor:
-                  loading || !isAuthReady || !firebaseConfig
-                    ? 'not-allowed'
-                    : 'pointer',
-                boxShadow:
-                  loading || !isAuthReady || !firebaseConfig
-                    ? 'none'
-                    : `0 4px 20px ${COLORS.primary[500]}40`,
-                letterSpacing: '0.01em',
-              }}
-            >
-              {loading ? (
-                <>
-                  <RefreshCw size={16} className="animate-spin" />
-                  Generating…
-                </>
-              ) : (
-                <>
-                  <Zap size={16} />
-                  Generate Plan
-                </>
-              )}
+            <button type="submit" className="ps-btn is-red" disabled={blocked}>
+              {loading ? <><RefreshCw size={18} className="animate-spin" />Making your plan…</> : 'Generate Plan'}
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={goForward}
-              disabled={!canProceed || isAnimating}
-              className="flex items-center gap-1.5 px-6 py-2.5 rounded-lg text-sm font-bold transition-all hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{
-                backgroundColor: canProceed ? COLORS.primary[500] : disabledBtnBg,
-                color: canProceed ? '#fff' : disabledBtnColor,
-                cursor: canProceed ? 'pointer' : 'default',
-                boxShadow: canProceed
-                  ? `0 4px 16px ${COLORS.primary[500]}30`
-                  : 'none',
-              }}
-            >
-              Continue
-              <ChevronRight size={16} />
-            </button>
+            <button type="button" className="ps-btn" onClick={goForward} disabled={!canProceed || isAnimating}>Continue<Icon name="go" size={18} strokeWidth={2.8} /></button>
           )}
         </div>
 
-        {/* Firebase error note */}
         {(!isAuthReady || !firebaseConfig) && isLastStep && (
-          <p
-            className="text-xs text-center pb-4 px-6"
-            style={{ color: COLORS.error.main }}
-          >
-            {firebaseInitializationError || 'Initializing Firebase auth…'}
-          </p>
+          <p className="ps-field-error" role="alert" style={{ textAlign: 'center' }}>{firebaseInitializationError || 'Connecting to your account…'}</p>
         )}
       </form>
-
-      {/* Step counter */}
-      <div
-        className="text-center mt-4"
-        style={{ fontSize: '12px', color: stepCounterColor, opacity: 0.6 }}
-      >
-        Step {currentStep + 1} of {WIZARD_STEPS.length}
-      </div>
     </div>
   );
 };

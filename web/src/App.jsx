@@ -15,6 +15,7 @@ import MainApp from './components/MainApp';
 import useAppLogic from './hooks/useAppLogic';
 import { useResponsive } from './hooks/useResponsive';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { Cheffy } from './prep/brand';
 
 // --- PERSISTENCE FIX: Import cache cleanup ---
 import { clearAll as clearLocalPlanCache } from './services/localPlanCache';
@@ -282,11 +283,9 @@ const App = () => {
     // show a branded loading screen instead of flashing the landing page.
     if (!isAuthReady) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50 to-purple-50">
-                <div className="text-center">
-                    <div className="animate-pulse text-4xl mb-4">🍳</div>
-                    <p className="text-gray-500 text-sm">Loading Cheffy…</p>
-                </div>
+            <div className="ps-bench ps-splash" role="status">
+                <Cheffy size={150} lifting />
+                <p>Loading Cheffy…</p>
             </div>
         );
     }
@@ -358,6 +357,7 @@ const App = () => {
                     // Generation State
                     generationStepKey={logic.generationStepKey}
                     generationStatus={logic.generationStatus}
+                    prep={logic.prep}
                     
                     // Nutrition Cache
                     nutritionCache={logic.nutritionCache}

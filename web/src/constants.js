@@ -9,39 +9,39 @@
 // COLOR PALETTE
 // ============================================
 export const COLORS = {
-  // Primary Brand Colors
+  // Primary Brand Colors (apron navy)
   primary: {
-    50: '#eef2ff',
-    100: '#e0e7ff',
-    200: '#c7d2fe',
-    300: '#a5b4fc',
-    400: '#818cf8',
-    500: '#6366f1',  // Main brand color
-    600: '#4f46e5',
-    700: '#4338ca',
-    800: '#3730a3',
-    900: '#312e81',
+    50: '#eef3f8',
+    100: '#dbe5ef',
+    200: '#b9cbdd',
+    300: '#8faac6',
+    400: '#5f82a6',
+    500: '#2d4b72',
+    600: '#1f3552',  // Main brand color
+    700: '#182b44',
+    800: '#14233a',
+    900: '#0f1b2d',
   },
   
-  // Secondary Colors (Purple accent)
+  // Secondary Colors (butcher's red)
   secondary: {
-    50: '#faf5ff',
-    100: '#f3e8ff',
-    200: '#e9d5ff',
-    300: '#d8b4fe',
-    400: '#c084fc',
-    500: '#a855f7',
-    600: '#9333ea',
-    700: '#7e22ce',
-    800: '#6b21a8',
-    900: '#581c87',
+    50: '#fdf2f0',
+    100: '#fbe9e6',
+    200: '#f5c9c3',
+    300: '#eb9f96',
+    400: '#dc6f63',
+    500: '#c8382c',
+    600: '#c0342a',
+    700: '#9e2a22',
+    800: '#7d221b',
+    900: '#5e1a15',
   },
   
   // Semantic Colors
   success: {
-    light: '#d1fae5',
-    main: '#10b981',
-    dark: '#059669',
+    light: '#e2f0e8',
+    main: '#247a43',
+    dark: '#17603f',
   },
   warning: {
     light: '#fef3c7',
@@ -49,28 +49,28 @@ export const COLORS = {
     dark: '#d97706',
   },
   error: {
-    light: '#fee2e2',
-    main: '#ef4444',
-    dark: '#dc2626',
+    light: '#fbe9e6',
+    main: '#c0342a',
+    dark: '#9e2a22',
   },
   info: {
-    light: '#dbeafe',
-    main: '#3b82f6',
-    dark: '#2563eb',
+    light: '#e1edf8',
+    main: '#2c6cc0',
+    dark: '#1f4f86',
   },
   
   // Neutral Grays
   gray: {
-    50: '#f9fafb',
-    100: '#f3f4f6',
-    200: '#e5e7eb',
-    300: '#d1d5db',
-    400: '#9ca3af',
-    500: '#6b7280',
-    600: '#4b5563',
-    700: '#374151',
-    800: '#1f2937',
-    900: '#111827',
+    50: '#f4f7f5',
+    100: '#e8eeeb',
+    200: '#d5ddd9',
+    300: '#c3cec9',
+    400: '#6b7a73',
+    500: '#5d6b64',
+    600: '#4a5851',
+    700: '#35423c',
+    800: '#243029',
+    900: '#17221d',
   },
   
   // Macro Colors (for nutrition displays)
@@ -111,11 +111,11 @@ export const COLORS = {
   // Wizard step colors
   wizard: {
     steps: {
-      complete: '#10b981',  // same as success.main
-      active: '#6366f1',    // same as primary[500]
-      upcoming: '#d1d5db',  // same as gray[300]
+      complete: '#247a43',  // same as success.main
+      active: '#2d4b72',    // same as primary[500]
+      upcoming: '#c3cec9',  // same as gray[300]
     },
-    accents: ['#6366f1', '#f59e0b', '#10b981', '#f43f5e'],
+    accents: ['#2d4b72', '#e5812a', '#247a43', '#c0342a'],
   },
 };
 
@@ -143,8 +143,8 @@ export const SPACING = {
 // ============================================
 export const TYPOGRAPHY = {
   fontFamily: {
-    sans: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-    display: "'Poppins', 'Inter', sans-serif",
+    sans: "'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    display: "'Bitter', Rockwell, Georgia, serif",
     mono: "'Fira Code', 'Courier New', monospace",
   },
   
@@ -191,9 +191,9 @@ export const SHADOWS = {
   inner: 'inset 0 2px 4px 0 rgba(0, 0, 0, 0.06)',
   
   // Colored shadows for brand elements
-  primary: '0 10px 25px -5px rgba(99, 102, 241, 0.3)',
-  success: '0 10px 25px -5px rgba(16, 185, 129, 0.3)',
-  error: '0 10px 25px -5px rgba(239, 68, 68, 0.3)',
+  primary: '0 10px 25px -5px rgba(31, 53, 82, 0.3)',
+  success: '0 10px 25px -5px rgba(23, 96, 63, 0.3)',
+  error: '0 10px 25px -5px rgba(192, 52, 42, 0.3)',
 };
 
 // ============================================

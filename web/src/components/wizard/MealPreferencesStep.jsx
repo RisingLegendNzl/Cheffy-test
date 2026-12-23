@@ -1,82 +1,74 @@
 // web/src/components/wizard/MealPreferencesStep.jsx
-// No changes needed to this file — FloatingSelect and DayPicker handle dark mode.
 import React from 'react';
-import FloatingInput from './FloatingInput';
-import FloatingSelect from './FloatingSelect';
+import { Field, Select } from '../../prep/form';
 import DayPicker from './DayPicker';
 
-const MealPreferencesStep = ({ formData, onChange }) => {
-  return (
-    <div className="flex flex-col gap-5">
-      <FloatingSelect
-        label="Dietary Preference"
-        name="dietary"
-        value={formData.dietary}
-        onChange={onChange}
-        options={[
-          { value: 'None', label: 'No Restrictions' },
-          { value: 'Vegetarian', label: 'Vegetarian' },
-        ]}
-      />
+const MealPreferencesStep = ({ formData, onChange }) => (
+  <div className="ps-form">
+    <DayPicker value={formData.days} onChange={onChange} />
 
-      <FloatingSelect
-        label="Meals Per Day"
-        name="eatingOccasions"
-        value={formData.eatingOccasions}
-        onChange={onChange}
-        options={[
-          { value: '3', label: '3 Meals' },
-          { value: '4', label: '4 Meals (3 + 1 Snack)' },
-          { value: '5', label: '5 Meals (3 + 2 Snacks)' },
-        ]}
-      />
+    <Select
+      label="Meals per day"
+      name="eatingOccasions"
+      value={formData.eatingOccasions}
+      onChange={onChange}
+      options={[
+        { value: '3', label: '3 meals' },
+        { value: '4', label: '4 meals (3 and a snack)' },
+        { value: '5', label: '5 meals (3 and 2 snacks)' },
+      ]}
+    />
 
-      <FloatingSelect
-        label="Grocery Store"
-        name="store"
-        value={formData.store}
-        onChange={onChange}
-        options={[
-          { value: 'Woolworths', label: 'Woolworths' },
-          { value: 'Coles', label: 'Coles' },
-        ]}
-      />
+    <Select
+      label="Diet"
+      name="dietary"
+      value={formData.dietary}
+      onChange={onChange}
+      options={[
+        { value: 'None', label: 'No restrictions' },
+        { value: 'Vegetarian', label: 'Vegetarian' },
+      ]}
+    />
 
-      <FloatingSelect
-        label="Budget Priority"
-        name="costPriority"
-        value={formData.costPriority}
-        onChange={onChange}
-        options={[
-          { value: 'Extreme Budget', label: 'Extreme Budget' },
-          { value: 'Best Value', label: 'Best Value' },
-          { value: 'Quality Focus', label: 'Quality Focus' },
-        ]}
-      />
+    <Select
+      label="Grocery store"
+      name="store"
+      value={formData.store}
+      onChange={onChange}
+      options={[
+        { value: 'Woolworths', label: 'Woolworths' },
+        { value: 'Coles', label: 'Coles' },
+      ]}
+    />
 
-      <FloatingSelect
-        label="Meal Variety"
-        name="mealVariety"
-        value={formData.mealVariety}
-        onChange={onChange}
-        options={[
-          { value: 'High Repetition', label: 'High Repetition (more consistency)' },
-          { value: 'Balanced Variety', label: 'Balanced Variety' },
-          { value: 'Low Repetition', label: 'Low Repetition (more variety)' },
-        ]}
-      />
+    <Select
+      label="Budget"
+      name="costPriority"
+      value={formData.costPriority}
+      onChange={onChange}
+      options={[
+        { value: 'Extreme Budget', label: 'Extreme budget' },
+        { value: 'Best Value', label: 'Best value' },
+        { value: 'Quality Focus', label: 'Quality focus' },
+      ]}
+    />
 
-      <FloatingInput
-        label="Cuisine Profile"
-        name="cuisine"
-        value={formData.cuisine}
-        onChange={onChange}
-        placeholder="e.g., Mediterranean, Spicy Thai, Asian fusion"
-      />
+    <Select
+      label="Meal variety"
+      name="mealVariety"
+      value={formData.mealVariety}
+      onChange={onChange}
+      options={[
+        { value: 'High Repetition', label: 'Repeat meals often (easier to prep)' },
+        { value: 'Balanced Variety', label: 'Balanced variety' },
+        { value: 'Low Repetition', label: 'Rarely repeat a meal' },
+      ]}
+    />
 
-      <DayPicker value={formData.days} onChange={onChange} />
-    </div>
-  );
-};
+    <Field label="Cuisine" optional>
+      {(box) => <input {...box} type="text" name="cuisine" value={formData.cuisine || ''} onChange={onChange} placeholder="Mediterranean, spicy Thai…" />}
+    </Field>
+  </div>
+);
 
 export default MealPreferencesStep;

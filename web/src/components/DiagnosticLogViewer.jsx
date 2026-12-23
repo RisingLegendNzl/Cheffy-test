@@ -1,6 +1,7 @@
 // web/src/components/DiagnosticLogViewer.jsx
+// The log bar along the bottom. Drag its top edge, or use the arrow, to open it.
 import React, { useEffect, useRef, useCallback } from 'react';
-import { Terminal, ChevronRight, GripVertical, ChevronDown, ChevronUp, Download } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download } from 'lucide-react';
 
 // --- Local Dependencies ---
 import LogEntry from './LogEntry';
@@ -52,19 +53,23 @@ const DiagnosticLogViewer = ({ logs, height, setHeight, isOpen, setIsOpen, onDow
     const currentDisplayHeight = isOpen ? height : minHeight;
 
     return (
-        <div style={{ height: `${currentDisplayHeight}px`, minHeight: `${minHeight}px` }} className="w-full bg-gray-900 text-white font-mono text-xs shadow-inner flex flex-col transition-all duration-200 border-t-2 border-gray-700">
-            <div ref={resizeHandleRef} onMouseDown={startResizing} className="w-full h-2 bg-gray-800 cursor-row-resize flex items-center justify-center group">
-                <GripVertical className="text-gray-600 group-hover:text-indigo-400" size={16} />
+        <section aria-label="Orchestrator logs" style={{ height: `${currentDisplayHeight}px` }} className="ps-logs">
+            <div ref={resizeHandleRef} onMouseDown={startResizing} className="ps-logs-grip" />
+            <div className="ps-logs-bar">
+                <h2>Orchestrator logs</h2>
+                {logs && logs.length > 0 && (
+                    <button type="button" className="ps-logs-btn" onClick={onDownloadLogs} title="Download logs"><Download size={16} /> Download</button>
+                )}
+                <button type="button" className="ps-logs-btn is-icon" onClick={toggleOpen} aria-expanded={isOpen} aria-label={isOpen ? 'Close logs' : 'Open logs'}>
+                    {isOpen ? <ChevronDown size={20} /> : <ChevronUp size={20} />}
+                </button>
             </div>
-            <div className="p-3 bg-gray-800 border-b border-gray-700 flex items-center justify-between">
-                <div className="flex items-center"><Terminal className="w-5 h-5 mr-3 text-green-400" /><h3 className="font-bold">Orchestrator Logs</h3></div>
-                <div className="flex items-center space-x-4">
-                    {logs && logs.length > 0 && (<button onClick={onDownloadLogs} className="flex items-center px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-semibold" title="Download Logs"><Download size={14} className="mr-1" /> Download</button>)}
-                    <button onClick={toggleOpen} className="text-gray-400 hover:text-white">{isOpen ? <ChevronDown size={20} /> : <ChevronUp size={20} />}</button>
+            {isOpen && (
+                <div ref={logContainerRef} className="flex-grow overflow-y-auto p-2 bg-gray-900 text-white font-mono text-xs">
+                    {logs.length > 0 ? logs.map((log, index) => <LogEntry key={index} log={log} />) : <span className="text-gray-500 p-2">Awaiting plan generation...</span>}
                 </div>
-            </div>
-            {isOpen && (<div ref={logContainerRef} className="flex-grow overflow-y-auto p-2">{logs.length > 0 ? logs.map((log, index) => <LogEntry key={index} log={log} />) : <span className="text-gray-500 p-2">Awaiting plan generation...</span>}</div>)}
-        </div>
+            )}
+        </section>
     );
 };
 

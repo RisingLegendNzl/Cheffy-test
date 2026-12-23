@@ -1,17 +1,13 @@
 // web/src/components/AuthModal.jsx
-// THEME EXCEPTION: This modal always renders in light mode.
-// The .keep-light class tells theme-variables.css to skip all
-// dark-mode overrides on this component and its children.
-
 import React, { useState } from 'react';
-import { X, Mail, Lock, User, Eye, EyeOff, Loader } from 'lucide-react';
-import { COLORS, SHADOWS, Z_INDEX } from '../constants';
+import { Eye, EyeOff } from 'lucide-react';
+import { Cheffy } from '../prep/brand';
+import { Field } from '../prep/form';
+import { Sheet } from '../prep/Sheet';
 
 /**
  * Authentication Modal Component
  * Handles both sign up and sign in with 7-day free trial.
- *
- * INTENTIONALLY EXCLUDED from dark mode — always white.
  */
 const AuthModal = ({ isOpen, onClose, onSignUp, onSignIn, loading = false }) => {
   const [mode, setMode] = useState('signup');
@@ -93,279 +89,57 @@ const AuthModal = ({ isOpen, onClose, onSignUp, onSignIn, loading = false }) => 
     });
   };
 
+  const isSignUp = mode === 'signup';
+
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-fadeIn"
-        style={{ zIndex: Z_INDEX.modalBackdrop }}
-        onClick={onClose}
-      />
-
-      {/* Modal — .keep-light prevents ALL dark-mode CSS overrides */}
-      <div
-        className="fixed inset-0 flex items-center justify-center p-4 animate-scaleIn"
-        style={{ zIndex: Z_INDEX.modal }}
-      >
-        <div
-          className="keep-light rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto"
-          style={{
-            backgroundColor: '#ffffff',
-            boxShadow: SHADOWS['2xl'],
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header — always white */}
-          <div
-            className="keep-light sticky top-0 border-b px-6 py-4 flex items-center justify-between rounded-t-2xl"
-            style={{
-              backgroundColor: '#ffffff',
-              borderBottomColor: '#e5e7eb',
-            }}
-          >
-            <h2
-              className="text-2xl font-bold"
-              style={{ color: '#111827' }}
-            >
-              {mode === 'signup' ? 'Start Your Free Trial' : 'Welcome Back'}
-            </h2>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-full hover:bg-gray-100 transition-colors"
-              disabled={loading}
-            >
-              <X size={24} style={{ color: '#4b5563' }} />
-            </button>
-          </div>
-
-          {/* Content */}
-          <form onSubmit={handleSubmit} className="keep-light p-6 space-y-6">
-            {/* Trial Badge (Sign Up Only) */}
-            {mode === 'signup' && (
-              <div
-                className="text-center py-3 px-4 rounded-lg"
-                style={{
-                  backgroundColor: COLORS.success.light,
-                  color: COLORS.success.dark
-                }}
-              >
-                <p className="font-semibold">✨ 7 Days Free • No Credit Card Required</p>
-              </div>
-            )}
-
-            {/* Name Field (Sign Up Only) */}
-            {mode === 'signup' && (
-              <div>
-                <label
-                  htmlFor="name"
-                  className="block text-sm font-semibold mb-2"
-                  style={{ color: '#374151' }}
-                >
-                  Name
-                </label>
-                <div className="relative">
-                  <User
-                    size={20}
-                    className="absolute left-3 top-1/2 transform -translate-y-1/2"
-                    style={{ color: errors.name ? COLORS.error.main : '#9ca3af' }}
-                  />
-                  <input
-                    id="name"
-                    name="name"
-                    type="text"
-                    value={formData.name}
-                    onChange={handleInputChange}
-                    placeholder="John Doe"
-                    disabled={loading}
-                    className={`keep-light w-full pl-12 pr-4 py-3 rounded-lg border-2 transition-all focus:outline-none ${
-                      errors.name ? 'border-red-500' : 'border-gray-300 focus:border-indigo-500'
-                    }`}
-                    style={{
-                      backgroundColor: loading ? '#f9fafb' : '#ffffff',
-                      color: '#111827',
-                    }}
-                  />
-                </div>
-                {errors.name && (
-                  <p className="text-sm mt-1" style={{ color: COLORS.error.main }}>
-                    {errors.name}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Email Field */}
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-sm font-semibold mb-2"
-                style={{ color: '#374151' }}
-              >
-                Email
-              </label>
-              <div className="relative">
-                <Mail
-                  size={20}
-                  className="absolute left-3 top-1/2 transform -translate-y-1/2"
-                  style={{ color: errors.email ? COLORS.error.main : '#9ca3af' }}
-                />
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  value={formData.email}
-                  onChange={handleInputChange}
-                  placeholder="you@example.com"
-                  disabled={loading}
-                  className={`keep-light w-full pl-12 pr-4 py-3 rounded-lg border-2 transition-all focus:outline-none ${
-                    errors.email ? 'border-red-500' : 'border-gray-300 focus:border-indigo-500'
-                  }`}
-                  style={{
-                    backgroundColor: loading ? '#f9fafb' : '#ffffff',
-                    color: '#111827',
-                  }}
-                />
-              </div>
-              {errors.email && (
-                <p className="text-sm mt-1" style={{ color: COLORS.error.main }}>
-                  {errors.email}
-                </p>
-              )}
-            </div>
-
-            {/* Password Field */}
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-semibold mb-2"
-                style={{ color: '#374151' }}
-              >
-                Password
-              </label>
-              <div className="relative">
-                <Lock
-                  size={20}
-                  className="absolute left-3 top-1/2 transform -translate-y-1/2"
-                  style={{ color: errors.password ? COLORS.error.main : '#9ca3af' }}
-                />
-                <input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={formData.password}
-                  onChange={handleInputChange}
-                  placeholder="Min 6 characters"
-                  disabled={loading}
-                  className={`keep-light w-full pl-12 pr-12 py-3 rounded-lg border-2 transition-all focus:outline-none ${
-                    errors.password ? 'border-red-500' : 'border-gray-300 focus:border-indigo-500'
-                  }`}
-                  style={{
-                    backgroundColor: loading ? '#f9fafb' : '#ffffff',
-                    color: '#111827',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 transform -translate-y-1/2"
-                  disabled={loading}
-                >
-                  {showPassword ? (
-                    <EyeOff size={20} style={{ color: '#9ca3af' }} />
-                  ) : (
-                    <Eye size={20} style={{ color: '#9ca3af' }} />
-                  )}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="text-sm mt-1" style={{ color: COLORS.error.main }}>
-                  {errors.password}
-                </p>
-              )}
-            </div>
-
-            {/* Terms Checkbox (Sign Up Only) */}
-            {mode === 'signup' && (
-              <div>
-                <label className="flex items-start space-x-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    name="agreeToTerms"
-                    checked={formData.agreeToTerms}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                    className="mt-1 w-4 h-4 rounded"
-                    style={{ accentColor: COLORS.primary[600] }}
-                  />
-                  <span
-                    className="text-sm"
-                    style={{ color: '#4b5563' }}
-                  >
-                    I agree to the{' '}
-                    <a
-                      href="#terms"
-                      className="underline"
-                      style={{ color: COLORS.primary[600] }}
-                    >
-                      Terms of Service
-                    </a>
-                    {' '}and{' '}
-                    <a
-                      href="#privacy"
-                      className="underline"
-                      style={{ color: COLORS.primary[600] }}
-                    >
-                      Privacy Policy
-                    </a>
-                  </span>
-                </label>
-                {errors.agreeToTerms && (
-                  <p className="text-sm mt-1" style={{ color: COLORS.error.main }}>
-                    {errors.agreeToTerms}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 rounded-lg font-semibold text-white transition-all hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
-              style={{
-                backgroundColor: COLORS.primary[600]
-              }}
-            >
-              {loading ? (
-                <>
-                  <Loader size={20} className="animate-spin" />
-                  <span>{mode === 'signup' ? 'Creating Account...' : 'Signing In...'}</span>
-                </>
-              ) : (
-                <span>{mode === 'signup' ? 'Start Free Trial' : 'Sign In'}</span>
-              )}
-            </button>
-
-            {/* Toggle Mode */}
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={toggleMode}
-                disabled={loading}
-                className="text-sm"
-                style={{ color: COLORS.primary[600] }}
-              >
-                {mode === 'signup' ? (
-                  <>Already have an account? <span className="font-semibold">Sign In</span></>
-                ) : (
-                  <>Don't have an account? <span className="font-semibold">Sign Up</span></>
-                )}
-              </button>
-            </div>
-          </form>
+    <Sheet label={isSignUp ? 'Start your free trial' : 'Sign in'} onClose={onClose} title={<h2 className="ps-sheet-title">{isSignUp ? 'Start Your Free Trial' : 'Welcome Back'}</h2>}>
+      <form onSubmit={handleSubmit} className="ps-form ps-auth" noValidate>
+        <div className="ps-auth-hello">
+          <Cheffy size={104} lifting={loading} />
+          <p>{isSignUp ? '7 days free. No credit card required.' : 'Sign in to get back to your meals.'}</p>
         </div>
-      </div>
-    </>
+
+        {isSignUp && (
+          <Field label="Name" error={errors.name}>
+            {(box) => <input {...box} name="name" type="text" value={formData.name} onChange={handleInputChange} placeholder="Your name" autoComplete="given-name" disabled={loading} />}
+          </Field>
+        )}
+
+        <Field label="Email" error={errors.email}>
+          {(box) => <input {...box} name="email" type="email" value={formData.email} onChange={handleInputChange} placeholder="you@example.com" autoComplete="email" disabled={loading} />}
+        </Field>
+
+        <Field label="Password" error={errors.password}>
+          {(box) => (
+            <span className="ps-with-btn">
+              <input {...box} name="password" type={showPassword ? 'text' : 'password'} value={formData.password} onChange={handleInputChange} placeholder={isSignUp ? 'At least 6 characters' : 'Your password'} autoComplete={isSignUp ? 'new-password' : 'current-password'} disabled={loading} />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} disabled={loading}>
+                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+              </button>
+            </span>
+          )}
+        </Field>
+
+        {isSignUp && (
+          <div>
+            <label className="ps-agree">
+              <input type="checkbox" name="agreeToTerms" checked={formData.agreeToTerms} onChange={handleInputChange} disabled={loading} aria-invalid={errors.agreeToTerms ? true : undefined} />
+              <span>I agree to the <a href="#terms">Terms of Service</a> and <a href="#privacy">Privacy Policy</a></span>
+            </label>
+            {errors.agreeToTerms && <p className="ps-field-error" role="alert">{errors.agreeToTerms}</p>}
+          </div>
+        )}
+
+        <button type="submit" className="ps-btn is-red is-wide" disabled={loading}>
+          {loading ? (isSignUp ? 'Creating account…' : 'Signing in…') : (isSignUp ? 'Start Free Trial' : 'Sign In')}
+        </button>
+
+        <p className="ps-auth-swap">
+          {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
+          <button type="button" className="ps-link-btn" onClick={toggleMode} disabled={loading}>{isSignUp ? 'Sign In' : 'Sign Up'}</button>
+        </p>
+      </form>
+    </Sheet>
   );
 };
 

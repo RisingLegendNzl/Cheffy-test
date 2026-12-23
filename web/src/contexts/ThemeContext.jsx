@@ -1,7 +1,9 @@
 // web/src/contexts/ThemeContext.jsx
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 
-const BASE_STORAGE_KEY = 'cheffy-theme';
+// The old key ('cheffy-theme') was filled in with 'dark' for everyone, chosen or not. The kitchen look
+// starts light, so it keeps the choice under its own key.
+const BASE_STORAGE_KEY = 'cheffy-look';
 const ATTRIBUTE = 'data-theme';
 
 const ThemeContext = createContext(undefined);
@@ -20,7 +22,7 @@ const getStorageKey = (uid) => {
 
 /**
  * Reads the persisted theme from localStorage.
- * Falls back to 'dark' (the app's current default).
+ * Falls back to 'light'.
  */
 const getInitialTheme = (uid) => {
   try {
@@ -29,13 +31,13 @@ const getInitialTheme = (uid) => {
       const userStored = localStorage.getItem(getStorageKey(uid));
       if (userStored === 'light' || userStored === 'dark') return userStored;
     }
-    // Fall back to the global (legacy) key for first-time migration
+    // Then the choice made while signed out
     const stored = localStorage.getItem(BASE_STORAGE_KEY);
     if (stored === 'light' || stored === 'dark') return stored;
   } catch {
     // localStorage unavailable (SSR, private mode edge-cases)
   }
-  return 'dark';
+  return 'light';
 };
 
 /**

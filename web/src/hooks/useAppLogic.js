@@ -3,6 +3,7 @@ import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { getFirestore, doc, setDoc, getDoc } from 'firebase/firestore';
 import usePlanPersistence from './usePlanPersistence';
 import { getUnitsToBuy } from '../helpers/packs';
+import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
 import {
     cachePlan,
@@ -147,6 +148,7 @@ const useAppLogic = ({
     
     const [generationStepKey, setGenerationStepKey] = useState(null);
     const [generationStatus, setGenerationStatus] = useState("Ready to generate plan."); 
+    const [prep, setPrep] = useState(EMPTY_PREP); // What's been planned, priced and written so far
 
     const [selectedMeal, setSelectedMeal] = useState(null);
     // useBatchedMode REMOVED — batched generation is now always enabled.
@@ -212,11 +214,13 @@ const useAppLogic = ({
                 } else {
                     setGenerationStatus('Previous generation could not be recovered. You can start a new one.');
                     setGenerationStepKey(null);
+                    showToast("Your last plan couldn't be finished. You can make a new one.", 'warning', 6000);
                 }
             } catch (err) {
                 console.error('[MOUNT] Poll recovery failed:', err);
                 setGenerationStatus('Previous generation could not be recovered.');
                 setGenerationStepKey(null);
+                showToast("Your last plan couldn't be finished. You can make a new one.", 'warning', 6000);
             } finally {
                 clearRunState();
                 setLoading(false);
@@ -437,7 +441,7 @@ const useAppLogic = ({
                 showMacroDebugLog: showMacroDebugLog,
                 showProductMatchTrace: showProductMatchTrace, // ADDED
                 selectedModel: selectedModel,
-                theme: localStorage.getItem('cheffy-theme') || 'dark',
+                look: localStorage.getItem('cheffy-look') || 'light', // light or dark, see ThemeContext
                 measurementUnits: formData.measurementUnits || 'metric', // Persist units in settings
                 lastUpdated: new Date().toISOString()
             };
@@ -478,10 +482,10 @@ const useAppLogic = ({
                 }
 
                 // --- Theme Sync ---
-                const localTheme = localStorage.getItem('cheffy-theme');
-                if (!localTheme && data.theme) {
-                    localStorage.setItem('cheffy-theme', data.theme);
-                    document.documentElement.setAttribute('data-theme', data.theme);
+                const localLook = localStorage.getItem('cheffy-look');
+                if (!localLook && data.look) {
+                    localStorage.setItem('cheffy-look', data.look);
+                    document.documentElement.setAttribute('data-theme', data.look);
                 }
 
                 console.log("[SETTINGS] Settings loaded successfully");
@@ -598,15 +602,20 @@ const useAppLogic = ({
 
         const MAX_POLLS = 200;
         const POLL_INTERVAL_MS = 3000;
+        const MAX_MISSES = 5;
 
         setGenerationStatus('Connection lost — checking for completed plan…');
         setGenerationStepKey('reconnecting');
 
+        let failure = null;
+        let misses = 0; // answers in a row that say the server has no record of this plan
         for (let i = 0; i < MAX_POLLS; i++) {
             try {
                 const res = await fetch(`${PLAN_STATUS_API_URL}?runId=${encodeURIComponent(runId)}`);
                 if (!res.ok) {
                     console.warn(`[POLL] Status endpoint returned ${res.status}`);
+                    // 503: the server keeps no records at all
+                    if (res.status === 503 && ++misses >= MAX_MISSES) return null;
                     await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
                     continue;
                 }
@@ -616,11 +625,15 @@ const useAppLogic = ({
                     return data.payload;
                 }
                 if (data.status === 'failed') {
-                    throw new Error(data.payload?.error || 'Plan generation failed on server');
+                    failure = data.payload?.error || 'Plan generation failed on server';
                 }
+                misses = data.status === 'unknown' ? misses + 1 : 0;
             } catch (err) {
                 console.warn(`[POLL] Poll attempt ${i + 1} error:`, err.message);
             }
+            // Nothing is coming, so stop here instead of checking for ten minutes
+            if (failure) throw new Error(failure);
+            if (misses >= MAX_MISSES) return null;
             await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
         }
         return null;
@@ -654,8 +667,8 @@ const useAppLogic = ({
         // UPDATED: Reset matchTraces instead of failedIngredientsHistory
         setMatchTraces([]);
         
+        setPrep(EMPTY_PREP);
         setGenerationStepKey('targets');
-        if (!isLogOpen) { setLogHeight(250); setIsLogOpen(true); }
         setMacroDebug(null);
 
         let targets;
@@ -743,6 +756,11 @@ const useAppLogic = ({
 
                     for (const event of events) {
                         const eventData = event.data;
+
+                        if (PREP_EVENTS.includes(event.eventType)) {
+                            setPrep(prev => applyPrepEvent(prev, event.eventType, eventData));
+                            continue;
+                        }
                         
                         switch (event.eventType) {
                             case 'log_message':
@@ -761,10 +779,10 @@ const useAppLogic = ({
                                     'meals': 'planning',
                                     'aggregate': 'planning',
                                     'market': 'market',
-                                    'nutrition': 'market',
-                                    'solver': 'finalizing',
-                                    'writer': 'finalizing',
-                                    'finalize': 'finalizing'
+                                    'nutrition': 'nutrition',
+                                    'solver': 'nutrition',
+                                    'writer': 'recipes',
+                                    'finalize': 'recipes'
                                 };
                                 const stepKey = phaseMap[eventData.name];
                                 if (stepKey) {
@@ -821,9 +839,9 @@ const useAppLogic = ({
                                 setGenerationStatus('Plan generation complete!');
                                 
                                 setPlanStats([
-                                  { label: 'Days', value: formData.days, color: '#4f46e5' },
-                                  { label: 'Meals', value: eventData.mealPlan?.length * (parseInt(formData.eatingOccasions) || 3), color: '#10b981' },
-                                  { label: 'Items', value: eventData.uniqueIngredients?.length || 0, color: '#f59e0b' },
+                                  { label: 'Days', value: formData.days },
+                                  { label: 'Meals', value: eventData.mealPlan?.length * (parseInt(formData.eatingOccasions) || 3) },
+                                  { label: 'Items', value: eventData.uniqueIngredients?.length || 0 },
                                 ]);
                                 
                                 setTimeout(() => {
@@ -882,9 +900,9 @@ const useAppLogic = ({
                             setError(null);
 
                             setPlanStats([
-                                { label: 'Days', value: formData.days, color: '#4f46e5' },
-                                { label: 'Meals', value: recovered.mealPlan?.length * (parseInt(formData.eatingOccasions) || 3), color: '#10b981' },
-                                { label: 'Items', value: recovered.uniqueIngredients?.length || 0, color: '#f59e0b' },
+                                { label: 'Days', value: formData.days },
+                                { label: 'Meals', value: recovered.mealPlan?.length * (parseInt(formData.eatingOccasions) || 3) },
+                                { label: 'Items', value: recovered.uniqueIngredients?.length || 0 },
                             ]);
 
                             showToast('Plan recovered after connection interruption!', 'success');
@@ -1238,6 +1256,7 @@ const useAppLogic = ({
         showProductMatchTrace,
         generationStepKey,
         generationStatus,
+        prep,
         selectedMeal,
         selectedModel,
         toasts,

@@ -10,7 +10,7 @@ import ProductCard from './ProductCard';
 import CollapsibleSection from './CollapsibleSection';
 import SubstituteMenu from './SubstituteMenu';
 import GenerationProgressDisplay from './GenerationProgressDisplay';
-import StoryModeGeneration from './StoryModeGeneration';
+import PlanLoading from './PlanLoading';
 import NutritionalInfo from './NutritionalInfo';
 import IngredientResultBlock from './IngredientResultBlock';
 import MealPlanDisplay from './MealPlanDisplay';
@@ -28,15 +28,13 @@ import NewUserProfileGate from './NewUserProfileGate';
 import EmptyTabState from './EmptyTabState';
 
 import Header from './Header';
-import StickyTabs from './StickyTabs';
 import SettingsPanel from './SettingsPanel';
 import SuccessModal from './SuccessModal';
 import ToastContainer from './Toast';
 
-// --- Theme Hook Import ---
-import { useTheme } from '../contexts/ThemeContext';
 
-import { COLORS, SHADOWS, Z_INDEX, APP_CONFIG } from '../constants';
+import { Z_INDEX } from '../constants';
+import { Field } from '../prep/form';
 
 // Category icon map for shopping list
 const CATEGORY_ICONS = {
@@ -129,6 +127,7 @@ const MainApp = ({
     // Generation State
     generationStepKey,
     generationStatus,
+    prep,
     
     // Nutrition Cache
     nutritionCache,
@@ -187,9 +186,6 @@ const MainApp = ({
     onCompleteProfileSetup = () => {},
 }) => {
     
-    // --- Consume Theme Hook ---
-    const { isDark } = useTheme();
-    
     useEffect(() => {
     // Ensure smooth scrolling when tabs are shown/hidden
     document.documentElement.style.scrollBehavior = 'smooth';
@@ -217,25 +213,28 @@ const MainApp = ({
         setContentView(newTab);
     };
     
-    // Wrapped handler for plan generation + redirect
-    const handleGenerateAndRedirect = async (e) => {
-        await handleGeneratePlan(e);
+    // A failed plan stays "loading" for two more seconds; show the message straight away
+    const isMakingPlan = loading && generationStepKey !== 'error';
+
+    // On phones the setup form closes first, so the loading screen is what you see
+    const handleGenerateAndRedirect = (e) => {
         setContentView('profile');
         setIsMenuOpen(false);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        return handleGeneratePlan(e);
     };
 
     // Local state for SavedPlansModal
     const [showSavedPlansModal, setShowSavedPlansModal] = useState(false);
     const [savePlanName, setSavePlanName] = useState('');
     const [showSavePlanPrompt, setShowSavePlanPrompt] = useState(false);
-    const [headerHeight, setHeaderHeight] = useState(64);
     
     const PlanCalculationErrorPanel = () => (
-        <div className="p-6 text-center bg-red-100 text-red-800 rounded-lg shadow-lg m-4">
-            <AlertTriangle className="inline mr-2 w-8 h-8" />
-            <h3 className="text-xl font-bold">Plan Calculation Error</h3>
-            <p className="mt-2">A critical error occurred while calculating meal nutrition. The generated plan is incomplete and cannot be displayed. Check logs for details.</p>
-            {error && <pre className="mt-2 whitespace-pre-wrap text-sm">{error}</pre>}
+        <div className="ps-screen">
+            <div className="ps-note is-bad" role="alert">
+                <b>This plan can't be shown.</b> The nutrition for some of its meals couldn't be worked out. Please make a new plan. The logs have the details.
+                {error && <pre className="ps-note-more">{error}</pre>}
+            </div>
         </div>
     );
 
@@ -329,27 +328,6 @@ const handleEditProfileClean = useCallback(() => {
         showToast
     ]);
 
-    // Error/empty state for meals & ingredients
-    const emptyResultsMessage = (
-        <div className="p-6 text-center text-gray-500">
-            {loading ? null : error ? (
-                <div className="bg-red-50 text-red-700 p-4 rounded-lg">
-                    <AlertTriangle className="inline mr-2 w-5 h-5" />
-                    <strong>Error generating plan.</strong>
-                    <br />
-                    <strong>Check logs for details.</strong>
-                    <pre className="mt-2 whitespace-pre-wrap text-sm">{error}</pre>
-                </div>
-            ) : mealPlan?.length === 0 && !loading ? (
-                'Generate a plan to see your meals.'
-            ) : (
-                !loading && 'Select a valid day to view meals.'
-            )}
-        </div>
-    );
-
-    const totalLogHeight = (matchTraces?.length > 0 ? 60 : 0) + (isLogOpen ? Math.max(50, logHeight) : 50);
-
     return (
         <>
             {/* --- NEW USER PROFILE GATE --- */}
@@ -372,112 +350,88 @@ const handleEditProfileClean = useCallback(() => {
     }}
     onSignOut={handleSignOut}
     onOpenSavedPlans={handleOpenSavedPlans}
-    onHeaderHeightChange={setHeaderHeight}
     activeTab={contentView}
     onTabChange={handleTabChange}
-    tabsHidden={showSavedPlansModal || isSettingsOpen || (isMenuOpen && isMobile)}
+    tabsHidden={showSavedPlansModal || isSettingsOpen || isMakingPlan || (isMenuOpen && isMobile)}
     tabsDisabled={showProfileGate}
 />
     
-    {/* StickyTabs — hidden when inside Edit Profile or My Saved Plans */}
-<StickyTabs
-    activeTab={contentView}
-    onTabChange={handleTabChange}
-    hidden={showSavedPlansModal || isSettingsOpen || (isMenuOpen && isMobile)}
-    disabled={showProfileGate}
-    headerHeight={headerHeight}
-/>
-    
-            
-                {/* --- Theme-Aware Background --- */}
-                <div 
-                    className="min-h-screen p-4 md:p-8 transition-all duration-200 relative" 
-                    style={{ 
-    backgroundColor: isDark ? '#0f1117' : '#f3f4f6',
-    paddingTop: `${headerHeight + 8}px`,
-    paddingBottom: '2rem',
-    transition: 'padding-top 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-}}
-                >
-                    <div
-    className="max-w-7xl mx-auto rounded-3xl shadow-2xl overflow-hidden"
-    style={{
-        backgroundColor: isDark ? '#181a24' : '#ffffff',
-        border: isDark ? '1px solid rgba(45, 49, 72, 0.5)' : 'none',
-    }}
->
-                        <div className="flex flex-col md:flex-row">
-                            {/* --- SETUP FORM (LEFT COLUMN) --- */}
-                            <div className={`p-6 md:p-8 w-full md:w-1/2 border-b md:border-r ${isMenuOpen ? 'block' : 'hidden md:block'}`}>
-                                <PlanSetupWizard
-                                    formData={formData}
-                                    onChange={handleChange}
-                                    onSliderChange={handleSliderChange}
-                                    onSubmit={handleGenerateAndRedirect}
-                                    loading={loading}
-                                    isAuthReady={isAuthReady}
-                                    userId={userId}
-                                    firebaseConfig={firebaseConfig}
-                                    firebaseInitializationError={firebaseInitializationError}
-                                    onClose={() => setIsMenuOpen(false)}
-                                    isMobile={isMobile}
-                                    measurementUnits={formData.measurementUnits || 'metric'}
-                                />
-                            </div>
-    
-                            {/* --- RESULTS VIEW (RIGHT COLUMN) --- */}
-                            <div className={`w-full md:w-1/2 ${isMenuOpen ? 'hidden md:block' : 'block'}`}>
-                                {hasInvalidMeals ? (
-                                    <PlanCalculationErrorPanel />
-                                ) : (
-                                    <div className="p-0">
-                                        {loading && (
-                                            <div className="p-4 md:p-6">
-                                                <StoryModeGeneration
-                                                    activeStepKey={generationStepKey}
-                                                    errorMsg={error}
-                                                    latestLog={latestLog}
-                                                    formData={formData}
-                                                    nutritionalTargets={nutritionalTargets}
-                                                    results={results}
-                                                    mealPlan={mealPlan}
-                                                />
-                                            </div>
-                                        )}
-                                
-                                        {contentView === 'profile' && (
-                                            <ProfileTab 
-                                                formData={formData} 
-                                                nutritionalTargets={nutritionalTargets} 
-                                            />
-                                        )}
-                                        
-                                        {contentView === 'meals' && mealPlan?.length > 0 && mealPlanContent}
-                                        
-                                        {contentView === 'ingredients' && Object.keys(results)?.length > 0 && shoppingListContent}
-                                        
-                                        {(contentView === 'meals' || contentView === 'ingredients') && (!results || Object.keys(results).length === 0) && (
-                                            <EmptyTabState tab={contentView} />
-                                
-                                        )}
-                                        
+            <div className="ps-bench ps-page">
+                <div className="ps-cols">
+                    {/* --- Plan setup: the left column, or its own page on phones --- */}
+                    <div className={`ps-col-setup ${isMenuOpen ? '' : 'is-shut'}`}>
+                        <PlanSetupWizard
+                            formData={formData}
+                            onChange={handleChange}
+                            onSliderChange={handleSliderChange}
+                            onSubmit={handleGenerateAndRedirect}
+                            loading={loading}
+                            isAuthReady={isAuthReady}
+                            userId={userId}
+                            firebaseConfig={firebaseConfig}
+                            firebaseInitializationError={firebaseInitializationError}
+                            onClose={() => setIsMenuOpen(false)}
+                            isMobile={isMobile}
+                            measurementUnits={formData.measurementUnits || 'metric'}
+                        />
+                    </div>
+
+                    {/* --- The plan --- */}
+                    <main className={`ps-col-plan ${isMenuOpen ? 'is-shut' : ''}`}>
+                        {isMakingPlan ? (
+                            <PlanLoading
+                                activeStepKey={generationStepKey}
+                                formData={formData}
+                                nutritionalTargets={nutritionalTargets}
+                                prep={prep}
+                            />
+                        ) : hasInvalidMeals ? (
+                            <PlanCalculationErrorPanel />
+                        ) : (
+                            <>
+                                {error && (
+                                    <div className="ps-screen" style={{ marginBottom: 16 }}>
+                                        <div className="ps-note is-bad" role="alert">
+                                            <b>Your plan couldn't be made.</b> Something went wrong on the way. Your answers are still here, so you can try again.
+                                            <details className="ps-note-why">
+                                                <summary>What went wrong</summary>
+                                                <p>{error}</p>
+                                            </details>
+                                            <button type="button" className="ps-btn is-red" disabled={loading} onClick={() => handleGenerateAndRedirect({ preventDefault: () => {} })}>Try again</button>
+                                        </div>
                                     </div>
                                 )}
-                            </div>
-                        </div>
-                    </div>
+
+                                {contentView === 'profile' && (
+                                    <ProfileTab
+                                        formData={formData}
+                                        nutritionalTargets={nutritionalTargets}
+                                        planDays={mealPlan?.length || 0}
+                                        onEditProfile={() => setIsMenuOpen(true)}
+                                        onSeeMeals={() => handleTabChange('meals')}
+                                    />
+                                )}
+
+                                {contentView === 'meals' && mealPlan?.length > 0 && mealPlanContent}
+
+                                {contentView === 'ingredients' && Object.keys(results)?.length > 0 && shoppingListContent}
+
+                                {(contentView === 'meals' || contentView === 'ingredients') && (!results || Object.keys(results).length === 0) && (
+                                    <EmptyTabState tab={contentView} onStart={() => setIsMenuOpen(true)} />
+                                )}
+                            </>
+                        )}
+                    </main>
                 </div>
-            
-    
-    
+            </div>
+
             <ToastContainer toasts={toasts} onRemoveToast={removeToast} />
             
                         <SuccessModal
                 isVisible={showSuccessModal}
                 title="Your Plan is Ready!"
-                message={`We've created ${formData.days} days of meals optimized for your goals`}
+                message={`${Number(formData.days) === 1 ? 'A day' : `${formData.days} days`} of meals, weighed out for your goal.`}
                 stats={planStats}
-                onClose={() => setShowSuccessModal(false)}
                 onViewPlan={async (planName) => {
                     // Save the plan using the user-provided name, then navigate
                     if (handleSavePlan) {
@@ -526,68 +480,30 @@ const handleEditProfileClean = useCallback(() => {
 
             {/* Save Plan Prompt */}
             {showSavePlanPrompt && (
-                <>
-                    <div
-                        className="fixed inset-0 animate-fadeIn"
-                        style={{
-                            zIndex: Z_INDEX.modalBackdrop,
-                            backgroundColor: isDark ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.5)',
-                        }}
-                        onClick={() => setShowSavePlanPrompt(false)}
-                    />
-                    <div
-                        className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 rounded-2xl p-6 w-80 shadow-2xl"
-                        style={{
-                            zIndex: Z_INDEX.modal,
-                            backgroundColor: isDark ? '#1e2130' : '#ffffff',
-                            border: isDark ? '1px solid #2d3148' : undefined,
-                        }}
-                    >
-                        <h3
-                            className="text-lg font-bold mb-4"
-                            style={{ color: isDark ? '#f0f1f5' : COLORS.gray[900] }}
-                        >
-                            Save Current Plan
-                        </h3>
-                        <input
-                            type="text"
-                            value={savePlanName}
-                            onChange={(e) => setSavePlanName(e.target.value)}
-                            placeholder="Plan name (optional)"
-                            className="w-full px-4 py-2 border rounded-lg mb-4"
-                            style={{
-                                borderColor: isDark ? '#2d3148' : COLORS.gray[300],
-                                backgroundColor: isDark ? '#252839' : '#ffffff',
-                                color: isDark ? '#f0f1f5' : COLORS.gray[900],
-                            }}
-                        />
-                        <div className="flex gap-3">
+                <div className="ps-pop" style={{ zIndex: Z_INDEX.modal }} onClick={(e) => { if (e.target === e.currentTarget) setShowSavePlanPrompt(false); }}>
+                    <div className="ps-card ps-pop-card ps-in" role="dialog" aria-modal="true" aria-label="Save this plan">
+                        <div style={{ width: '100%' }}>
+                            <Field label="Name this plan" optional>
+                                {(box) => <input {...box} type="text" value={savePlanName} onChange={(e) => setSavePlanName(e.target.value)} placeholder="Week 1 cut" />}
+                            </Field>
+                        </div>
+                        <div className="ps-setup-foot" style={{ width: '100%', marginTop: 0 }}>
+                            <button type="button" className="ps-btn is-plain" onClick={() => setShowSavePlanPrompt(false)}>Cancel</button>
                             <button
-                                onClick={() => setShowSavePlanPrompt(false)}
-                                className="flex-1 px-4 py-2 rounded-lg border"
-                                style={{
-                                    borderColor: isDark ? '#2d3148' : COLORS.gray[300],
-                                    color: isDark ? '#d1d5db' : COLORS.gray[600],
-                                    backgroundColor: isDark ? '#1e2130' : 'transparent',
-                                }}
-                            >
-                                Cancel
-                            </button>
-                            <button
+                                type="button"
+                                className="ps-btn"
+                                disabled={savingPlan}
                                 onClick={async () => {
                                     await handleSavePlan(savePlanName || undefined);
                                     setShowSavePlanPrompt(false);
                                     setSavePlanName('');
                                 }}
-                                disabled={savingPlan}
-                                className="flex-1 px-4 py-2 rounded-lg text-white font-semibold"
-                                style={{ backgroundColor: COLORS.primary[600] }}
                             >
-                                {savingPlan ? 'Saving...' : 'Save'}
+                                {savingPlan ? 'Saving…' : 'Save'}
                             </button>
                         </div>
                     </div>
-                </>
+                </div>
             )}
 
             {/* Saved Plans Modal */}
@@ -603,7 +519,7 @@ const handleEditProfileClean = useCallback(() => {
             />
     
             {/* Fixed bottom log area */}
-            <div className="fixed bottom-0 left-0 right-0 z-[100] flex flex-col-reverse">
+            <div className="ps-noprint fixed bottom-0 left-0 right-0 z-[100] flex flex-col-reverse">
                 {showOrchestratorLogs && (
                     <DiagnosticLogViewer logs={diagnosticLogs} height={logHeight} setHeight={setLogHeight} isOpen={isLogOpen} setIsOpen={setIsLogOpen} onDownloadLogs={handleDownloadLogs} />
                 )}
@@ -619,22 +535,10 @@ const handleEditProfileClean = useCallback(() => {
                 )}
                 {/* Updated condition to include showProductMatchTrace */}
                 {!showOrchestratorLogs && !showProductMatchTrace && !showMacroDebugLog && (
-    <div 
-        className="p-2 text-xs text-center cursor-pointer"
-        style={{
-            backgroundColor: isDark ? '#181a24' : '#1f2937',
-            color: '#ffffff',
-        }}
-        onClick={() => { 
-            // Only enable Orchestrator logs by default, respect user's other toggle states
-            setShowOrchestratorLogs(true);
-        }}
-    >
-        📋 Show Logs
-    </div>
-)}
+                    <button type="button" className="ps-log-bar" onClick={() => setShowOrchestratorLogs(true)}>Show logs</button>
+                )}
             </div>
-    
+
             {selectedMeal && (
                 <RecipeModal 
                     meal={selectedMeal} 

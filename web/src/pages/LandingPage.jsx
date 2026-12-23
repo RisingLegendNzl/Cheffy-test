@@ -1,7 +1,5 @@
 // web/src/pages/LandingPage.jsx
 import React, { useState, useEffect } from 'react';
-import { ChefHat, Menu, X } from 'lucide-react';
-import { COLORS } from '../constants';
 import HeroSection from '../components/landing/HeroSection';
 import FeaturesSection from '../components/landing/FeaturesSection';
 import HowItWorksSection from '../components/landing/HowItWorksSection';
@@ -9,12 +7,12 @@ import PricingSection from '../components/landing/PricingSection';
 import CTASection from '../components/landing/CTASection';
 import Footer from '../components/landing/Footer';
 import AuthModal from '../components/AuthModal';
+import { LogoLabel } from '../prep/brand';
+import { Snap } from '../prep/pieces';
 
 /**
  * Main Landing Page Component
  * Entry point for non-authenticated users
- *
- * Theme aligned to Cheffy app indigo/purple palette
  */
 const LandingPage = ({ onSignUp, onSignIn, authLoading = false }) => {
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -53,122 +51,32 @@ const LandingPage = ({ onSignUp, onSignIn, authLoading = false }) => {
   ];
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#f9fafb' }}>
+    <div className="ps-bench ps-land">
       {/* ─── Navigation Header ─── */}
-      <nav
-        className="fixed top-0 left-0 right-0 z-50 transition-all duration-500"
-        style={{
-          backgroundColor: scrolled ? 'rgba(249, 250, 251, 0.92)' : 'transparent',
-          backdropFilter: scrolled ? 'blur(20px) saturate(180%)' : 'none',
-          borderBottom: scrolled ? '1px solid rgba(0,0,0,0.06)' : '1px solid transparent',
-        }}
-      >
-        <div className="max-w-7xl mx-auto px-5 md:px-10">
-          <div className="flex items-center justify-between h-16 md:h-20">
-            {/* Logo */}
-            <a href="#" className="flex items-center space-x-2.5 group">
-              <div
-                className="rounded-xl w-9 h-9 flex items-center justify-center transition-transform duration-300 group-hover:rotate-12"
-                style={{ background: 'linear-gradient(135deg, #6366f1, #a855f7)' }}
-              >
-                <ChefHat className="text-white" size={18} />
-              </div>
-              <span
-                className="text-lg tracking-tight"
-                style={{
-                  fontFamily: "'Georgia', 'Times New Roman', serif",
-                  fontWeight: 700,
-                  color: '#1B1B18',
-                }}
-              >
-                Cheffy
-              </span>
-            </a>
-
-            {/* Desktop Nav Links */}
-            <div className="hidden md:flex items-center space-x-8">
-              {navLinks.map((link) => (
-                <a
-                  key={link.label}
-                  href={link.href}
-                  className="text-sm transition-colors duration-200"
-                  style={{
-                    fontFamily: "'Georgia', serif",
-                    color: '#6B6B63',
-                    letterSpacing: '0.01em',
-                  }}
-                  onMouseEnter={(e) => (e.target.style.color = '#1B1B18')}
-                  onMouseLeave={(e) => (e.target.style.color = '#6B6B63')}
-                >
-                  {link.label}
-                </a>
-              ))}
-            </div>
-
-            {/* Desktop CTA */}
-            <div className="hidden md:flex items-center space-x-3">
-              <button
-                onClick={handleGetStarted}
-                className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all duration-300 hover:shadow-lg hover:translate-y-[-1px]"
-                style={{
-                  backgroundColor: '#6366f1',
-                  fontFamily: "'Georgia', serif",
-                }}
-              >
-                Get Started Free
-              </button>
-            </div>
-
-            {/* Mobile Menu Button */}
-            <button
+      <header className={`ps-apron ${scrolled ? 'is-short' : ''}`}>
+        <div className="ps-apron-cloth">
+          <div className="ps-apron-row">
+            <a href="#" aria-label="Cheffy, back to top" style={{ lineHeight: 0 }}><LogoLabel /></a>
+            <nav className="ps-land-nav ps-wide" aria-label="Page sections">
+              {navLinks.map((link) => <a key={link.label} href={link.href}>{link.label}</a>)}
+              <button type="button" className="ps-btn is-paper" onClick={handleGetStarted}>Get Started Free</button>
+            </nav>
+            <Snap
+              icon={mobileMenuOpen ? 'close' : 'menu'}
+              label={mobileMenuOpen ? 'Close menu' : 'Menu'}
+              aria-expanded={mobileMenuOpen}
+              className="ps-phone"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-lg transition-colors"
-              style={{ color: '#1B1B18' }}
-            >
-              {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
-            </button>
+            />
           </div>
         </div>
-
-        {/* Mobile Menu */}
-        <div
-          className="md:hidden overflow-hidden transition-all duration-300"
-          style={{
-            maxHeight: mobileMenuOpen ? '300px' : '0',
-            opacity: mobileMenuOpen ? 1 : 0,
-            backgroundColor: 'rgba(249, 250, 251, 0.98)',
-            backdropFilter: 'blur(20px)',
-          }}
-        >
-          <div className="px-5 pb-5 pt-2 space-y-1">
-            {navLinks.map((link) => (
-              <a
-                key={link.label}
-                href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="block py-3 text-base transition-colors border-b"
-                style={{
-                  fontFamily: "'Georgia', serif",
-                  color: '#1B1B18',
-                  borderColor: 'rgba(0,0,0,0.06)',
-                }}
-              >
-                {link.label}
-              </a>
-            ))}
-            <button
-              onClick={handleGetStarted}
-              className="w-full mt-3 px-5 py-3 rounded-xl text-sm font-semibold text-white"
-              style={{
-                backgroundColor: '#6366f1',
-                fontFamily: "'Georgia', serif",
-              }}
-            >
-              Get Started Free
-            </button>
-          </div>
-        </div>
-      </nav>
+        {mobileMenuOpen && (
+          <nav className="ps-card ps-menu ps-in ps-phone" aria-label="Page sections" style={{ top: `calc(${scrolled ? 70 : 96}px + env(safe-area-inset-top))` }}>
+            {navLinks.map((link) => <a key={link.label} href={link.href} className="ps-menu-item" onClick={() => setMobileMenuOpen(false)}>{link.label}</a>)}
+            <button type="button" className="ps-btn is-red is-wide" style={{ marginTop: 8 }} onClick={handleGetStarted}>Get Started Free</button>
+          </nav>
+        )}
+      </header>
 
       {/* ─── Main Content ─── */}
       <main>

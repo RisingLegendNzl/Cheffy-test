@@ -1252,6 +1252,15 @@ module.exports = async (request, response) => {
                 generateMealPlan_Single(day, formData, nutritionalTargets, log, targetsPerMealType, requestPrimary, requestFallback)
                 .then(dayPlan => {
                     sendEvent('plan:progress', { message: `Day ${day} generated.` });
+                    // Shown on the loading screen while the rest of the plan is made
+                    sendEvent('day:planned', {
+                        day,
+                        meals: (dayPlan?.meals || []).map(meal => ({
+                            type: meal.type,
+                            name: meal.name,
+                            items: (meal.items || []).filter(item => item?.key).map(item => ({ key: normalizeKey(item.key), name: item.key }))
+                        }))
+                    });
                     return dayPlan;
                 })
                 .catch(dayError => {
@@ -1287,9 +1296,14 @@ module.exports = async (request, response) => {
         const allMealsForChef = fullMealPlan.flatMap(day => 
             day.meals.map(meal => ({ ...meal, _dayNumber: day.dayNumber }))
         );
+        let recipesWritten = 0;
         const earlyChefPromise = concurrentlyMap(allMealsForChef, 6, (meal) => 
             generateChefInstructions(meal, store, log, requestPrimary, requestFallback)
-                .then(result => ({ ...result, _dayNumber: meal._dayNumber, _originalName: meal.name }))
+                .then(result => {
+                    recipesWritten += 1;
+                    sendEvent('recipe:written', { done: recipesWritten, total: allMealsForChef.length });
+                    return { ...result, _dayNumber: meal._dayNumber, _originalName: meal.name };
+                })
         );
 
         // --- Phase 2: Aggregate Ingredients ---
@@ -1334,6 +1348,7 @@ module.exports = async (request, response) => {
         }
         const aggregatedIngredients = Array.from(ingredientMap.values());
         sendEvent('phase:end', { name: 'aggregate', duration_ms: Date.now() - aggregateStartTime, uniqueIngredients: aggregatedIngredients.length });
+        sendEvent('shopping:list', { items: aggregatedIngredients.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
 
 
         // --- Phase 3: Generate Queries & Run Market (Batched) ---
@@ -1641,7 +1656,21 @@ module.exports = async (request, response) => {
         // --- End Market Run Logic ---
 
         // 3b. Execute market run in parallel
-        const parallelResultsArray = await concurrentlyMap(fullIngredientPlan, MARKET_RUN_CONCURRENCY, processSingleIngredientOptimized);
+        const parallelResultsArray = await concurrentlyMap(fullIngredientPlan, MARKET_RUN_CONCURRENCY, async (ingredient) => {
+            const key = ingredient.normalizedKey;
+            sendEvent('ingredient:searching', { key });
+            const outcome = await processSingleIngredientOptimized(ingredient);
+            const found = outcome?.[ingredient.originalIngredient];
+            const product = found?.source === 'discovery' ? found.allProducts?.find(p => p.url === found.currentSelectionURL) : null;
+            sendEvent('ingredient:priced', {
+                key,
+                found: Boolean(product),
+                price: product?.price ?? null,
+                size: product?.size ?? null,
+                needed: ingredient.totalGramsRequired
+            });
+            return outcome;
+        });
         sendEvent('plan:progress', { pct: 50, message: `Market search complete...` });
         
         // Collate market results (fullResultsMap still needed to map key to selected product)
