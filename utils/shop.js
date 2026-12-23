@@ -16,6 +16,7 @@
 
 const { createClient } = require('@vercel/kv');
 const { hasApi, categoriesOf, searchShop, openCategory, labelOf, ShopError } = require('./shop-api');
+const { inTurns } = require('./in-turns');
 
 const kv = createClient({ url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN });
 const hasStorage = () => Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
@@ -26,6 +27,8 @@ const DOWN_AFTER = 4;            // failures in a row
 const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
 const STORAGE_MS = 1500;
 const QUICK_MS = 5000;
+const CALLS_AT_ONCE = 8;         // as many as real plans have been tried with
+const READS_AT_ONCE = 8;         // reads that start together come back together, and a week's worth takes longer than STORAGE_MS
 
 const keyFor = (store, name) => `cheffy:shop:v1:${store.toLowerCase()}:${name}`;
 const parsed = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
@@ -43,18 +46,21 @@ function callsNow(record) {
 }
 
 /**
+ * What there is to ask can be asked all at once. The calls and reads wait for each other, and those for the first day of the
+ * plan go first (day, 0 when it doesn't matter).
+ *
  * @param {string} store
- * @param {{ log?: function }} [options]
+ * @param {{ log?: function, isOver?: () => boolean }} [options] - isOver: true once there's no time left for new calls
  * @returns {object|null} Null for a shop without such an API
  */
-function openShop(store, { log = () => {} } = {}) {
+function openShop(store, { log = () => {}, isOver = () => false } = {}) {
   if (!hasApi(store)) return null;
   let closed = null, failures = 0, used = 0, calls = null, storageFails = 0;
-  const writing = new Set(), asked = new Map();
+  const times = [], writing = new Set(), asked = new Map(), callInTurn = inTurns(CALLS_AT_ONCE), readInTurn = inTurns(READS_AT_ONCE);
 
   // ── Storage. When it doesn't work, the visit goes on without. ──
   const usable = () => hasStorage() && storageFails < 2;
-  async function recall(name) {
+  const recall = (name, day) => readInTurn(async () => {
     if (!usable()) return null;
     try {
       const value = parsed(await within(STORAGE_MS, kv.get(keyFor(store, name))));
@@ -65,7 +71,7 @@ function openShop(store, { log = () => {} } = {}) {
       log(`Storage: ${error.message}`, 'WARN', 'SHOP');
       return null;
     }
-  }
+  }, day);
   function keep(name, value, ms) {
     if (!usable()) return;
     const write = Promise.resolve(kv.set(keyFor(store, name), JSON.stringify(value), { px: ms }))
@@ -80,26 +86,29 @@ function openShop(store, { log = () => {} } = {}) {
     closed = { kind, message, at: Date.now() };
     log(`${store}'s API can't be used: ${message}`, 'WARN', 'SHOP');
   }
-  /** One call, and once more if it went wrong right away. An answer that takes too long isn't waited for again. */
-  async function ask(job) {
+  /** One call, and once more if it went wrong right away. When there was no answer at all, that's it. */
+  const ask = (job, day) => callInTurn(async () => {
     const count = (quota) => { if (quota) calls = { limit: quota.limit ?? calls?.limit ?? null, left: quota.left, resetAt: quota.resetAt ?? calls?.resetAt ?? null, at: Date.now() }; };
     for (let again = false; ; again = true) {
       if (closed) throw new ShopError(closed.kind, closed.message);
+      if (isOver()) throw new ShopError('failed', 'no time left');
       const began = Date.now();
       used += 1;
       try {
         const answer = await job();
+        times.push(Date.now() - began);
         count(answer.quota);
         failures = 0;
         return answer;
       } catch (error) {
+        times.push(Date.now() - began);
         count(error.quota);
         if (error.kind === 'refused' || error.kind === 'used-up') close(error.kind, error.message);
         else if (error.kind !== 'missing' && ++failures >= DOWN_AFTER) close('down', error.message);
         if (closed || again || error.kind !== 'failed' || Date.now() - began > QUICK_MS) throw error;
       }
     }
-  }
+  }, day);
   /** The same question twice in one plan gets the same answer. */
   function once(name, make) {
     if (!asked.has(name)) asked.set(name, make().catch((error) => { asked.delete(name); throw error; }));
@@ -124,34 +133,34 @@ function openShop(store, { log = () => {} } = {}) {
     }
   });
 
-  const search = (query, department = null) => {
+  const search = (query, department = null, day = 0) => {
     const name = `search:${department?.id || 'all'}:${wordsIn(query)}`;
     return once(name, async () => {
-      const saved = await recall(name);
+      const saved = await recall(name, day);
       if (saved) return dated(saved.products, saved.at);
-      const { products } = await ask(() => searchShop(store, query, department?.id)), at = Date.now();
+      const { products } = await ask(() => searchShop(store, query, department?.id), day), at = Date.now();
       keep(name, { at, products }, products.length > 0 ? KEEP.search : KEEP.nothing);
       return dated(products, at);
     });
   };
 
   /** One page of what's in a category: { products, pages }. */
-  const shelf = ({ id }, page = 1) => {
+  const shelf = ({ id }, page = 1, day = 0) => {
     const name = `shelf:${id}:${page}`;
     return once(name, async () => {
-      const saved = await recall(name);
+      const saved = await recall(name, day);
       if (saved) return { products: dated(saved.products, saved.at), pages: saved.pages };
-      const { products, pages } = await ask(() => openCategory(store, id, page)), at = Date.now();
+      const { products, pages } = await ask(() => openCategory(store, id, page), day), at = Date.now();
       keep(name, { at, products, pages }, products.length > 0 ? KEEP.search : KEEP.nothing);
       return { products: dated(products, at), pages };
     });
   };
 
   /** A product's label, or null when it has none. */
-  const label = ({ id, size }) => once(`label:${id}`, async () => {
-    const saved = await recall(`label:${id}`);
+  const label = ({ id, size }, day = 0) => once(`label:${id}`, async () => {
+    const saved = await recall(`label:${id}`, day);
     if (saved) return saved.label;
-    const found = await ask(() => labelOf(store, id, size)).catch((error) => { if (error.kind === 'missing') return { label: null }; throw error; });
+    const found = await ask(() => labelOf(store, id, size), day).catch((error) => { if (error.kind === 'missing') return { label: null }; throw error; });
     keep(`label:${id}`, { at: Date.now(), label: found.label }, found.label ? KEEP.label : KEEP.noLabel);
     return found.label;
   });
@@ -176,6 +185,7 @@ function openShop(store, { log = () => {} } = {}) {
     get open() { return !closed; },
     get problem() { return closed; },
     get used() { return used; },
+    get times() { return times; }, // how long each call took
     get calls() { return callsNow(calls); },
   };
 }

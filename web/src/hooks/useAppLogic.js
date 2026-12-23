@@ -36,6 +36,11 @@ const MOCK_PRODUCT_TEMPLATE = {
     unit_price_per_100: 1.59,
 };
 
+/** Lets the server finish a stream that has nothing more to say, so it doesn't look like the app has gone. */
+async function readToEnd(reader) {
+    try { while (!(await reader.read()).done); } catch { /* the plan is here already */ }
+}
+
 // --- SSE Stream Parser ---
 function processSseChunk(value, buffer, decoder) {
     const chunk = decoder.decode(value, { stream: true });
@@ -928,6 +933,11 @@ const useAppLogic = ({
                             case 'error':
                                 throw new Error(eventData.message || 'Unknown backend error');
                         }
+                    }
+
+                    if (planComplete) {
+                        readToEnd(reader); // the server is only putting its copy away, so nothing waits for that
+                        break;
                     }
                 }
                 

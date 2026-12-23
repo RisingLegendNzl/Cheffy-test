@@ -43,11 +43,16 @@ export async function dropPlan(userId, planId) {
     } catch { /* it wasn't kept */ }
 }
 
-/** For signing out. */
+/** For signing out. The ones the account doesn't have yet stay: they're sent when their user is back, and nobody else sees them. */
 export async function dropAllPlans() {
+    const waiting = readWaiting().map(({ userId, planId }) => placeOf(userId, planId));
     try {
-        localStorage.removeItem(WAITING);
-        await caches.delete(SHELF);
+        if (waiting.length === 0) {
+            await caches.delete(SHELF);
+            return;
+        }
+        const shelf = await caches.open(SHELF), kept = await shelf.keys();
+        await Promise.all(kept.filter(({ url }) => !waiting.includes(new URL(url).pathname)).map((old) => shelf.delete(old)));
     } catch { /* nothing was kept */ }
 }
 
