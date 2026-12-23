@@ -74,6 +74,8 @@ const SHOP_NAMES = [
   [/\b(?:wheat|wholemeal|wholegrain) noodles?\b/g, 'noodles'],
   [/\b(?:breakfast )?wheat (?:cereal )?biscuits?(?: cereal)?\b/g, 'wheat biscuits'],
   [/\b(broccoli|cauliflower) (?:florets?|heads?)\b/g, '$1'],
+  [/\b(margarine|butter|cream cheese|vegemite|honey) spread\b/g, '$1'],
+  [/\b(humm?us|tzatziki|guacamole) dip\b/g, '$1'],
   [/^(.+?) (frozen|canned|tinned|(?:low|reduced) fat|fat free|light|lite|(?:extra )?lean|unsweetened|unsalted|salt reduced|reduced salt|low sodium|(?:gluten|lactose) free)$/, '$2 $1'], // "mixed vegetables frozen"
 ];
 
@@ -181,7 +183,7 @@ const FOODS = [
   { is: 'coconut milk', find: (m, name) => [LIGHT.test(name) ? 'light coconut milk' : 'coconut milk'], need: ['coconut', 'milk'], not: 'yoghurt, almond, drink, powder, curry, chocolate, ice, barista, shampoo, soap, body, wash, biscuits, unsweetened', kind: 'pantry' },
   { is: 'coconut cream', need: ['coconut', 'cream'], not: 'yoghurt, ice, body, hand, biscuits, chocolate, bar', kind: 'pantry' },
   { is: '(?:spreadable )?butter', need: ['butter'], not: 'peanut, almond, cashew, nut, chicken, garlic, bean, buttermilk, butternut, lettuce, puff, menthol, cocoa, shea, cup, scotch, margarine, knife, dish, popcorn, shortbread, croissant, naan, herb, truffle, brandy, corn, cookie', kind: 'dairy' },
-  { is: 'margarine|(?:olive oil |canola )spread', find: ['margarine'], need: [['margarine', 'spread', 'nuttelex', 'flora']], not: 'cheese, peanut, hazelnut, chocolate, vegemite, sandwich, fruit, honey, jam, cream, almond, biscoff, bed, sheet', kind: 'dairy' },
+  { is: 'margarine|(?:olive oil |canola )spread', find: ['margarine'], need: [['margarine', 'spread', 'nuttelex', 'flora']], not: 'cooking, cheese, peanut, hazelnut, chocolate, vegemite, sandwich, fruit, honey, jam, cream, almond, biscoff, bed, sheet', kind: 'dairy' },
   { is: 'ghee', kind: 'dairy' },
   { is: 'coconut (?:greek )?yogurt', find: ['coconut yoghurt'], need: ['coconut', 'yogurt'], not: 'pouch, bar, muesli', kind: 'dairy' },
   { is: 'greek(?: style)? yogurt', find: (m, name) => [`${/fat free/.test(name) ? 'fat free ' : LIGHT.test(name) ? 'light ' : ''}greek yoghurt`], need: ['yogurt', 'greek'], not: `${FLAVOURS}, pouch, dressing, tzatziki, frozen, marinade, fetta, coconut, plant`, kind: 'dairy' },
