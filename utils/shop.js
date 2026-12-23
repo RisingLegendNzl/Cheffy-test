@@ -15,7 +15,8 @@
 'use strict';
 
 const { createClient } = require('@vercel/kv');
-const { hasApi, categoriesOf, searchShop, openCategory, labelOf, ShopError } = require('./shop-api');
+const { hasApi, categoriesOf, searchShop, openCategory, labelOf, ShopError, APART_MS } = require('./shop-api');
+const { withUnitsRight } = require('./nutrition-label');
 const { inTurns } = require('./in-turns');
 
 const kv = createClient({ url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN });
@@ -27,7 +28,8 @@ const DOWN_AFTER = 4;            // failures in a row
 const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
 const STORAGE_MS = 1500;
 const QUICK_MS = 5000;
-const CALLS_AT_ONCE = 8;         // as many as real plans have been tried with
+const CALLS_AT_ONCE = 12;        // enough to go on at the pace the API allows while some take four seconds or more
+const AFTER_SEARCHES = 10;       // added to the day for labels: what isn't found yet needs one too, so searches go first
 const READS_AT_ONCE = 8;         // reads that start together come back together, and a week's worth takes longer than STORAGE_MS
 
 const keyFor = (store, name) => `cheffy:shop:v1:${store.toLowerCase()}:${name}`;
@@ -46,8 +48,8 @@ function callsNow(record) {
 }
 
 /**
- * What there is to ask can be asked all at once. The calls and reads wait for each other, and those for the first day of the
- * plan go first (day, 0 when it doesn't matter).
+ * What there is to ask can be asked all at once. The calls and reads wait for each other: searches before labels, and those
+ * for the first day of the plan before the others (day, 0 when it doesn't matter).
  *
  * @param {string} store
  * @param {{ log?: function, isOver?: () => boolean }} [options] - isOver: true once there's no time left for new calls
@@ -56,7 +58,7 @@ function callsNow(record) {
 function openShop(store, { log = () => {}, isOver = () => false } = {}) {
   if (!hasApi(store)) return null;
   let closed = null, failures = 0, used = 0, calls = null, storageFails = 0;
-  const times = [], writing = new Set(), asked = new Map(), callInTurn = inTurns(CALLS_AT_ONCE), readInTurn = inTurns(READS_AT_ONCE);
+  const times = [], writing = new Set(), asked = new Map(), callInTurn = inTurns(CALLS_AT_ONCE, APART_MS), readInTurn = inTurns(READS_AT_ONCE);
 
   // ── Storage. When it doesn't work, the visit goes on without. ──
   const usable = () => hasStorage() && storageFails < 2;
@@ -158,9 +160,9 @@ function openShop(store, { log = () => {}, isOver = () => false } = {}) {
 
   /** A product's label, or null when it has none. */
   const label = ({ id, size }, day = 0) => once(`label:${id}`, async () => {
-    const saved = await recall(`label:${id}`, day);
-    if (saved) return saved.label;
-    const found = await ask(() => labelOf(store, id, size), day).catch((error) => { if (error.kind === 'missing') return { label: null }; throw error; });
+    const saved = await recall(`label:${id}`, day + AFTER_SEARCHES);
+    if (saved) return withUnitsRight(saved.label); // it may be from before that was looked at
+    const found = await ask(() => labelOf(store, id, size), day + AFTER_SEARCHES).catch((error) => { if (error.kind === 'missing') return { label: null }; throw error; });
     keep(`label:${id}`, { at: Date.now(), label: found.label }, found.label ? KEEP.label : KEEP.noLabel);
     return found.label;
   });

@@ -189,4 +189,18 @@ function chooseFrom({ products, via, trace, record, answers, outOfTime }, ingred
   };
 }
 
-module.exports = { lookFor, chooseFrom, matchesIn, NOT_FOUND_URL, STRONG };
+/**
+ * What will be bought, when that's certain before all the meals are known: it's the best buy for one day's amount, and for as
+ * much again on any of the other days.
+ * @param {object[]} products - From lookFor()
+ * @param {number} amount - How much the first day needs
+ * @returns {object|null}
+ */
+function certainChoice(products, amount, days) {
+  if (products.length === 0) return null;
+  const first = chooseProduct(products, amount);
+  for (let times = 2; times <= days; times += 1) if (chooseProduct(products, amount * times) !== first) return null;
+  return first;
+}
+
+module.exports = { lookFor, chooseFrom, certainChoice, matchesIn, NOT_FOUND_URL, STRONG };

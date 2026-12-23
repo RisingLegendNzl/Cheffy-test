@@ -19,7 +19,7 @@ const { mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-pro
 const { tidyMeals } = require('../../utils/tidy-meals');
 const { portionDay, gramsOf } = require('../../utils/portion-day');
 const { addSearchTerms } = require('../../utils/search-terms');
-const { lookFor, chooseFrom, NOT_FOUND_URL } = require('../../utils/find-product');
+const { lookFor, chooseFrom, certainChoice, NOT_FOUND_URL } = require('../../utils/find-product');
 const { inTurns } = require('../../utils/in-turns');
 const { openShop } = require('../../utils/shop');
 const { productIdIn } = require('../../utils/shop-api');
@@ -36,6 +36,8 @@ const SECOND = 1000;
 const LAST_SEARCH_AT = 130 * SECOND, SHOPPING_TIME = 60 * SECOND, LATEST_SEARCH_AT = 180 * SECOND;
 const LABELS_AFTER = 15 * SECOND; // labels can still be read this long after the last search
 const LAST_RECIPE_AT = 215 * SECOND;
+
+const PLENTY_OF_CALLS = 150; // a week's plan takes about 110. With fewer left, finding the foods goes before reading labels early.
 
 const MEALS_AI = { timeoutMs: 90 * SECOND, backupAfterMs: 25 * SECOND };
 const RECIPE_AI = { timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
@@ -131,7 +133,21 @@ function fitForStorage(data, log) {
 // --- Logger (SSE Aware for Batched Plan) ---
 function createLogger(run_id, responseStream = null) {
     const logs = [];
-    
+
+    // Vercel keeps 256 entries of a run, and a week's plan has more lines than that. So what's said within a second goes out
+    // as one.
+    let lines = [], timer = null;
+    const flush = () => {
+        clearTimeout(timer);
+        timer = null;
+        if (lines.length > 0) console.log(lines.join('\n'));
+        lines = [];
+    };
+    const print = (line) => {
+        lines.push(line);
+        timer = timer || setTimeout(flush, SECOND);
+    };
+
     /**
      * Writes a Server-Sent Event (SSE) to the response stream.
      * CHANGE 2: Make `writeSseEvent` resilient to disconnection
@@ -184,15 +200,15 @@ function createLogger(run_id, responseStream = null) {
             writeSseEvent('log_message', logEntry);
 
             // Also log to console for server visibility
-             const time = new Date(logEntry.timestamp).toLocaleTimeString('en-AU', { hour12: false, timeZone: 'Australia/Brisbane' });
-             console.log(`${time} [${logEntry.level}] [${logEntry.tag}] ${logEntry.message}`);
+             const time = new Date(logEntry.timestamp).toLocaleTimeString('en-AU', { hour12: false, timeZone: 'Australia/Brisbane' }) + logEntry.timestamp.slice(19, 23); // with the ms
+             print(`${time} [${logEntry.level}] [${logEntry.tag}] ${logEntry.message}`);
              // Only log data blobs for non-debug or high-severity levels
              if (data && (level !== 'DEBUG' || ['ERROR', 'CRITICAL', 'WARN'].includes(level))) {
                  try {
                      // Truncate long strings within data for console logging
-                     const truncatedData = JSON.stringify(data, (k, v) => typeof v === 'string' && v.length > 150 ? v.substring(0, 150) + '...' : v, 2);
-                     console.log("  Data:", truncatedData.length > 500 ? truncatedData.substring(0, 500) + '...' : truncatedData);
-                 } catch { console.log("  Data: [Serialization Error]"); }
+                     const truncatedData = JSON.stringify(data, (k, v) => typeof v === 'string' && v.length > 150 ? v.substring(0, 150) + '...' : v);
+                     print(`  Data: ${truncatedData.length > 2000 ? truncatedData.substring(0, 2000) + '...' : truncatedData}`);
+                 } catch { print("  Data: [Serialization Error]"); }
              }
             return logEntry;
         } catch (error) {
@@ -239,7 +255,7 @@ function createLogger(run_id, responseStream = null) {
     };
 
     // [FIX] Explicitly define getLogs as a function returning the logs array
-    return { log, getLogs: () => logs, sendError, sendFinalData, sendEvent };
+    return { log, flush, getLogs: () => logs, sendError, sendFinalData, sendEvent };
 }
 // --- End Logger ---
 
@@ -387,6 +403,9 @@ function listFoods(dayPlans, facts) {
     return [...foods.values()].map(food => ({ ...food, dayRefs: [...food.dayRefs] }));
 }
 
+/** The number a shop has for a product, which its label is asked for with. The searches of before only have it in the link. */
+const idAt = (store, shop, product) => product && (product.product_id || (shop?.open && productIdIn(store, product.url)));
+
 /**
  * Buys one food and reads its label. The app hears about each step.
  * @param {object} food - From addSearchTerms, with how much of it the plan needs
@@ -416,8 +435,7 @@ async function shopForFood(food, { looking, store, shop, table, log, sendEvent, 
     if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });
 
     let facts = table;
-    // A product from the searches of before has its number in the link
-    const id = product?.product_id || (product && shop?.open && productIdIn(store, product.url));
+    const id = idAt(store, shop, product);
     if (id && !isOver()) {
         try {
             const label = await shop.label({ id, size: product.size }, food.dayRefs[0]), read = readFacts(label, table, product.name);
@@ -554,7 +572,7 @@ module.exports = async (request, response) => {
     response.setHeader('X-Cheffy-Run-Id', run_id);
     response.setHeader('Access-Control-Expose-Headers', 'X-Cheffy-Run-Id');
 
-    const { log, sendError, sendFinalData, sendEvent } = createLogger(run_id, response);
+    const { log, flush, sendError, sendFinalData, sendEvent } = createLogger(run_id, response);
     const record = keepRunRecord(run_id, log);
     record.running('start');
     sendEvent('plan:start', { run_id });
@@ -593,16 +611,22 @@ module.exports = async (request, response) => {
         const days = Math.min(7, Math.max(1, parseInt(formData.days, 10) || 7));
         const models = modelsFor(preferredModel, log);
         const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3);
-        log(`Planning ${days} days with ${models.join(', then ')}.`, 'INFO', 'SYSTEM');
+        log(`Planning ${days} days with ${models.join(', then ')}. Run ${run_id}`, 'INFO', 'SYSTEM');
 
         // The shop's categories are looked up while the meals are chosen, and so are the foods of each day that has its meals.
         // Two days can have another word for the same food: penne and spaghetti are both pasta. The first to come in counts.
         const isLate = () => Date.now() > giveUpAt, isOver = () => Date.now() > giveUpAt + LABELS_AFTER;
         shop = openShop(store, { log, isOver });
         const ready = shop?.start().catch(() => {}), before = { failures: 0, inTurn: inTurns(SEARCHES_AT_ONCE) }, looking = new Map();
+        // One day can take the AI twice as long as another. While that's going on, the labels are read that will be needed for sure.
+        const readAhead = ({ products }, food) => {
+            if (days === 1 || shop?.calls?.left < PLENTY_OF_CALLS) return null;
+            const product = certainChoice(products, food.totalGramsRequired, days), id = idAt(store, shop, product);
+            return id && shop.label({ id, size: product.size }, food.dayRefs[0]);
+        };
         const startLooking = (foods) => addSearchTerms(foods, store).filter(food => !looking.has(food.normalizedKey)).forEach((food) => {
             const found = Promise.resolve(ready).then(() => lookFor(food, { store, log, shop, before, isLate }));
-            found.catch(() => {}); // shopForFood() deals with it
+            found.then((result) => readAhead(result, food)).catch(() => {}); // shopForFood() deals with it
             looking.set(food.normalizedKey, { name: food.originalIngredient, found });
         });
 
@@ -668,7 +692,7 @@ module.exports = async (request, response) => {
             total_items: foods.length,
             items_found: ingredients.filter(item => item.source === 'discovery').length,
             labels_used: [...facts.values()].filter(({ source }) => source === 'label').length,
-            ...(shop && { api_calls: shop.used, api_calls_left: shop.calls?.left ?? null, api_problem: shop.problem?.message ?? null, api_ms: shop.times.join(' ') })
+            ...(shop && { api_calls: shop.used, api_calls_left: shop.calls?.left ?? null, api_problem: shop.problem?.message ?? null, api_ms: shop.times })
         });
         sendFinalData(plan);
         await record.finish('complete', fitForStorage(plan, log));
@@ -679,6 +703,7 @@ module.exports = async (request, response) => {
         sendError(error.message, code);
         await Promise.all([record.finish('failed', { error: error.message, code }), shop?.leave()]);
     } finally {
+        flush(); // Vercel may stop everything once the response has ended
         if (!response.writableEnded) {
             try { response.end(); } catch { /* the app is gone */ }
         }

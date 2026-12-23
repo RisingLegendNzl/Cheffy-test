@@ -115,6 +115,26 @@ const listOf = (value) => (Array.isArray(value) ? value : String(value || '').sp
 const unique = (words) => { const seen = new Set(); return words.filter((word) => !seen.has(word.toLowerCase()) && seen.add(word.toLowerCase())); };
 
 /**
+ * Now and then a shop has g and mg mixed up in one of its columns: Coles says 54 mg of sodium for a 170 g tub of yoghurt, and
+ * 32 g for 100 g of it. The other rows show how the columns should compare. In one that's a thousand times off, the wrong amount
+ * is the one that makes no sense in the unit it's usually printed in: too much sodium, or too little protein.
+ * @param {object|null} label - From here, or kept from before this was looked at
+ */
+function withUnitsRight(label) {
+  const compared = (label?.nutrients || []).filter(({ per100, perServing }) => per100 > 0 && perServing > 0).map((row) => ({ row, times: row.perServing / row.per100 }));
+  if (compared.length < 3) return label;
+  const usual = compared.map(({ times }) => times).sort((a, b) => a - b)[Math.floor(compared.length / 2)];
+  const right = new Map();
+  for (const { row, times } of compared) {
+    const off = Math.log10(times / usual); // 3 when the serving's amount is a thousand times too large next to the other, -3 when it's too small
+    if (Math.abs(Math.abs(off) - 3) > 0.2 || !NUTRIENTS.some(({ id, unit }) => id === row.id && unit === row.unit)) continue;
+    const column = (off > 0) === (row.unit === 'mg') ? 'perServing' : 'per100';
+    right.set(row, { ...row, [column]: round(row[column] * (row.unit === 'mg' ? 0.001 : 1000)) });
+  }
+  return right.size > 0 ? { ...label, nutrients: label.nutrients.map((row) => right.get(row) || row) } : label;
+}
+
+/**
  * Puts a label together.
  * @param {object[]} rows - [{ name, part, per100, perServing, daily }], with amounts as amountOf() takes them
  * @param {{ serving: string, servings: number, size: string }} about - size: the pack's, for when the serving doesn't say g or ml
@@ -153,12 +173,13 @@ function labelFrom(rows, { serving, servings, size, ...rest }) {
   }
   known.sort((a, b) => NUTRIENTS.findIndex(({ id }) => id === a.id) - NUTRIENTS.findIndex(({ id }) => id === b.id));
 
-  const printedFor = one && rows.some((row) => amountOf(row.per100) && amountOf(row.perServing)) ? amountOfNumbers(known, serving) : null;
+  const { nutrients: right } = withUnitsRight({ nutrients: known });
+  const printedFor = one && rows.some((row) => amountOf(row.per100) && amountOf(row.perServing)) ? amountOfNumbers(right, serving) : null;
   const words = { ingredients: String(rest.ingredients || '').replace(/\s+/g, ' ').trim().slice(0, 1500), contains: unique(listOf(rest.contains)), mayContain: unique(listOf(rest.mayContain)), claims: unique(listOf(rest.claims)).slice(0, 16) };
   if (known.length === 0 && !words.ingredients && words.contains.length === 0) return null; // nothing on it
   return {
     serving: tidyServing(serving), servings: servings > 0 ? Number(servings) : null, per: printedFor?.per || per,
-    nutrients: [...known, ...others],
+    nutrients: [...right, ...others],
     ...words,
     stars: rest.stars > 0 && rest.stars <= 5 ? Number(rest.stars) : null,
   };
@@ -219,4 +240,4 @@ function numbersOn(label) {
   return { kcal: energy / KJ_PER_KCAL, protein, fat, carbs };
 }
 
-module.exports = { readColesLabel, readWoolworthsLabel, numbersOn, madeUpFrom, KJ_PER_KCAL };
+module.exports = { readColesLabel, readWoolworthsLabel, withUnitsRight, numbersOn, madeUpFrom, KJ_PER_KCAL };

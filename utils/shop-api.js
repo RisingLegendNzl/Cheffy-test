@@ -244,4 +244,4 @@ function productIdIn(store, url) {
   return found ? Number(found[1]) : null;
 }
 
-module.exports = { hasApi, categoriesOf, searchShop, openCategory, labelOf, productIdIn, fullName, toProduct, tidyCategories, ShopError, NOT_FOOD };
+module.exports = { hasApi, categoriesOf, searchShop, openCategory, labelOf, productIdIn, fullName, toProduct, tidyCategories, ShopError, NOT_FOOD, APART_MS };

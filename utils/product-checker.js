@@ -38,7 +38,7 @@ const { isLookalike } = require('./loose-produce');
  * @returns {{ pass: boolean, score: number, reason?: string, plain?: boolean }} reason: why it failed. plain: a pass whose name has no other food or dish in it
  */
 function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
-  const productNameLower = (product.product_name || '').toLowerCase();
+  let productNameLower = (product.product_name || '').toLowerCase();
   if (!productNameLower) return { pass: false, score: 0 };
 
   if (!ingredientData || !ingredientData.originalIngredient) {
@@ -52,7 +52,9 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
     targetSize,
     allowedCategories = [],
   } = ingredientData;
-  const rules = rulesFor(ingredientData);
+  const rules = rulesFor(ingredientData), canned = CANNED.test(originalIngredient);
+  // Most cans say "Chick Peas". As two words they'd be behind the dried chickpeas.
+  if (canned) productNameLower = productNameLower.replace(/\bchick[- ](?=peas?\b)/g, 'chick');
   const named = sameWords(productNameLower);
 
   const prefix = `Checklist [${originalIngredient}] → "${product.product_name}"`;
@@ -99,7 +101,12 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
     return fail('not the fruit or veg itself');
   }
 
-  // 7. Size check (skip for produce/fruit/veg)
+  // 7. A bag of dried ones for something that's canned. The name doesn't say, but no can is that large.
+  if (canned && !/\d\s*x\s*\d/i.test(product.product_size || '') && parseSize(product.product_size)?.value > LARGEST_CAN) {
+    return fail(`too large for a can: ${product.product_size}`);
+  }
+
+  // 8. Size check (skip for produce/fruit/veg)
   const isProduceOrFruit = allowedCategories.some(c => ['fruit', 'produce', 'veg'].includes(c));
   if (!isProduceOrFruit) {
     const productSizeParsed = parseSize(product.product_size);
@@ -347,6 +354,8 @@ function unitPrice(price, size) {
   const amount = parseSize(size)?.value;
   return price > 0 && amount > 0 ? price / amount * 100 : price;
 }
+
+const CANNED = /\b(?:canned|tinned)\b/i, LARGEST_CAN = 900; // g or ml
 
 const PANTRY_CATS = ['pantry', 'grains', 'canned', 'spreads', 'condiments', 'drinks'];
 

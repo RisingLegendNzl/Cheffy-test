@@ -186,7 +186,7 @@ function getFallbackNutrition(query, log = console.log) {
     },
     fieldMappingUsed: null,
     fallbackReason: fallback.description || 'All external lookups failed.',
-  });
+  }, log);
   
   log(`[NUTRI] FALLBACK USED for '${query}' (category: ${category}, key: ${normalizedKey})`, 'WARN', 'FALLBACK');
   
@@ -287,8 +287,11 @@ async function cacheSet(key, val, ttl) {
  * Generates a structured JSON log for easy parsing and ingestion.
  * @param {string} tag - The log event tag (e.g., 'NUTRITION_LOOKUP', 'KEY_NORMALIZATION')
  * @param {object} fields - The data fields to include in the log.
+ * @param {function} [log] - The lookup's logger. One with a logger of its own, like a plan, goes without these: Vercel only
+ *   keeps so many entries per run.
  */
-function structuredLog(tag, fields) {
+function structuredLog(tag, fields, log = console.log) {
+  if (log !== console.log) return;
   try {
     const logOutput = JSON.stringify({
       logTag: tag,
@@ -432,7 +435,7 @@ function lookupHotPath(normalizedKey, log = console.log) {
       },
       fieldMappingUsed: { kcal: 'calories', protein: 'protein', fat: 'fat', carbs: 'carbs' },
       fallbackReason: null,
-    });
+    }, log);
     
     return result;
   }
@@ -533,7 +536,7 @@ function lookupCanonical(query, log = console.log) {
     },
     fieldMappingUsed: { kcal: 'kcal_per_100g', protein: 'protein_g_per_100g', fat: 'fat_g_per_100g', carbs: 'carb_g_per_100g' },
     fallbackReason: null,
-  });
+  }, log);
   
   return transformCanonToOutput(canonData, matchedKey);
 }
@@ -882,7 +885,7 @@ async function lookupIngredientNutrition(ingredientKey, log = console.log) {
     synonymLookupAttempted: true, 
     synonymMatchFound: null,
     finalLookupKey: finalLookupKey,
-  });
+  }, log);
 
   // Increment total queries (counted here for ingredient-centric flow)
   pipelineStats.totalQueries++;
@@ -902,7 +905,7 @@ async function lookupIngredientNutrition(ingredientKey, log = console.log) {
           synonymLookupAttempted: true,
           synonymMatchFound: out.matchedKey,
           finalLookupKey: out.matchedKey,
-        });
+        }, log);
     }
     if (out && out.source === 'CANON') out.source = 'canonical'; // Normalize source name
   }
