@@ -2,6 +2,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { getFirestore, doc, setDoc, getDoc } from 'firebase/firestore';
 import usePlanPersistence from './usePlanPersistence';
+import { getUnitsToBuy } from '../helpers/packs';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
 import {
     cachePlan,
@@ -331,11 +332,10 @@ const useAppLogic = ({
     const recalculateTotalCost = useCallback((currentResults) => {
         let newTotal = 0;
         Object.values(currentResults).forEach(item => {
-            const qty = item.userQuantity || 1;
             if (item.source === 'discovery' && item.allProducts && item.currentSelectionURL) {
                 const selected = item.allProducts.find(p => p && p.url === item.currentSelectionURL);
                 if (selected?.price) {
-                    newTotal += selected.price * qty;
+                    newTotal += selected.price * getUnitsToBuy(item, selected);
                 }
             }
         });

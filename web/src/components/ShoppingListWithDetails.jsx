@@ -34,6 +34,7 @@ import {
 import IngredientCard from './IngredientCard';
 import ProductDetailModal from './ProductDetailModal';
 import { formatIngredientName } from '../helpers/humanize';
+import { getUnitsToBuy } from '../helpers/packs';
 
 // ── Helper: resolve the "selected" product from a result object ──────────
 // Priority: currentSelectionURL match → selectedIndex → first product
@@ -115,7 +116,12 @@ const ShoppingListWithDetails = ({
         }
       }
 
-      const size = selectedProduct?.product_size || selectedProduct?.size || null;
+      const packSize = selectedProduct?.product_size || selectedProduct?.size || null;
+
+      // Show the cost of every pack needed, so the list adds up to the total
+      const units = getUnitsToBuy(result, selectedProduct);
+      if (price !== null) price *= units;
+      const size = units > 1 ? `${units} × ${packSize || 'pack'}` : packSize;
 
       const cheapest = allProducts.reduce((best, current) => {
         if (!current) return best;
@@ -202,7 +208,7 @@ const ShoppingListWithDetails = ({
       currentSelection,
       absoluteCheapestProduct: cheapest,
       substitutes,
-      currentQuantity: freshResult.userQuantity || 1,
+      currentQuantity: getUnitsToBuy(freshResult, currentSelection),
     };
   }, [selectedProductModal, results]);
 

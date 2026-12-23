@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { formatIngredientName } from '../helpers/humanize';
+import { parsePackSize } from '../helpers/packs';
 
 const MODAL_Z = 9998;
 
@@ -158,13 +159,9 @@ const ProductDetailModal = ({
 
   // e.g. $3.00 for "1.5kg" → "$0.20/100g". Null when the size has no weight or volume ("each").
   const getPricePer100 = (price, size) => {
-    const match = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b/i.exec(size || '');
-    if (price === null || !match) return null;
-    const unit = match[3].toLowerCase();
-    const isWeight = unit === 'kg' || unit === 'g';
-    const amount = Number(match[1] || 1) * Number(match[2]) * (unit === 'kg' || unit === 'l' ? 1000 : 1);
-    if (!(amount > 0)) return null;
-    return `$${((price / amount) * 100).toFixed(2)}/100${isWeight ? 'g' : 'ml'}`;
+    const pack = parsePackSize(size);
+    if (price === null || !pack) return null;
+    return `$${((price / pack.amount) * 100).toFixed(2)}/100${pack.unit}`;
   };
 
   const totalGrams = result?.totalGramsRequired || 0;
