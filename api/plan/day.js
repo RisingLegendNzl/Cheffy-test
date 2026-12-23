@@ -29,6 +29,7 @@ const { buildLLMRequest, parseLLMResponse, detectProvider, validateChefRecipeSha
 const { generateFallbackQueries } = require('../../utils/ingredient-preprocessor');
 const { cleanIngredientBatch } = require('../../utils/ingredient-query-cleaner');
 const { runEnhancedChecklist, chooseProduct } = require('../../utils/product-checker');
+const { looseSearch, looseTerms } = require('../../utils/loose-produce');
 const { GROCERY_OPTIMIZER_SYSTEM_PROMPT: ENHANCED_GROCERY_PROMPT } = require('../../utils/grocery-prompts');
 
 // --- [NEW] Match Tracing Integrations (V13.2) ---
@@ -1044,7 +1045,7 @@ module.exports = async (request, response) => {
                     const qw = (ingredient.wideQuery && ingredient.wideQuery.trim()) ? ingredient.wideQuery : synthWide(ingredient, store);
                     
                     // --- [PERF] Define queries in order, but logic will control execution ---
-                    const queriesToTry = [ { type: 'tight', query: qt }, { type: 'normal', query: qn }, { type: 'wide', query: qw } ].filter(q => q.query && q.query.trim());
+                    const queriesToTry = [ { type: 'loose', query: looseSearch(ingredientKey, store) }, { type: 'tight', query: qt }, { type: 'normal', query: qn }, { type: 'wide', query: qw } ].filter(q => q.query && q.query.trim());
                     
                     log(`[${ingredientKey}] Queries: Tight (${qt ? (ingredient.tightQuery ? 'AI' : 'Synth') : 'N/A'}), Normal (AI), Wide (${qw ? (ingredient.wideQuery ? 'AI' : 'Synth') : 'N/A'})`, 'DEBUG', 'MARKET_RUN');
                     
@@ -1098,14 +1099,17 @@ module.exports = async (request, response) => {
                                     product: { 
                                         name: rawProduct.product_name, brand: rawProduct.product_brand, price: rawProduct.current_price, 
                                         size: rawProduct.product_size, url: rawProduct.url, barcode: rawProduct.barcode, 
-                                        unit_price_per_100: calculateUnitPrice(rawProduct.current_price, rawProduct.product_size) 
+                                        unit_price_per_100: calculateUnitPrice(rawProduct.current_price, rawProduct.product_size),
+                                        ...looseTerms(rawProduct, ingredientKey, checklistResult.plain) // by the piece or by weight
                                     }, 
                                     score: checklistResult.score // Use the score from checklist
                                 });
                             }
                         }
                         
-                        const filteredProducts = applyPriceOutlierGuard(validProductsOnPage, log, ingredientKey);
+                        // Without the shop's name a search finds all sorts, so only the fruit or veg itself counts there
+                        const candidates = type === 'loose' ? validProductsOnPage.filter(p => p.score >= SKIP_STRONG_MATCH_THRESHOLD) : validProductsOnPage;
+                        const filteredProducts = applyPriceOutlierGuard(candidates, log, ingredientKey);
                         currentAttemptLog.foundCount = filteredProducts.length;
                         attemptRecorder.finalize(filteredProducts.length > 0 ? 'success' : 'no_match_post_filter', filteredProducts.length);
 
@@ -1125,7 +1129,7 @@ module.exports = async (request, response) => {
                             });
 
                             if (result.allProducts.length > 0) {
-                                 const foundProduct = chooseProduct(result.allProducts);
+                                 const foundProduct = chooseProduct(result.allProducts, ingredient.totalGramsRequired);
                                  
                                  result.currentSelectionURL = foundProduct.url;
                                  result.source = 'discovery';
@@ -1141,8 +1145,8 @@ module.exports = async (request, response) => {
 
                                  // --- [PERF] Ladder Logic Stop Conditions ---
                                  // 1. Strong tight match
-                                 if (type === 'tight' && currentBestScore >= SKIP_STRONG_MATCH_THRESHOLD) {
-                                     log(`[${ingredientKey}] Skip heuristic hit (Strong tight match).`, 'INFO', 'MARKET_RUN');
+                                 if ((type === 'loose' || type === 'tight') && currentBestScore >= SKIP_STRONG_MATCH_THRESHOLD) {
+                                     log(`[${ingredientKey}] Skip heuristic hit (Strong ${type} match).`, 'INFO', 'MARKET_RUN');
                                      break; 
                                  }
                                  // 2. Any valid 'normal' match
@@ -1192,7 +1196,7 @@ module.exports = async (request, response) => {
                                         };
                                         // [MODIFIED V13.1] Use Enhanced Checklist with Trace
                                         const checkResult = tracedScoring(runEnhancedChecklist, enrichedProduct, ingredient, log, fbAttemptRecorder);
-                                        return checkResult.pass ? { product: enrichedProduct, score: checkResult.score } : null;
+                                        return checkResult.pass ? { product: { ...enrichedProduct, ...looseTerms(p, ingredientKey, checkResult.plain) }, score: checkResult.score } : null;
                                     }).filter(Boolean);
                                     
                                     fbAttemptRecorder.finalize(validProducts.length > 0 ? 'success' : 'no_match_post_filter', validProducts.length);
@@ -1213,7 +1217,7 @@ module.exports = async (request, response) => {
                                         });
                                         
                                         if (result.allProducts.length > 0) {
-                                            const foundProduct = chooseProduct(result.allProducts);
+                                            const foundProduct = chooseProduct(result.allProducts, ingredient.totalGramsRequired);
                                             
                                             result.currentSelectionURL = foundProduct.url;
                                             result.source = 'discovery';

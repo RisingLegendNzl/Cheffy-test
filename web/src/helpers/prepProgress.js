@@ -22,7 +22,7 @@ export function applyPrepEvent(prep, type, data) {
       return setItem(data.key, { status: 'finding' });
     case 'ingredient:priced': {
       if (!data.found) return setItem(data.key, { status: 'missing' });
-      const packs = getUnitsToBuy({ totalGramsRequired: data.needed }, { size: data.size });
+      const packs = getUnitsToBuy({ totalGramsRequired: data.needed }, data);
       return setItem(data.key, { status: 'found', cost: data.price > 0 ? data.price * packs : null });
     }
     case 'recipe:written':

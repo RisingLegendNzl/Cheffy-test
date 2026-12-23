@@ -5,7 +5,7 @@
 import React, { useState, useMemo } from 'react';
 import ProductDetailModal from './ProductDetailModal';
 import { formatIngredientName } from '../helpers/humanize';
-import { getUnitsToBuy } from '../helpers/packs';
+import { describeUnits, getUnitsToBuy, isSingle } from '../helpers/packs';
 import { Icon, Snap, Tape, Ticket } from '../prep/pieces';
 
 // Priority: currentSelectionURL match → selectedIndex → first product
@@ -103,9 +103,6 @@ const ShoppingListWithDetails = ({
     const rawPrice = parseFloat(selectedProduct?.product_price ?? selectedProduct?.price);
     const price = Number.isNaN(rawPrice) ? null : rawPrice * units;
 
-    const packSize = selectedProduct?.product_size || selectedProduct?.size || null;
-    const size = !selectedProduct ? '' : !packSize ? countOf(units, 'pack') : /^each$/i.test(packSize) ? `${units} each` : `${units} × ${packSize}`;
-
     const grams = Math.round(result.totalGramsRequired || 0);
 
     return {
@@ -114,7 +111,8 @@ const ShoppingListWithDetails = ({
       name: formatIngredientName(item.originalIngredient) || 'Unknown',
       price,
       units: selectedProduct ? units : 0,
-      size,
+      loose: isSingle(selectedProduct),
+      size: selectedProduct ? describeUnits(units, selectedProduct) : '',
       need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${result.requested_unit || result.targetSize?.unit || 'g'}` : '',
       aisle: aisleOf(item.category),
     };
@@ -124,7 +122,8 @@ const ShoppingListWithDetails = ({
     .map((name) => ({ name, items: products.filter((p) => p.aisle === name) }))
     .filter((aisle) => aisle.items.length > 0), [products]);
 
-  const packs = products.reduce((sum, p) => sum + p.units, 0);
+  const packs = products.reduce((sum, p) => sum + (p.loose ? 0 : p.units), 0);
+  const pieces = products.reduce((sum, p) => sum + (p.loose ? p.units : 0), 0);
 
   const modalProductData = useMemo(() => {
     if (!openKey) return null;
@@ -176,7 +175,7 @@ const ShoppingListWithDetails = ({
       <section aria-label="Total" className="ps-enamel ps-till">
         <div className="ps-pane-box">
           <b>{money(totalCost)}</b>
-          <span>{countOf(products.length, 'item')}, {countOf(packs, 'pack')}</span>
+          <span>{countOf(products.length, 'item')}, <span className="ps-nowrap">{countOf(packs, 'pack')}{pieces > 0 && `, ${pieces} loose`}</span></span>
         </div>
         <div className="ps-till-acts">
           <Snap icon="copy" size={20} label="Copy list" onClick={handleCopyList} />

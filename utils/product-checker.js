@@ -18,7 +18,8 @@
 
 'use strict';
 
-const { isPreparedProduct, isWholeFood } = require('./ingredient-query-cleaner');
+const { isPreparedProduct, isWholeFood, localName } = require('./ingredient-query-cleaner');
+const { isLookalike } = require('./loose-produce');
 
 // ============================================================================
 // SCORING
@@ -32,7 +33,7 @@ const { isPreparedProduct, isWholeFood } = require('./ingredient-query-cleaner')
  * @param {object} ingredientData - LLM output { originalIngredient, requiredWords, negativeKeywords, targetSize, allowedCategories, _cleanName?, _isWholeFood? }
  * @param {function} log - Logger
  * @param {object} [ctx] - Extra context: { bannedKeywords, pantryCategories }
- * @returns {{ pass: boolean, score: number }}
+ * @returns {{ pass: boolean, score: number, plain?: boolean }} plain: a pass whose name has no other food or dish in it
  */
 function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
   const productNameLower = (product.product_name || '').toLowerCase();
@@ -95,7 +96,13 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
     return { pass: false, score: 0 };
   }
 
-  // 6. Size check (skip for produce/fruit/veg)
+  // 6. Seeds, sunscreen or soft drink for a fruit or veg
+  if (isLookalike(product, originalIngredient)) {
+    log(`${prefix}: FAIL (Not the fruit or veg itself)`, 'DEBUG', 'CHECKLIST');
+    return { pass: false, score: 0 };
+  }
+
+  // 7. Size check (skip for produce/fruit/veg)
   const isProduceOrFruit = allowedCategories.some(c => ['fruit', 'produce', 'veg'].includes(c));
   if (!isProduceOrFruit) {
     const productSizeParsed = parseSize(product.product_size);
@@ -111,7 +118,7 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 
   // Token overlap — how many ingredient words appear in product name? Weighs enough that tinned "Pink
   // Salmon" stays behind "Salmon Fillets" when fillets are what's needed.
-  const cleanName = (_cleanName || originalIngredient || '').toLowerCase().replace(/_/g, ' ');
+  const cleanName = localName((_cleanName || originalIngredient || '').toLowerCase().replace(/_/g, ' '));
   const ingredientTokens = cleanName.split(/\s+/).filter(w => w.length > 2);
   const productTokens = productNameLower.split(/\s+/);
 
@@ -140,27 +147,36 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 
   // Bonus: product name starts with store name + ingredient (exact prefix match)
   const storePrefixed = productNameLower.startsWith(cleanName) ||
-    productNameLower.replace(/^(woolworths|coles)\s+/, '').startsWith(cleanName);
+    productNameLower.replace(/^(woolworths|coles|the odd bunch)\s+/, '').startsWith(cleanName);
   if (storePrefixed && others.length === 0) score += 0.10;
 
   score = Math.min(1.0, Math.max(0, score));
 
   log(`${prefix}: PASS (score=${score.toFixed(3)}${others.length > 0 ? `, also names ${others.join(', ')}` : ''})`, 'DEBUG', 'CHECKLIST');
-  return { pass: true, score };
+  return { pass: true, score, plain: others.length === 0 };
 }
 
 
 /**
- * Picks the product to buy: the cheapest per 100g among the closest matches.
+ * Picks the product to buy: the cheapest per 100g among the closest matches. If any of those is sold loose,
+ * it's the cheapest way to get the amount needed instead, or a plan with one orange in it buys a 3kg bag.
  *
- * @param {object[]} products - Products that passed, each with _matchScore and unit_price_per_100
+ * @param {object[]} products - Products that passed, each with _matchScore, unit_price_per_100, and pack_grams if sold loose
+ * @param {number} needed - Grams the plan needs
  */
-function chooseProduct(products) {
-  const score = p => p._matchScore ?? 0, price = p => p.unit_price_per_100 ?? Infinity;
+function chooseProduct(products, needed) {
+  const score = p => p._matchScore ?? 0;
   const best = Math.max(...products.map(score));
-  return products
-    .filter(p => best - score(p) <= 0.1 + 1e-9)
-    .reduce((chosen, p) => (price(p) < price(chosen) ? p : chosen));
+  const close = products.filter(p => best - score(p) <= 0.1 + 1e-9);
+  const price = close.some(p => p.pack_grams) ? p => costToBuy(p, needed) : p => p.unit_price_per_100 ?? Infinity;
+  return close.reduce((chosen, p) => (price(p) < price(chosen) ? p : chosen));
+}
+
+/** What enough of a product costs. The app counts packs and pieces the same way: see getUnitsToBuy in web/src/helpers/packs.js. */
+function costToBuy(product, needed) {
+  const grams = product.pack_grams || parseSize(product.size)?.value;
+  const units = grams ? Math.ceil((needed || 0) / grams - (product.size === 'each' ? 0.25 : 0)) : 1;
+  return (product.price || Infinity) * Math.max(1, units);
 }
 
 
@@ -188,11 +204,11 @@ const FOOD_WORDS = new Set(`
   chicken beef pork lamb turkey duck bacon ham salami chorizo sausage prawn salmon tuna egg tofu
   cheese ricotta feta parmesan mozzarella cheddar brie camembert halloumi bocconcini butter cream milk yogurt
   salad soup sauce paste puree relish chutney jam spread dip hummus mayonnaise aioli dressing gravy stock broth seasoning rub
-  marinade marinated seasoned flavoured crumbed battered tempura glazed stuffed loaded smoked pickled
-  pie pastry quiche pizza lasagne cannelloni ravioli agnolotti tortellini gnocchi gratin bake casserole curry stew risotto
+  marinade marinated seasoned flavoured crumbed battered tempura glazed stuffed loaded smoked pickled pickle
+  pie tart turnover strudel danish crumble bun pastry quiche frittata fritter rosti croquette samosa coleslaw pizza lasagne cannelloni ravioli agnolotti tortellini gnocchi gratin bake casserole curry stew risotto
   burger patty nugget schnitzel kiev tender finger bite meatball rissole kebab skewer roast fry wedge chip crisp mash puff
-  sandwich wrap roll croissant dumpling loaf cake cheesecake muffin biscuit cookie cracker flake bar lunette swirl
-  juice smoothie shake cordial drink beer ice oil vinegar powder kit mix medley
+  sandwich wrap roll scroll croissant dumpling loaf cake cheesecake custard muffin biscuit cookie cracker flake bar lunette swirl
+  jelly sorbet gelato lolly candy juice smoothie shake cordial drink beer ice oil vinegar powder kit mix medley
 `.trim().split(/\s+/).flatMap(word => [foodName(word), foodName(`${word}s`)]));
 
 /** Foods that go without saying: feta is a cheese, so "Feta Cheese" is still plain feta. */

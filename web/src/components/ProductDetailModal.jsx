@@ -1,11 +1,11 @@
 // web/src/components/ProductDetailModal.jsx
-// One item on the shopping list: how much is needed, how many packs, the product chosen and the other
+// One item on the shopping list: how much is needed, how many to buy, the product chosen and the other
 // products that would do. Choosing another product keeps the page open so the change can be seen.
 
 import React, { useState } from 'react';
 import { ExternalLink, Minus, Plus } from 'lucide-react';
 import { formatIngredientName } from '../helpers/humanize';
-import { parsePackSize } from '../helpers/packs';
+import { isSingle, parsePackSize, unitName } from '../helpers/packs';
 import { Icon, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
 
@@ -18,21 +18,24 @@ const getPrice = (p) => {
 };
 const getSize = (p) => p?.size || p?.product_size || p?.package_size || null;
 
-// e.g. $3.00 for "1.5kg" → "$0.20 per 100g". Null when the size has no weight or volume ("each").
-const getPricePer100 = (price, size) => {
-  const pack = parsePackSize(size);
-  if (price === null || !pack) return null;
-  return `$${((price / pack.amount) * 100).toFixed(2)} per 100${pack.unit}`;
+// e.g. $3.00 for "1.5kg" → "$0.20 per 100g", and $0.57 for "each" → "About 120g each, $0.48 per 100g".
+// Null when nothing says what it weighs.
+const getPricePer100 = (price, product) => {
+  const pack = parsePackSize(getSize(product));
+  const { amount, unit } = pack || { amount: product.pack_grams, unit: 'g' };
+  if (price === null || !amount) return null;
+  const per100 = `$${((price / amount) * 100).toFixed(2)} per 100${unit}`;
+  return pack ? per100 : `About ${amount}g${isSingle(product) ? ' each' : ''}, ${per100}`;
 };
 
 const ProductFacts = ({ product, best }) => {
-  const price = getPrice(product), size = getSize(product), per100 = getPricePer100(price, size);
+  const price = getPrice(product), size = getSize(product), per100 = getPricePer100(price, product);
   return (
     <div className="ps-product-facts">
       {price !== null && <Ticket>${price.toFixed(2)}</Ticket>}
       {size && <span className="ps-item-packs">{size}</span>}
       {per100 && <span className="ps-product-per">{per100}</span>}
-      {best && <span className="ps-tag" style={{ background: 'var(--ps-basil)', color: '#fff' }}>Cheapest</span>}
+      {best && <span className="ps-tag" style={{ background: 'var(--ps-basil)', color: '#fff' }}>Cheapest per 100g</span>}
     </div>
   );
 };
@@ -64,7 +67,8 @@ const ProductDetailModal = ({
   const unitPrice = getPrice(currentSelection);
   const totalCost = unitPrice !== null ? unitPrice * currentQuantity : null;
   const isBest = (product) => Boolean(absoluteCheapestProduct && product?.url === absoluteCheapestProduct.url);
-  const setPacks = (count) => onQuantityChange && onQuantityChange(normalizedKey, count);
+  const setUnits = (count) => onQuantityChange && onQuantityChange(normalizedKey, count);
+  const unit = unitName(currentSelection, 1), units = unitName(currentSelection);
 
   return (
     <Sheet label={name} onClose={onClose} zIndex={MODAL_Z} title={<h2 className="ps-sheet-title">Product details</h2>}>
@@ -84,11 +88,11 @@ const ProductDetailModal = ({
             </section>
 
             <div className="ps-card ps-row" style={{ padding: '9px 10px 9px 16px' }}>
-              <p className="ps-label-text">Packs to buy</p>
+              <p className="ps-label-text">{units[0].toUpperCase() + units.slice(1)} to buy</p>
               <div className="ps-count">
-                <button type="button" className="ps-step-btn" aria-label="One pack fewer" disabled={currentQuantity <= 1} onClick={() => setPacks(Math.max(1, currentQuantity - 1))}><Minus size={20} /></button>
+                <button type="button" className="ps-step-btn" aria-label={`One ${unit} fewer`} disabled={currentQuantity <= 1} onClick={() => setUnits(Math.max(1, currentQuantity - 1))}><Minus size={20} /></button>
                 <b role="status">{currentQuantity}</b>
-                <button type="button" className="ps-step-btn" aria-label="One pack more" onClick={() => setPacks(currentQuantity + 1)}><Plus size={20} /></button>
+                <button type="button" className="ps-step-btn" aria-label={`One ${unit} more`} onClick={() => setUnits(currentQuantity + 1)}><Plus size={20} /></button>
               </div>
             </div>
 

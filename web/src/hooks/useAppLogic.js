@@ -962,7 +962,11 @@ const useAppLogic = ({
 
     const handleSubstituteSelection = useCallback((key, newProduct) => {
         setResults(prev => {
-            const updatedItem = { ...prev[key], currentSelectionURL: newProduct.url };
+            const { userQuantity, ...item } = prev[key];
+            const before = item.allProducts?.find(p => p?.url === item.currentSelectionURL);
+            const updatedItem = { ...item, currentSelectionURL: newProduct.url };
+            // 7 loose apples isn't 7 bags of them, so for another size the count is worked out again
+            if (userQuantity && before?.size === newProduct.size) updatedItem.userQuantity = userQuantity;
             const newResults = { ...prev, [key]: updatedItem };
             recalculateTotalCost(newResults); 
             return newResults;

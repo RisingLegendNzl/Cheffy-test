@@ -50,6 +50,7 @@ const { validateDayPlan } = require('../../utils/validation');
 const { generateFallbackQueries } = require('../../utils/ingredient-preprocessor');
 const { cleanIngredientBatch } = require('../../utils/ingredient-query-cleaner');
 const { runEnhancedChecklist, chooseProduct } = require('../../utils/product-checker');
+const { looseSearch, looseTerms } = require('../../utils/loose-produce');
 const { GROCERY_OPTIMIZER_SYSTEM_PROMPT: ENHANCED_GROCERY_PROMPT } = require('../../utils/grocery-prompts');
 
 // --- [NEW] Match Tracing Integrations (V13.2) ---
@@ -1373,6 +1374,7 @@ module.exports = async (request, response) => {
                  log(`No plan details from LLM for "${aggItem.originalIngredient}". Using fallback.`, 'WARN', 'LLM');
                  return {
                      ...aggItem,
+                     totalGramsRequired: aggItem.requested_total_g,
                      category: 'misc',
                      normalQuery: `${store} ${aggItem.originalIngredient}`,
                      requiredWords: aggItem.originalIngredient.split(' ').slice(0,1),
@@ -1422,7 +1424,7 @@ module.exports = async (request, response) => {
                 const qt = (ingredient.tightQuery && ingredient.tightQuery.trim()) ? ingredient.tightQuery : synthTight(ingredient, ingredient.store); // Use ingredient.store (passed from LLM) or infer from outer scope
                 const qw = (ingredient.wideQuery && ingredient.wideQuery.trim()) ? ingredient.wideQuery : synthWide(ingredient, ingredient.store);
                 
-                const queriesToTry = [ { type: 'tight', query: qt }, { type: 'normal', query: qn }, { type: 'wide', query: qw } ].filter(q => q.query && q.query.trim());
+                const queriesToTry = [ { type: 'loose', query: looseSearch(ingredientKey, store) }, { type: 'tight', query: qt }, { type: 'normal', query: qn }, { type: 'wide', query: qw } ].filter(q => q.query && q.query.trim());
                 
                 log(`[${ingredientKey}] Queries: Tight (${qt ? (ingredient.tightQuery ? 'AI' : 'Synth') : 'N/A'}), Normal (AI), Wide (${qw ? (ingredient.wideQuery ? 'AI' : 'Synth') : 'N/A'})`, 'DEBUG', 'MARKET_RUN');
                 
@@ -1478,7 +1480,8 @@ module.exports = async (request, response) => {
                                     url: rawProduct.url, 
                                     barcode: rawProduct.barcode, 
                                     // calculateUnitPrice is module-scoped, fine
-                                    unit_price_per_100: calculateUnitPrice(rawProduct.current_price, rawProduct.product_size) 
+                                    unit_price_per_100: calculateUnitPrice(rawProduct.current_price, rawProduct.product_size),
+                                    ...looseTerms(rawProduct, ingredientKey, checklistResult.plain) // by the piece or by weight
                                 }, 
                                 score: checklistResult.score
                             });
@@ -1486,7 +1489,9 @@ module.exports = async (request, response) => {
                     }
                     
                     // log is correctly scoped here
-                    const filteredProducts = applyPriceOutlierGuard(validProductsOnPage, log, ingredientKey); 
+                    // Without the shop's name a search finds all sorts, so only the fruit or veg itself counts there
+                    const candidates = type === 'loose' ? validProductsOnPage.filter(p => p.score >= SKIP_STRONG_MATCH_THRESHOLD) : validProductsOnPage;
+                    const filteredProducts = applyPriceOutlierGuard(candidates, log, ingredientKey);
                     // Syntax Fix applied previously: (max, p => Math.max...) -> (max, p) => Math.max...
                     const currentBestScore = filteredProducts.length > 0 ? filteredProducts.reduce((max, p) => Math.max(max, p.score), 0) : 0;
                     currentAttemptLog.bestScore = currentBestScore;
@@ -1506,7 +1511,7 @@ module.exports = async (request, response) => {
                         });
 
                         if (result.allProducts.length > 0) {
-                            const foundProduct = chooseProduct(result.allProducts);
+                            const foundProduct = chooseProduct(result.allProducts, ingredient.totalGramsRequired);
 
                             result.currentSelectionURL = foundProduct.url;
                             result.source = 'discovery';
@@ -1519,8 +1524,8 @@ module.exports = async (request, response) => {
                             
                             trace.setSelection(foundProduct, 'discovery', acceptedQueryType);
 
-                            if (type === 'tight' && currentBestScore >= SKIP_STRONG_MATCH_THRESHOLD) {
-                                log(`[${ingredientKey}] Skip heuristic hit (Strong tight match).`, 'INFO', 'MARKET_RUN');
+                            if ((type === 'loose' || type === 'tight') && currentBestScore >= SKIP_STRONG_MATCH_THRESHOLD) {
+                                log(`[${ingredientKey}] Skip heuristic hit (Strong ${type} match).`, 'INFO', 'MARKET_RUN');
                                 break; 
                             }
                             if (type === 'normal') {
@@ -1572,7 +1577,7 @@ module.exports = async (request, response) => {
                                     };
                                     // [MODIFIED V13.1] Use Enhanced Checklist with Trace
                                     const checkResult = tracedScoring(runEnhancedChecklist, enrichedProduct, ingredient, log, fbAttemptRecorder);
-                                    return checkResult.pass ? { product: enrichedProduct, score: checkResult.score } : null;
+                                    return checkResult.pass ? { product: { ...enrichedProduct, ...looseTerms(p, ingredientKey, checkResult.plain) }, score: checkResult.score } : null;
                                 }).filter(Boolean);
                                 
                                 fbAttemptRecorder.finalize(validProducts.length > 0 ? 'success' : 'no_match_post_filter', validProducts.length);
@@ -1593,7 +1598,7 @@ module.exports = async (request, response) => {
                                     });
                                     
                                     if (result.allProducts.length > 0) {
-                                        const foundProduct = chooseProduct(result.allProducts);
+                                        const foundProduct = chooseProduct(result.allProducts, ingredient.totalGramsRequired);
                                         
                                         result.currentSelectionURL = foundProduct.url;
                                         result.source = 'discovery';
@@ -1652,6 +1657,7 @@ module.exports = async (request, response) => {
                 found: Boolean(product),
                 price: product?.price ?? null,
                 size: product?.size ?? null,
+                pack_grams: product?.pack_grams ?? null,
                 needed: ingredient.totalGramsRequired
             });
             return outcome;

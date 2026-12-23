@@ -1,5 +1,7 @@
 // web/src/helpers/packs.js
-// Pack sizes, and how many packs cover the amount a plan needs.
+// Pack sizes, and how many packs or pieces cover the amount a plan needs.
+
+const sizeOf = (product) => product?.size || product?.product_size || '';
 
 /**
  * Reads a pack size: "1.5kg" → { amount: 1500, unit: 'g' }, "4 x 250mL" → { amount: 1000, unit: 'ml' }.
@@ -13,13 +15,31 @@ export function parsePackSize(size) {
   return amount > 0 ? { amount, unit: unit === 'kg' || unit === 'g' ? 'g' : 'ml' } : null;
 }
 
+/** True for what's sold one at a time, like a banana or a bunch of spring onions. */
+export const isSingle = (product) => /^(1\s*)?(each|ea|bunch)$/i.test(sizeOf(product).trim());
+
 /**
- * Packs to buy: the shopper's own choice if they set one, otherwise enough packs to
- * cover the amount needed. g and ml are treated as equal. 1 when the size can't be read.
+ * Packs or pieces to buy: the shopper's own choice if they set one, otherwise enough to cover the
+ * amount needed. g and ml are treated as equal. 1 when the weight isn't known.
  */
 export function getUnitsToBuy(result, product) {
   if (result?.userQuantity) return result.userQuantity;
-  const pack = parsePackSize(product?.size || product?.product_size);
   const needed = Math.round(result?.totalGramsRequired || 0);
-  return pack ? Math.max(1, Math.ceil(needed / pack.amount)) : 1;
+  const grams = parsePackSize(sizeOf(product))?.amount || product?.pack_grams; // pack_grams: see utils/loose-produce.js
+  // What a piece weighs is an estimate, so up to a quarter of one short is near enough
+  return grams ? Math.max(1, Math.ceil(needed / grams - (isSingle(product) ? 0.25 : 0))) : 1;
+}
+
+/** What you buy a product in: "packs", "pieces" or "bunches". In the singular for a count of 1. */
+export function unitName(product, count) {
+  const [one, many] = !isSingle(product) ? ['pack', 'packs']
+    : /\bbunch\b/i.test(`${product.name || product.product_name} ${sizeOf(product)}`) ? ['bunch', 'bunches']
+    : ['piece', 'pieces'];
+  return count === 1 ? one : many;
+}
+
+/** "2 × 500g", "4 pieces", or "1 pack" when there's no size. */
+export function describeUnits(units, product) {
+  const size = sizeOf(product);
+  return size && !isSingle(product) ? `${units} × ${size}` : `${units} ${unitName(product, units)}`;
 }

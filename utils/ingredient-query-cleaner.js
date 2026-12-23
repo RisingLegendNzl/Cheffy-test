@@ -174,6 +174,21 @@ const TAXONOMY_RULES = [
   [/^kidney_beans$/,              'kidney beans'],
 ];
 
+/** Fruit and veg the meal planner may give an American or British name, and what shops here call it. */
+const LOCAL_NAMES = [
+  [/\bbell peppers?\b/g,                 'capsicum'],
+  [/\b(?:scallions?|green onions?)\b/g,  'spring onion'],
+  [/\byellow onions?\b/g,                'brown onion'],
+  [/\bcourgettes?\b/g,                   'zucchini'],
+  [/\baubergines?\b/g,                   'eggplant'],
+  [/\bromaine\b/g,                       'cos'],
+  [/\bbeets?\b/g,                        'beetroot'],
+  [/\bcilantro\b/g,                      'coriander'],
+  [/\barugula\b/g,                       'rocket'],
+];
+
+const localName = (name) => LOCAL_NAMES.reduce((text, [theirs, ours]) => text.replace(theirs, ours), name);
+
 // ============================================================================
 // 2. SIMPLE INGREDIENT DETECTION (whole food vs compound)
 // ============================================================================
@@ -286,7 +301,7 @@ function cleanIngredientName(raw) {
     name = cleaned.join(' ');
   }
 
-  return name;
+  return localName(name);
 }
 
 /**
@@ -410,6 +425,7 @@ function escapeRegex(str) {
 module.exports = {
   cleanIngredientName,
   cleanIngredientBatch,
+  localName,
   isWholeFood,
   isPreparedProduct,
   getPreparedProductNegatives,
