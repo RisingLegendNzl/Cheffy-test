@@ -121,14 +121,13 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 
   // Token overlap — how many ingredient words appear in product name? Weighs enough that tinned "Pink
   // Salmon" stays behind "Salmon Fillets" when fillets are what's needed.
-  const productTokens = named.split(/\s+/);
   if (rules.tokens.length > 0) {
     score += 0.35 * (rules.tokens.filter(word => word.test(named)).length / rules.tokens.length);
   }
 
-  // Bonus: simpler product name = more likely the base product
-  const idealWordCount = rules.tokens.length + 2; // +brand +variant
-  const extraWords = Math.max(0, productTokens.length - idealWordCount);
+  // Bonus: simpler product name = more likely the base product. "Washed" and the like make it longer, but not another product.
+  const more = named.split(/\s+/).filter(word => !rules.words.has(singular(word)) && !USUAL_WORDS.has(singular(word)));
+  const extraWords = Math.max(0, more.length - 2); // the brand, and a variant
   score += 0.10 * Math.max(0, 1 - extraWords * 0.12);
 
   // Plain products first: every other food or dish in the name counts against it. One is enough to put a
@@ -141,7 +140,7 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 
   // Bonus: product name starts with store name + ingredient (exact prefix match)
   const storePrefixed = named.startsWith(rules.cleanName) ||
-    named.replace(/^(woolworths|coles|the odd bunch)\s+/, '').startsWith(rules.cleanName);
+    named.replace(/^(woolworths|coles(?: i'm perfect)?|the odd bunch)\s+/, '').startsWith(rules.cleanName);
   if (storePrefixed && others.length === 0) score += 0.10;
 
   score = Math.min(1.0, Math.max(0, score));
@@ -208,7 +207,8 @@ function costToBuy(product, needed) {
 const singular = word => word
   .replace(/ies$/, 'y').replace(/(o|sh|ch|x)es$/, '$1').replace(/([^s])s$/, '$1');
 
-const SAME_FOOD = { yoghurt: 'yogurt', chilli: 'chili', hommus: 'hummus', fetta: 'feta', haloumi: 'halloumi', mayo: 'mayonnaise' };
+// Two spellings of a food. Without their last s, the way singular() leaves them.
+const SAME_FOOD = { yoghurt: 'yogurt', chilli: 'chili', hommu: 'hummu', fetta: 'feta', haloumi: 'halloumi', mayo: 'mayonnaise' };
 const foodName = word => { const one = singular(word); return SAME_FOOD[one] || one; };
 
 // Foods, flavours and dishes. One of these in a product's name, when the ingredient doesn't have it, means a
@@ -263,12 +263,17 @@ const USUAL_WORDS = new Set(`
   iceberg cos oakleaf mesclun butternut kent desiree kipfler creme royale telegraph hydroponic swiss portobello cup button flat field odd
   wholemeal wholegrain multigrain grain seeded long short rigate fine loaf sandwich toast
   yellowfin skipjack sea flavour spread sprig pail
+  hormone grass fed greenhouse thawed regular elite unflavoured tri colour carisma kestrel spud mashing
+  i'm perfect imperfect wellness road graze
 `.trim().split(/\s+/).map(singular));
+
+// "Snap Frozen" and "Dry Roasted". On its own, "snap" is a kind of pea.
+const HOW_IT_WAS = /\bsnap(?=[- ]frozen\b)|\bdry(?=[- ]roasted\b)/g;
 
 /** Words in a product's name that aren't usual, its brand, or about the ingredient. */
 function oddWords(name, brand, rules) {
-  const known = new Set(plain(`${brand || ''}`).split(/[^a-z]+/));
-  return plain(name).split(/[^a-z']+/).filter(word => word.length > 2 && !known.has(word) && !USUAL_WORDS.has(singular(word))
+  const known = new Set(plain(brand || '').split(/[^a-z']+/));
+  return plain(name).replace(HOW_IT_WAS, '').split(/[^a-z']+/).filter(word => word.length > 2 && !known.has(word) && !USUAL_WORDS.has(singular(word))
     && !FOOD_WORDS.has(foodName(word)) && !rules.words.has(singular(word)));
 }
 
