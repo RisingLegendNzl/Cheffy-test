@@ -113,8 +113,9 @@ const CalendarStripSelector = ({ totalDays, currentDay, onSelectDay, eatenMeals,
 // ─────────────────────────────────────────────────────────────
 // NEON TILE — Individual macro tile with pulsing border
 // ─────────────────────────────────────────────────────────────
-const NeonTile = ({ label, value, target, unit, color, colorRgb, pct, isHero, delay }) => {
+const NeonTile = ({ label, value, target, unit, color, colorRgb, pct, eaten, eatenPct, isHero, delay }) => {
     const clampedPct = Math.min(pct * 100, 100);
+    const clampedEatenPct = Math.min(eatenPct * 100, 100);
 
     return (
         <div
@@ -134,13 +135,21 @@ const NeonTile = ({ label, value, target, unit, color, colorRgb, pct, isHero, de
                 of {isHero ? target.toLocaleString() + ' kcal' : target + unit}
             </div>
             <div className="mpd-neon-tile-bar">
+                {/* Faint = planned for the day, solid = marked as eaten */}
+                <div
+                    className="mpd-neon-tile-bar-planned"
+                    style={{ width: `${clampedPct}%`, background: color }}
+                />
                 <div
                     className="mpd-neon-tile-bar-fill"
                     style={{
-                        width: `${clampedPct}%`,
+                        width: `${clampedEatenPct}%`,
                         background: color,
                     }}
                 />
+            </div>
+            <div className="mpd-neon-tile-eaten">
+                {eaten.toLocaleString()}{unit} eaten
             </div>
         </div>
     );
@@ -151,7 +160,7 @@ const NeonTile = ({ label, value, target, unit, color, colorRgb, pct, isHero, de
 // NEON TILES CARD (Concept B — Split Neon Tiles)
 // Full-width calorie hero tile + 2-column P/F/C grid
 // ─────────────────────────────────────────────────────────────
-const NeonTilesCard = ({ calories, protein, fat, carbs, targets }) => {
+const NeonTilesCard = ({ planned, eaten, targets }) => {
     const calTarget = targets?.calories || 1;
     const proTarget = targets?.protein || 1;
     const fatTarget = targets?.fat || 1;
@@ -161,43 +170,51 @@ const NeonTilesCard = ({ calories, protein, fat, carbs, targets }) => {
         <div className="mpd-neon-grid">
             <NeonTile
                 label="Calories"
-                value={calories}
+                value={planned.calories}
                 target={calTarget}
                 unit=" kcal"
                 color={COLORS.primary[400]}
                 colorRgb="99, 102, 241"
-                pct={calTarget > 0 ? calories / calTarget : 0}
+                pct={calTarget > 0 ? planned.calories / calTarget : 0}
+                eaten={eaten.calories}
+                eatenPct={calTarget > 0 ? eaten.calories / calTarget : 0}
                 isHero
                 delay={0}
             />
             <NeonTile
                 label="Protein"
-                value={protein}
+                value={planned.protein}
                 target={proTarget}
                 unit="g"
                 color="#3b82f6"
                 colorRgb="59, 130, 246"
-                pct={proTarget > 0 ? protein / proTarget : 0}
+                pct={proTarget > 0 ? planned.protein / proTarget : 0}
+                eaten={eaten.protein}
+                eatenPct={proTarget > 0 ? eaten.protein / proTarget : 0}
                 delay={0.1}
             />
             <NeonTile
                 label="Fat"
-                value={fat}
+                value={planned.fat}
                 target={fatTarget}
                 unit="g"
                 color="#f59e0b"
                 colorRgb="245, 158, 11"
-                pct={fatTarget > 0 ? fat / fatTarget : 0}
+                pct={fatTarget > 0 ? planned.fat / fatTarget : 0}
+                eaten={eaten.fat}
+                eatenPct={fatTarget > 0 ? eaten.fat / fatTarget : 0}
                 delay={0.2}
             />
             <NeonTile
                 label="Carbs"
-                value={carbs}
+                value={planned.carbs}
                 target={carbTarget}
                 unit="g"
                 color="#22c55e"
                 colorRgb="34, 197, 94"
-                pct={carbTarget > 0 ? carbs / carbTarget : 0}
+                pct={carbTarget > 0 ? planned.carbs / carbTarget : 0}
+                eaten={eaten.carbs}
+                eatenPct={carbTarget > 0 ? eaten.carbs / carbTarget : 0}
                 delay={0.3}
             />
         </div>
@@ -264,26 +281,22 @@ const MealPlanDisplay = ({
         );
     }
 
-    // Calculate eaten macros for the day
-    const dailyMacrosEaten = useMemo(() => {
-        if (!dayData || !Array.isArray(dayData.meals) || !eatenMeals) {
-            return { calories: 0, protein: 0, fat: 0, carbs: 0 };
-        }
-        const dayMealsEatenState = eatenMeals[`day${selectedDay}`] || {};
-        let totals = { calories: 0, protein: 0, fat: 0, carbs: 0 };
-        dayData.meals.forEach(meal => {
-            if (meal && meal.name && dayMealsEatenState[meal.name]) {
-                totals.calories += meal.subtotal_kcal || 0;
-                totals.protein += meal.subtotal_protein || 0;
-                totals.fat += meal.subtotal_fat || 0;
-                totals.carbs += meal.subtotal_carbs || 0;
-            }
-        });
+    // Macros for the day: everything planned, and the part marked as eaten
+    const dailyMacros = useMemo(() => {
+        const dayMealsEatenState = eatenMeals?.[`day${selectedDay}`] || {};
+        const sumMacros = (meals) => {
+            const total = (field) => Math.round(meals.reduce((sum, meal) => sum + (meal[field] || 0), 0));
+            return {
+                calories: total('subtotal_kcal'),
+                protein: total('subtotal_protein'),
+                fat: total('subtotal_fat'),
+                carbs: total('subtotal_carbs'),
+            };
+        };
+        const meals = dayData.meals.filter(meal => meal && meal.name);
         return {
-            calories: Math.round(totals.calories),
-            protein: Math.round(totals.protein),
-            fat: Math.round(totals.fat),
-            carbs: Math.round(totals.carbs),
+            planned: sumMacros(meals),
+            eaten: sumMacros(meals.filter(meal => dayMealsEatenState[meal.name])),
         };
     }, [dayData, eatenMeals, selectedDay]);
 
@@ -340,10 +353,8 @@ const MealPlanDisplay = ({
 
                 {/* Neon Tiles Macro Display */}
                 <NeonTilesCard
-                    calories={dailyMacrosEaten.calories}
-                    protein={dailyMacrosEaten.protein}
-                    fat={dailyMacrosEaten.fat}
-                    carbs={dailyMacrosEaten.carbs}
+                    planned={dailyMacros.planned}
+                    eaten={dailyMacros.eaten}
                     targets={nutritionalTargets}
                 />
             </div>
@@ -631,14 +642,29 @@ const MealPlanDisplay = ({
                     color: #5a5e75;
                     margin-top: 3px;
                 }
+                .mpd-neon-tile-eaten {
+                    font-size: 0.7rem;
+                    color: #7b809a;
+                    margin-top: 6px;
+                }
                 .mpd-neon-tile-bar {
+                    position: relative;
                     margin-top: 10px;
                     height: 4px;
                     background: rgba(255, 255, 255, 0.06);
                     border-radius: 99px;
                     overflow: hidden;
                 }
+                .mpd-neon-tile-bar-planned {
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    height: 100%;
+                    border-radius: 99px;
+                    opacity: 0.35;
+                }
                 .mpd-neon-tile-bar-fill {
+                    position: relative;
                     height: 100%;
                     border-radius: 99px;
                     transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
