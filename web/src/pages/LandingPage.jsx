@@ -36,14 +36,6 @@ const LandingPage = ({ onSignUp, onSignIn, authLoading = false }) => {
     }
   };
 
-  const handleSignUp = async (credentials) => {
-    await onSignUp(credentials);
-  };
-
-  const handleSignIn = async (credentials) => {
-    await onSignIn(credentials);
-  };
-
   const navLinks = [
     { label: 'Features', href: '#features' },
     { label: 'How It Works', href: '#how-it-works' },
@@ -94,8 +86,8 @@ const LandingPage = ({ onSignUp, onSignIn, authLoading = false }) => {
       <AuthModal
         isOpen={showAuthModal}
         onClose={handleCloseAuthModal}
-        onSignUp={handleSignUp}
-        onSignIn={handleSignIn}
+        onSignUp={onSignUp}
+        onSignIn={onSignIn}
         loading={authLoading}
       />
     </div>

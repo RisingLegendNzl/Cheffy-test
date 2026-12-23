@@ -32,7 +32,6 @@ const App = () => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [authLoading, setAuthLoading] = useState(false);
-    const [authError, setAuthError] = useState(null);
 
     // --- Firebase State ---
     const [auth, setAuth] = useState(null);
@@ -193,9 +192,9 @@ const App = () => {
     };
 
     // --- Auth Handlers with Loading State ---
+    // When it doesn't work, both give back the reason for the form to show.
     const handleSignUp = useCallback(async (credentials) => {
         setAuthLoading(true);
-        setAuthError(null);
         try {
             await logic.handleSignUp(credentials);
             // After sign-up, the onAuthStateChanged callback will detect the new user
@@ -204,8 +203,9 @@ const App = () => {
             setIsNewUser(true);
             setProfileSetupComplete(false);
             setContentView('profile');
+            return null;
         } catch (error) {
-            setAuthError(error.message);
+            return error.message;
         } finally {
             setAuthLoading(false);
         }
@@ -213,13 +213,13 @@ const App = () => {
 
     const handleSignIn = useCallback(async (credentials) => {
         setAuthLoading(true);
-        setAuthError(null);
         try {
             await logic.handleSignIn(credentials);
             // The onAuthStateChanged callback handles new-user detection for sign-in too
             setContentView('profile');
+            return null;
         } catch (error) {
-            setAuthError(error.message);
+            return error.message;
         } finally {
             setAuthLoading(false);
         }
@@ -232,7 +232,6 @@ const App = () => {
 
         await logic.handleSignOut();
         setContentView('profile');
-        setAuthError(null);
         // Reset onboarding state
         setIsNewUser(false);
         setProfileSetupComplete(true);
@@ -297,7 +296,6 @@ const App = () => {
                     onSignUp={handleSignUp}
                     onSignIn={handleSignIn}
                     authLoading={authLoading}
-                    authError={authError}
                 />
             ) : (
                 <MainApp

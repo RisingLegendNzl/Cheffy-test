@@ -2,6 +2,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { getFirestore, doc, setDoc, getDoc } from 'firebase/firestore';
 import usePlanPersistence from './usePlanPersistence';
+import { authMessage } from '../helpers/authErrors';
 import { getUnitsToBuy } from '../helpers/packs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
@@ -1130,8 +1131,10 @@ const useAppLogic = ({
             
         } catch (error) {
             console.error("[AUTH] Sign up error:", error);
-            showToast(error.message || 'Failed to create account', 'error');
-            throw error;
+            const message = authMessage(error);
+            // Signed in, but something after that failed. The form is gone by now, so say it here
+            if (auth?.currentUser) showToast(message, 'error');
+            throw new Error(message);
         }
     }, [auth, db, appId, showToast]);
 
@@ -1153,18 +1156,7 @@ const useAppLogic = ({
             
         } catch (error) {
             console.error("[AUTH] Sign in error:", error);
-            let errorMessage = 'Failed to sign in';
-            
-            if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential') {
-                errorMessage = 'No account found with this email or password';
-            } else if (error.code === 'auth/wrong-password') {
-                errorMessage = 'Incorrect password';
-            } else if (error.code === 'auth/invalid-email') {
-                errorMessage = 'Invalid email address';
-            }
-            
-            showToast(errorMessage, 'error');
-            throw new Error(errorMessage);
+            throw new Error(authMessage(error));
         }
     }, [auth, showToast]);
 

@@ -8,6 +8,7 @@ import { Sheet } from '../prep/Sheet';
 /**
  * Authentication Modal Component
  * Handles both sign up and sign in with 7-day free trial.
+ * `onSignUp` and `onSignIn` give back a message when they don't work, shown above the button.
  */
 const AuthModal = ({ isOpen, onClose, onSignUp, onSignIn, loading = false }) => {
   const [mode, setMode] = useState('signup');
@@ -53,18 +54,9 @@ const AuthModal = ({ isOpen, onClose, onSignUp, onSignIn, loading = false }) => 
     e.preventDefault();
     if (!validateForm()) return;
 
-    if (mode === 'signup') {
-      await onSignUp({
-        name: formData.name,
-        email: formData.email,
-        password: formData.password
-      });
-    } else {
-      await onSignIn({
-        email: formData.email,
-        password: formData.password
-      });
-    }
+    const { name, email, password } = formData;
+    const problem = mode === 'signup' ? await onSignUp({ name, email, password }) : await onSignIn({ email, password });
+    if (problem) setErrors({ form: problem });
   };
 
   const handleInputChange = (e) => {
@@ -73,8 +65,8 @@ const AuthModal = ({ isOpen, onClose, onSignUp, onSignIn, loading = false }) => 
       ...prev,
       [name]: type === 'checkbox' ? checked : value
     }));
-    if (errors[name]) {
-      setErrors(prev => ({ ...prev, [name]: '' }));
+    if (errors[name] || errors.form) {
+      setErrors(prev => ({ ...prev, [name]: '', form: '' }));
     }
   };
 
@@ -129,6 +121,8 @@ const AuthModal = ({ isOpen, onClose, onSignUp, onSignIn, loading = false }) => 
             {errors.agreeToTerms && <p className="ps-field-error" role="alert">{errors.agreeToTerms}</p>}
           </div>
         )}
+
+        {errors.form && <p className="ps-note is-bad" role="alert">{errors.form}</p>}
 
         <button type="submit" className="ps-btn is-red is-wide" disabled={loading}>
           {loading ? (isSignUp ? 'Creating account…' : 'Signing in…') : (isSignUp ? 'Start Free Trial' : 'Sign In')}
