@@ -8,17 +8,19 @@ const fetch = require('node-fetch');
 const { createClient } = require('@vercel/kv');
 
 // --- Hot-Path Module (Ultra-fast, top 50+ ingredients) ---
-const { getHotPath, isHotPath, getHotPathStats } = require('./nutrition-hotpath.js');
+const { getHotPath, isHotPath, getHotPathKeys, getHotPathStats } = require('./nutrition-hotpath.js');
 
 // --- Canonical Database ---
 let CANON_VERSION = '0.0.0-detached';
 let canonGet = () => null;
 let CANON_KEYS = [];
+let CANON_ALIASES = {}; // Everyday name -> key on either nutrition list
 
 try {
   const canonModule = require('./_canon.js'); 
   CANON_VERSION = canonModule.CANON_VERSION;
   canonGet = canonModule.canonGet;
+  CANON_ALIASES = canonModule.CANON_ALIASES || {};
   
   if (canonModule.CANON && typeof canonModule.CANON === 'object') {
     CANON_KEYS = Object.keys(canonModule.CANON);
@@ -28,12 +30,8 @@ try {
   console.warn('[nutrition-search] WARN: Could not load _canon.js. Canonical DB will be unavailable. Error:', e.message);
 }
 
-// --- Normalization with Fuzzy Matching ---
-const { 
-  normalizeKey, 
-  getFuzzyMatchCandidates, 
-  findBestFuzzyMatch 
-} = require('../scripts/normalize.js');
+// --- Normalization ---
+const { normalizeKey } = require('../scripts/normalize.js');
 
 // ---------- ENV & CONSTANTS ----------
 const AVOCAVO_URL = 'https://app.avocavo.app/api/v2';
@@ -63,9 +61,14 @@ const KJ_TO_KCAL   = 4.184;
 const FALLBACK_NUTRITION = {
   grain: { kcal: 350, protein: 10, fat: 2, carbs: 70, fiber: 3, confidence: 'low', description: 'Generic grain/cereal' },
   protein: { kcal: 180, protein: 25, fat: 8, carbs: 0, fiber: 0, confidence: 'low', description: 'Generic meat/fish' },
+  shellfish: { kcal: 90, protein: 17, fat: 1.5, carbs: 2, fiber: 0, confidence: 'low', description: 'Generic shellfish' },
   vegetable: { kcal: 35, protein: 2, fat: 0.5, carbs: 6, fiber: 2, confidence: 'low', description: 'Generic vegetable' },
   fruit: { kcal: 55, protein: 0.8, fat: 0.3, carbs: 13, fiber: 2, confidence: 'low', description: 'Generic fruit' },
   dairy: { kcal: 65, protein: 3.5, fat: 3.5, carbs: 5, fiber: 0, confidence: 'low', description: 'Generic dairy' },
+  cheese: { kcal: 350, protein: 22, fat: 28, carbs: 2, fiber: 0, confidence: 'low', description: 'Generic cheese' },
+  plant_milk: { kcal: 45, protein: 1.5, fat: 2, carbs: 5, fiber: 0, confidence: 'low', description: 'Generic plant milk' },
+  drink: { kcal: 25, protein: 0, fat: 0, carbs: 6, fiber: 0, confidence: 'low', description: 'Generic soft drink' },
+  chocolate: { kcal: 550, protein: 6, fat: 34, carbs: 55, fiber: 5, confidence: 'low', description: 'Generic chocolate' },
   fat: { kcal: 800, protein: 0, fat: 90, carbs: 0, fiber: 0, confidence: 'low', description: 'Generic oil/fat' },
   legume: { kcal: 340, protein: 22, fat: 2, carbs: 58, fiber: 15, confidence: 'low', description: 'Generic legume/pulse' },
   nut: { kcal: 600, protein: 18, fat: 52, carbs: 18, fiber: 8, confidence: 'low', description: 'Generic nut/seed' },
@@ -84,28 +87,42 @@ const FALLBACK_NUTRITION = {
 function inferCategoryFromKey(normalizedKey) {
   const key = (normalizedKey || '').toLowerCase();
   
+  // Names that contain another food's name (oat milk is not oats, coconut water is not a nut)
+  if (/_water$|kombucha|cordial|lemonade|soft_drink|sports_drink/.test(key)) return 'drink';
+  if (/(^|_)(almond|cashew|macadamia|hazelnut|oat|rice|soy|hemp|pea)_milk/.test(key)) return 'plant_milk';
+  if (/yogurt|goat_milk/.test(key)) return 'dairy';
+  if (/crab|lobster|crayfish|scallop|clam|octopus/.test(key)) return 'shellfish';
+  if (/chocolate|cacao_nib/.test(key) && !/milk$|powder|protein/.test(key)) return 'chocolate';
+  if (/cheese(?!_?cake)|(^|_)brie|camembert|paneer|havarti|manchego/.test(key)) return 'cheese';
+  if (/_seed$|pepita|trail_mix|(nut|almond|cashew)_(butter|spread)/.test(key)) return 'nut';
+  if (/soup|water_chestnut/.test(key)) return 'vegetable';
+  if (/popcorn|corn_(chip|thin|cake|cracker)|taco_shell|cracker|crumpet|bran_flake/.test(key)) return 'grain';
+  if (/collagen|gelatin/.test(key)) return 'supplement';
+  if (/(^|_)jam$|marmalade/.test(key)) return 'sweetener';
+  if (/(pasta|pizza|bbq|barbecue)_sauce/.test(key)) return 'condiment';
+  
   // Grains/Cereals (check before protein due to 'oat' overlap)
-  if (/rice|pasta|oat|quinoa|couscous|barley|bulgur|farro|bread|cereal|wheat|corn_flake|granola|muesli|noodle|freekeh|spelt|teff|amaranth|millet|buckwheat/.test(key)) {
+  if (/rice|pasta|(^|_)oat|quinoa|couscous|barley|bulgur|farro|bread|cereal|wheat|corn_flake|granola|muesli|noodle|freekeh|spelt|teff|amaranth|millet|buckwheat/.test(key)) {
     return 'grain';
   }
   
   // Proteins (meat, fish, eggs, tofu)
-  if (/chicken|beef|pork|lamb|turkey|fish|salmon|tuna|prawn|shrimp|egg|tofu|tempeh|duck|goat|veal|venison|mince|steak|fillet|breast|thigh|drumstick|bacon|sausage/.test(key)) {
+  if (/chicken|beef|pork|lamb|turkey|fish|salmon|tuna|prawn|shrimp|egg|tofu|tempeh|duck|goat|veal|venison|mince|steak|fillet|breast|thigh|drumstick|bacon|sausage|sardine|anchov|trout/.test(key)) {
     return 'protein';
   }
   
   // Legumes (check before vegetables due to 'bean' overlap)
-  if (/lentil|chickpea|bean(?!_sprout)|pea(?!nut)|dal|dhal/.test(key)) {
+  if (/lentil|chickpea|bean(?!_sprout)|(^|_)pea(_|$)|(^|_)dal|dhal/.test(key)) {
     return 'legume';
   }
   
   // Vegetables
-  if (/broccoli|spinach|carrot|potato(?!_chip)|tomato|onion|pepper|capsicum|zucchini|mushroom|lettuce|cabbage|celery|asparagus|cucumber|corn(?!_flake)|kale|cauliflower|eggplant|aubergine|pumpkin|squash|beetroot|beet/.test(key)) {
+  if (/broccoli|spinach|carrot|potato(?!_chip)|tomato|onion|pepper|capsicum|zucchini|mushroom|lettuce|cabbage|celery|asparagus|cucumber|corn(?!_flake)|kale|cauliflower|eggplant|aubergine|pumpkin|squash|beetroot|beet|fennel|radish|parsnip|turnip|swede|sprout|bamboo|artichoke|okra|kimchi|sauerkraut|pickle|gherkin/.test(key)) {
     return 'vegetable';
   }
   
   // Fruits
-  if (/banana|apple|orange|strawberry|blueberry|mango|grape|watermelon|pear|peach|plum|cherry|raspberry|blackberry|kiwi|pineapple|melon|avocado/.test(key)) {
+  if (/banana|apple|orange|strawberry|blueberry|mango|grape|watermelon|pear|peach|plum|cherry|raspberry|blackberry|kiwi|pineapple|melon|avocado|berry|apricot|nectarine|papaya|passionfruit|pomegranate|feijoa|tamarillo|(^|_)fig/.test(key)) {
     return 'fruit';
   }
   
@@ -424,10 +441,61 @@ function lookupHotPath(normalizedKey, log = console.log) {
   return null;
 }
 
-// ---------- Tier 2: Canonical Lookup with Fuzzy Matching (Target: <50ms) ----------
+// ---------- Tier 2: Matching a name to the nutrition lists ----------
+// Words that say how a food is cut, trimmed, packed or cooked, not what the food is.
+// Written the way singular() leaves them: "leaves" -> "leave".
+const PREP_WORDS = new Set([
+  'raw', 'dry', 'uncooked', 'cooked', 'grilled', 'roasted', 'steamed', 'boiled', 'poached', 'baked', 'toasted', 'mashed',
+  'lean', 'trimmed', 'boneless', 'skinless', 'peeled', 'pitted', 'shelled',
+  'diced', 'cubed', 'chopped', 'sliced', 'slice', 'grated', 'shredded', 'crushed', 'crumbled', 'halved', 'halve',
+  'frozen', 'drained', 'rinsed', 'salted', 'unsalted', 'unsweetened', 'plain', 'smooth', 'crunchy', 'whole', 'large', 'small', 'ripe', 'firm',
+  'fillet', 'steak', 'cutlet', 'medallion', 'strip', 'rasher', 'piece', 'meat', 'clove', 'floret', 'spear', 'wedge', 'leaf', 'leave',
+]);
+
+const singular = (word) => word.replace(/ies$/, 'y').replace(/oes$/, 'o').replace(/([^s])s$/, '$1');
+
+/** "canned_tomatoes" and "tomato_canned" give the same value. */
+const sameWords = (key) => key.split('_').map(singular).sort().join('_');
+
+/** "diced_skinless_chicken_breast" -> "chicken_breast" */
+function withoutPrepWords(key) {
+  const words = key.split('_').filter((word) => !PREP_WORDS.has(singular(word)));
+  return words.length > 0 ? normalizeKey(words.join(' ')) : key;
+}
+
+// Every name on the lists and the key it belongs to. Where two foods share a name, the first one wins.
+const LIST_KEYS = [...getHotPathKeys(), ...CANON_KEYS];
+const KEY_BY_NAME = new Map([
+  ...LIST_KEYS.map((key) => [key, key]),
+  ...Object.entries(CANON_ALIASES),
+  ...LIST_KEYS.map((key) => [withoutPrepWords(key), key]),
+].map(([name, key]) => [sameWords(name), key]).reverse());
+
 /**
- * Attempts to find nutrition data in the canonical database.
- * Uses exact match first, then fuzzy matching variants.
+ * Finds the list entry for an ingredient, only when it is the same food.
+ * Matching on part of a name is not safe: "almond milk" is not almonds.
+ * @param {string} query - The ingredient name
+ * @returns {string|null} A key on the hot path or canonical list
+ */
+function matchToLists(query) {
+  const name = query
+    .replace(/\btinned\b/gi, 'canned')
+    .replace(/no added salt|(low|reduced)[ -](salt|sodium)|salt[ -]reduced|skin[ -]o(n|ff)|bone[ -]in/gi, '');
+  const full = normalizeKey(name);
+  // "Beef mince (5% fat), raw" -> "beef_mince"
+  const main = normalizeKey(name.replace(/\(.*?\)|\d+ ?%( lean| fat( free)?)?|(,| in ).*$/gi, ' '));
+  // normalizeKey drops "light", but light mayonnaise has its own entry
+  const lite = normalizeKey(name.replace(/\blight\b/gi, 'lite'));
+
+  for (const key of [lite, full, withoutPrepWords(full), main, withoutPrepWords(main)]) {
+    const match = KEY_BY_NAME.get(sameWords(key));
+    if (match) return match;
+  }
+  return null;
+}
+
+/**
+ * Looks an ingredient up on the canonical list, or on the hot path under its everyday name.
  * * @param {string} query - The ingredient query
  * @param {function} log - Logger function
  * @returns {object|null} Nutrition data or null
@@ -437,103 +505,37 @@ function lookupCanonical(query, log = console.log) {
   
   const startTime = Date.now();
   const normalizedKey = normalizeKey(query);
-  let finalLookupKey = normalizedKey;
-  
-  // 1. Try exact match first
-  let canonData = canonGet(normalizedKey);
-  if (canonData) {
-    const latency = Date.now() - startTime;
-    log(`[NUTRI] CANONICAL HIT (exact) for: ${query} (key: ${normalizedKey}) [${latency}ms]`, 'INFO', 'CANON');
-    pipelineStats.canonicalHits++;
-    
-    // Log before returning
-    structuredLog('NUTRITION_LOOKUP', {
-      normalizedKeyInput: normalizedKey,
-      lookupTier: 'canonical',
-      externalApiQuery: null,
-      externalApiProductName: finalLookupKey,
-      rawApiResponse: canonData,
-      mappedFields: {
-        kcal: canonData.kcal_per_100g,
-        protein: canonData.protein_g_per_100g,
-        fat: canonData.fat_g_per_100g,
-        carbs: canonData.carb_g_per_100g
-      },
-      fieldMappingUsed: { kcal: 'kcal_per_100g', protein: 'protein_g_per_100g', fat: 'fat_g_per_100g', carbs: 'carb_g_per_100g' },
-      fallbackReason: null,
-    });
-
-    return transformCanonToOutput(canonData, normalizedKey);
-  }
-  
-  // 2. Try fuzzy match candidates
-  const candidates = getFuzzyMatchCandidates(normalizedKey);
-  for (let i = 1; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    canonData = canonGet(candidate);
-    if (canonData) {
-      const latency = Date.now() - startTime;
-      finalLookupKey = candidate;
-      log(`[NUTRI] CANONICAL HIT (fuzzy: ${normalizedKey} → ${candidate}) for: ${query} [${latency}ms]`, 'INFO', 'CANON');
-      pipelineStats.canonicalHits++;
-      
-      // Log before returning
-      structuredLog('NUTRITION_LOOKUP', {
-        normalizedKeyInput: normalizedKey,
-        lookupTier: 'canonical',
-        externalApiQuery: null,
-        externalApiProductName: finalLookupKey,
-        rawApiResponse: canonData,
-        mappedFields: {
-          kcal: canonData.kcal_per_100g,
-          protein: canonData.protein_g_per_100g,
-          fat: canonData.fat_g_per_100g,
-          carbs: canonData.carb_g_per_100g
-        },
-        fieldMappingUsed: { kcal: 'kcal_per_100g', protein: 'protein_g_per_100g', fat: 'fat_g_per_100g', carbs: 'carb_g_per_100g' },
-        fallbackReason: null,
-      });
-
-      return transformCanonToOutput(canonData, candidate);
-    }
-  }
-  
-  // 3. Try Levenshtein fuzzy matching
-  if (CANON_KEYS.length > 0) {
-    const fuzzyMatch = findBestFuzzyMatch(normalizedKey, CANON_KEYS, 2);
-    if (fuzzyMatch) {
-      canonData = canonGet(fuzzyMatch.key);
-      if (canonData) {
-        const latency = Date.now() - startTime;
-        finalLookupKey = fuzzyMatch.key;
-        log(`[NUTRI] CANONICAL HIT (Levenshtein: ${normalizedKey} → ${fuzzyMatch.key}, distance: ${fuzzyMatch.distance}) for: ${query} [${latency}ms]`, 'INFO', 'CANON');
-        pipelineStats.canonicalHits++;
-        
-        // Log before returning
-        structuredLog('NUTRITION_LOOKUP', {
-          normalizedKeyInput: normalizedKey,
-          lookupTier: 'canonical',
-          externalApiQuery: null,
-          externalApiProductName: finalLookupKey,
-          rawApiResponse: canonData,
-          mappedFields: {
-            kcal: canonData.kcal_per_100g,
-            protein: canonData.protein_g_per_100g,
-            fat: canonData.fat_g_per_100g,
-            carbs: canonData.carb_g_per_100g
-          },
-          fieldMappingUsed: { kcal: 'kcal_per_100g', protein: 'protein_g_per_100g', fat: 'fat_g_per_100g', carbs: 'carb_g_per_100g' },
-          fallbackReason: null,
-        });
-
-        return transformCanonToOutput(canonData, fuzzyMatch.key);
-      }
-    }
-  }
-  
+  const matchedKey = matchToLists(query);
   const latency = Date.now() - startTime;
-  log(`[NUTRI] CANONICAL MISS for: ${query} (key: ${normalizedKey}) [${latency}ms]`, 'DEBUG', 'CANON');
-  return null;
+  
+  if (!matchedKey) {
+    log(`[NUTRI] CANONICAL MISS for: ${query} (key: ${normalizedKey}) [${latency}ms]`, 'DEBUG', 'CANON');
+    return null;
+  }
+  
+  if (isHotPath(matchedKey)) return lookupHotPath(matchedKey, log);
+  
+  const canonData = canonGet(matchedKey);
+  log(`[NUTRI] CANONICAL HIT for: ${query} (${normalizedKey} → ${matchedKey}) [${latency}ms]`, 'INFO', 'CANON');
+  pipelineStats.canonicalHits++;
+  
+  structuredLog('NUTRITION_LOOKUP', {
+    normalizedKeyInput: normalizedKey,
+    lookupTier: 'canonical',
+    externalApiQuery: null,
+    externalApiProductName: matchedKey,
+    rawApiResponse: canonData,
+    mappedFields: {
+      kcal: canonData.kcal_per_100g,
+      protein: canonData.protein_g_per_100g,
+      fat: canonData.fat_g_per_100g,
+      carbs: canonData.carb_g_per_100g
+    },
+    fieldMappingUsed: { kcal: 'kcal_per_100g', protein: 'protein_g_per_100g', fat: 'fat_g_per_100g', carbs: 'carb_g_per_100g' },
+    fallbackReason: null,
+  });
+  
+  return transformCanonToOutput(canonData, matchedKey);
 }
 
 function transformCanonToOutput(canonData, key) {

@@ -19,27 +19,15 @@
       "source": "USDA", "state": "raw", "yield": 0.75, "notes": "lean, trimmed"
     },
     "pork_tenderloin": {
-      "kcal": 143, "protein": 26.0, "fat": 3.5, "carbs": 0.0, "fiber": 0.0,
+      "kcal": 109, "protein": 21.0, "fat": 2.2, "carbs": 0.0, "fiber": 0.0,
       "source": "USDA", "state": "raw", "yield": 0.72, "notes": "uncooked, lean"
-    },
-    "pork_chop_lean": {
-      "kcal": 159, "protein": 25.0, "fat": 6.0, "carbs": 0.0, "fiber": 0.0,
-      "source": "USDA", "state": "raw", "yield": 0.70
-    },
-    "lamb_loin_chop": {
-      "kcal": 218, "protein": 25.0, "fat": 13.0, "carbs": 0.0, "fiber": 0.0,
-      "source": "USDA", "state": "raw", "yield": 0.70
     },
     "chicken_wing": {
       "kcal": 203, "protein": 18.3, "fat": 14.1, "carbs": 0.0, "fiber": 0.0,
       "source": "AUSNUT", "state": "raw", "yield": 0.75
     },
-    "chicken_thigh_skinless": {
-      "kcal": 167, "protein": 24.5, "fat": 7.7, "carbs": 0.0, "fiber": 0.0,
-      "source": "USDA", "state": "raw", "yield": 0.75
-    },
     "tilapia": {
-      "kcal": 128, "protein": 26.0, "fat": 2.7, "carbs": 0.0, "fiber": 0.0,
+      "kcal": 96, "protein": 20.1, "fat": 1.7, "carbs": 0.0, "fiber": 0.0,
       "source": "USDA", "state": "raw", "yield": 0.80
     },
     "snapper": {
@@ -91,7 +79,7 @@
       "source": "AUSNUT", "state": "raw", "yield": 0.72
     },
     "turkey_thigh": {
-      "kcal": 188, "protein": 28.0, "fat": 8.1, "carbs": 0.0, "fiber": 0.0,
+      "kcal": 116, "protein": 20.6, "fat": 3.7, "carbs": 0.0, "fiber": 0.0,
       "source": "USDA", "state": "raw", "yield": 0.75
     },
     "veal_cutlet": {

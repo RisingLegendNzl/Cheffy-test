@@ -303,7 +303,7 @@ function validateItem(item, macros, nutritionSource, result) {
     const qty = item?.qty_value || item?.qty || 0;
     if (qty > 0 && macros.kcal === 0) {
         // Exclude items that legitimately have 0 calories (water, black coffee, etc.)
-        const zeroCalOk = ['water', 'tea', 'coffee', 'diet', 'zero', 'sparkling'].some(w => keyLower.includes(w));
+        const zeroCalOk = ['water', 'tea', 'coffee', 'diet', 'zero', 'sparkling', 'salt', 'soda'].some(w => keyLower.includes(w));
         if (!zeroCalOk) {
             result.addIssue(
                 WARNING_CODES.ITEM_ZERO_CALORIES,

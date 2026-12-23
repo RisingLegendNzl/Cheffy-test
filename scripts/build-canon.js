@@ -3,15 +3,20 @@
  *
  * This script runs at build time (via `npm run prebuild`).
  * It reads all raw data files from /Data/CanonicalNutrition/,
+ * then /data/canonical-nutrition.json for foods those files don't have,
  * cleans and parses them, transforms them to the final schema (Plan A),
  * runs sanity checks, and generates a single, fast CommonJS module
  * at /api/_canon.js for in-memory lookups.
+ *
+ * The generated module is committed, so run `npm run build:canon` after
+ * changing any of the data and commit the result with it.
  */
 
 const fs = require('fs');
 const path = require('path');
 // [MODIFIED] Use the normalize script from its correct location
 const { normalizeKey } = require('./normalize.js'); // Use shared normalizer
+const { isHotPath } = require('../api/nutrition-hotpath.js');
 
 // --- [FIX] Use __dirname to create reliable paths ---
 // __dirname is the directory of the *current script* (e.g., /vercel/path/scripts)
@@ -24,6 +29,8 @@ const API_DIR = path.join(PROJECT_ROOT, 'api');
 // --- [END FIX] ---
 
 const MANIFEST_FILE = 'manifest.json';
+const ALIASES_FILE = 'aliases.json';
+const SECOND_LIST_FILE = path.join(PROJECT_ROOT, 'data', 'canonical-nutrition.json');
 const OUTPUT_MODULE_FILE = '_canon.js';
 const OUTPUT_MANIFEST_FILE = '_canon.manifest.json';
 
@@ -65,6 +72,52 @@ function cleanAndParseJson(content) {
   }
 
   return allEntries;
+}
+
+/**
+ * Reads the second list (JSON with comments) in the same shape as the other files.
+ * @returns {Array} - Its items, ready to add after the main files.
+ */
+function readSecondList() {
+  const text = fs.readFileSync(SECOND_LIST_FILE, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  const { ingredients } = JSON.parse(text);
+  return Object.entries(ingredients).map(([key, item]) => ({
+    name: key.replace(/_/g, ' '),
+    category: 'extra',
+    state: item.state,
+    energy_kcal: item.kcal,
+    protein_g: item.protein,
+    fat_g: item.fat,
+    carbs_g: item.carbs,
+    fiber_g: item.fiber,
+    source: item.source,
+    notes: item.notes,
+  }));
+}
+
+/**
+ * Turns aliases.json (list entry -> everyday names) into a lookup of name -> list entry.
+ * @param {object} canon - The finished list.
+ * @param {Array<string>} warnings - An array to push warnings into.
+ * @returns {object} - Map of normalized everyday name -> list key.
+ */
+function readAliases(canon, warnings) {
+  const file = JSON.parse(fs.readFileSync(path.join(DATA_DIR, ALIASES_FILE), 'utf8'));
+  const aliases = {};
+  for (const [target, names] of Object.entries(file)) {
+    if (target.startsWith('_')) continue;
+    // Entries are written as list keys; the list itself stores the normalized form.
+    const key = isHotPath(target) ? target : normalizeKey(target);
+    if (!isHotPath(key) && !canon[key]) {
+      warnings.push(`Alias target '${target}' is not on any nutrition list. Its names were skipped.`);
+      continue;
+    }
+    for (const name of names) {
+      const alias = normalizeKey(name);
+      if (alias !== key && !isHotPath(alias) && !canon[alias]) aliases[alias] = key;
+    }
+  }
+  return Object.fromEntries(Object.entries(aliases).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 /**
@@ -162,6 +215,11 @@ async function run() {
         warnings.push(`Failed to read file ${fileName}: ${e.message}`);
       }
     }
+    // The main files win where both lists have a food.
+    const mainKeys = new Set(allEntries.map((item) => normalizeKey(item.name || '')));
+    const extras = readSecondList().filter((item) => !mainKeys.has(normalizeKey(item.name)));
+    console.log(`  -> Added ${extras.length} more foods from the second list.`);
+    allEntries.push(...extras);
     console.log(`[build-canon] Total raw entries aggregated: ${allEntries.length}`);
 
     // 3. Transform, Normalize, and De-duplicate
@@ -220,18 +278,25 @@ async function run() {
       sortedCanon[key] = CANON[key];
     });
 
+    const aliases = readAliases(sortedCanon, warnings);
+    console.log(`[build-canon] Added ${Object.keys(aliases).length} everyday names.`);
+
+    // No build date in here: the same data must always give the same file.
     const outputContent = `
 /**
  * AUTO-GENERATED FILE (Do not edit)
- * Source: /Data/CanonicalNutrition/
+ * Source: /Data/CanonicalNutrition/ and /data/canonical-nutrition.json
+ * Rebuild: npm run build:canon
  * Version: ${canonVersion}
- * Built: ${new Date().toISOString()}
  * Total Items: ${totalItems}
  */
 
 const CANON_VERSION = "${canonVersion}";
 
 const CANON = ${JSON.stringify(sortedCanon, null, 2)};
+
+// Everyday name -> key in CANON or in nutrition-hotpath.js
+const CANON_ALIASES = ${JSON.stringify(aliases, null, 2)};
 
 /**
  * Gets a canonical nutrition item by its normalized key.
@@ -245,6 +310,7 @@ function canonGet(key) {
 module.exports = {
   CANON_VERSION,
   CANON,
+  CANON_ALIASES,
   canonGet
 };
 `;

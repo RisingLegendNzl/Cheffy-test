@@ -1,11 +1,11 @@
 {
-  "canon_version": "1.0.0",
+  "canon_version": "1.1.0",
   "source_files": [
     "Dairy",
     "Meat & Poultry",
     "Oils & Fats",
     "Pantry Staples",
-    "produce"
+    "produce",
+    "Everyday Basics"
   ]
 }
-
