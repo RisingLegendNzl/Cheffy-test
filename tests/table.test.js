@@ -15,8 +15,8 @@ const eaten = async (key, qty_value, stateHint = 'as_pack', qty_unit = 'g') => m
 // ── 2. Foods that got a generic guess ──
 for (const [name, kcal] of Object.entries({
   'canned mackerel in springwater': 156, 'smoked mackerel fillets': 354, 'curry roux block': 512, 'Japanese curry sauce mix': 512,
-  'medium grain white rice': 365, 'short grain brown rice': 362, cornflakes: 357, 'black olives': 116, 'canned red kidney beans': 127,
-  'dried udon noodles': 356, 'pasta spirals': 371, hazelnuts: 628, 'white miso paste': 199, 'wheat breakfast biscuits': 356,
+  'medium grain white rice': 365, 'short grain brown rice': 362, cornflakes: 357, 'black olives': 207, 'canned red kidney beans': 127,
+  'dried udon noodles': 356, 'pasta spirals': 371, hazelnuts: 643, 'white miso paste': 199, 'wheat breakfast biscuits': 356,
 })) {
   test(`${name} is on the list`, async () => {
     const facts = await tableFacts(name);
@@ -42,7 +42,7 @@ test('a food that only sounds like one Cheffy knows has no numbers either', asyn
 });
 
 // ── 3. Cooked amounts ──
-for (const [name, kcal] of Object.entries({ 'cooked sushi rice': 122, 'cooked quinoa': 123, 'cooked pasta': 148, 'cooked red lentils': 141, 'cooked chicken breast': 160 })) {
+for (const [name, kcal] of Object.entries({ 'cooked sushi rice': 122, 'cooked quinoa': 123, 'cooked pasta': 148, 'cooked red lentils': 141, 'cooked chicken breast': 131 })) {
   test(`100g of ${name} is counted cooked, whatever the AI says`, async () => near((await eaten(name, 100)).kcal, kcal, 8));
 }
 test('a table entry for cooked rice is not converted twice', async () => near((await eaten('cooked white rice', 100)).kcal, 130, 1));

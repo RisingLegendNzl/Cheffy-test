@@ -1,5 +1,5 @@
 {
-  "_note": "Foods that stores mostly sell without a label, and that Cheffy had no numbers for until 24 December 2026. Per 100 g, from the USDA's Standard Reference. Carbs include the fibre. The herbs and spices were copied from its tables. tests/food-table.test.js holds the others against Health Canada's tables where those have the same food. Only add foods with published numbers: a food that isn't here has none, and Cheffy says so. It never guesses.",
+  "_note": "Foods that stores mostly sell without a label, and that Cheffy had no numbers for until 24 December 2026. Per 100 g, from the USDA's Standard Reference. Carbs include the fibre. The herbs and spices were copied from its tables. tests/food-table.test.js holds the others against Health Canada's tables where those have the same food. FSANZ's numbers (data/fsanz-foods.json) go before these. Only add foods with published numbers: a food that isn't here has none, and Cheffy says so. It never guesses.",
   "source": "USDA",
   "foods": {
     "black pepper": {"kcal": 251, "protein": 10.39, "fat": 3.26, "carbs": 63.95, "fiber": 25.3, "state": "as_sold", "also": ["peppercorns", "ground black pepper", "cracked pepper", "pepper"]},

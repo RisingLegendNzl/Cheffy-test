@@ -113,5 +113,5 @@ test('nothing in a plan is estimated', async () => {
   openKitchen();
   const { results } = await makePlan({ days: '7' });
   for (const { facts, originalIngredient } of Object.values(results)) assert.ok(['table', 'missing'].includes(facts.source), originalIngredient);
-  assert.equal(results.black_pepper.facts.protein, 10.39);
+  assert.equal(results.black_pepper.facts.protein, 10.4);
 });

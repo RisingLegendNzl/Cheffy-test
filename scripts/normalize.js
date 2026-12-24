@@ -183,8 +183,8 @@ const SYNONYM_MAP = {
   // OTHER PROTEINS
   // =====================================================================
   'lamb': 'lamb',
-  'lamb_chop': 'lamb',
-  'lamb_leg': 'lamb',
+  'lamb_chop': 'lamb_loin_chop',
+  'lamb_leg': 'lamb_leg',
   'turkey': 'turkey',
   'turkey_breast': 'turkey_breast',
   'pork': 'pork',
@@ -212,8 +212,8 @@ const SYNONYM_MAP = {
   'shrimp': 'prawns',                     // PHASE 1: American term
   'shrimps': 'prawns',
   'cod': 'white_fish',
-  'barramundi': 'white_fish',             // PHASE 1: Australian fish
-  'snapper': 'white_fish',                // PHASE 1
+  'barramundi': 'barramundi',             // PHASE 1: Australian fish
+  'snapper': 'snapper',                // PHASE 1
   'white_fish': 'white_fish',
   'fish': 'white_fish',
 
@@ -328,11 +328,11 @@ const SYNONYM_MAP = {
   'apple': 'apple',
   'apples': 'apple',                      // PHASE 1: Explicit plural
   'modi_apple': 'apple',
-  'granny_smith_apple': 'apple',
+  'granny_smith_apple': 'green_apple',
   'pink_lady_apple': 'apple',
   'royal_gala_apple': 'apple',
   'fuji_apple': 'apple',
-  'green_apple': 'apple',
+  'green_apple': 'green_apple',
   'red_apple': 'apple',
   'strawberry': 'strawberry',
   'strawberries': 'strawberry',           // PHASE 1: Explicit plural
@@ -368,8 +368,8 @@ const SYNONYM_MAP = {
   'sweet_potatoes': 'sweet_potato',       // PHASE 1
   'tomato': 'tomato',
   'tomatoes': 'tomato',                   // PHASE 1: Explicit plural
-  'cherry_tomato': 'tomato',
-  'cherry_tomatoes': 'tomato',            // PHASE 1
+  'cherry_tomato': 'tomato_cherry',
+  'cherry_tomatoes': 'tomato_cherry',            // PHASE 1
   'lettuce': 'lettuce',
   'iceberg_lettuce': 'lettuce',
   'shredded_iceberg_lettuce': 'lettuce',

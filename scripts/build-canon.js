@@ -31,6 +31,7 @@ const API_DIR = path.join(PROJECT_ROOT, 'api');
 const MANIFEST_FILE = 'manifest.json';
 const ALIASES_FILE = 'aliases.json';
 const SECOND_LIST_FILE = path.join(PROJECT_ROOT, 'data', 'canonical-nutrition.json');
+const FSANZ_FILE = path.join(PROJECT_ROOT, 'data', 'fsanz-foods.json');
 const USDA_FILE = path.join(PROJECT_ROOT, 'data', 'usda-foods.json');
 const OUTPUT_MODULE_FILE = '_canon.js';
 const OUTPUT_MANIFEST_FILE = '_canon.manifest.json';
@@ -114,9 +115,12 @@ function readUsdaFoods() {
 function readAliases(canon, usdaFoods, warnings) {
   const file = JSON.parse(fs.readFileSync(path.join(DATA_DIR, ALIASES_FILE), 'utf8'));
   const aliases = {};
+  for (const { keys, also = [] } of Object.values(JSON.parse(fs.readFileSync(FSANZ_FILE, 'utf8')).foods)) {
+    for (const alias of also.map((other) => normalizeKey(other))) if (!isHotPath(alias)) aliases[alias] = keys[0];
+  }
   for (const { name, also } of usdaFoods) {
     const key = normalizeKey(name);
-    for (const alias of also.map((other) => normalizeKey(other))) if (canon[key] && alias !== key && !isHotPath(alias) && !canon[alias]) aliases[alias] = aliases[alias] || key;
+    for (const alias of also.map((other) => normalizeKey(other))) if ((canon[key] || isHotPath(key)) && alias !== key && !isHotPath(alias) && !canon[alias]) aliases[alias] = aliases[alias] || key;
   }
   for (const [target, names] of Object.entries(file)) {
     if (target.startsWith('_')) continue;
@@ -302,7 +306,7 @@ async function run() {
     const outputContent = `
 /**
  * AUTO-GENERATED FILE (Do not edit)
- * Source: /Data/CanonicalNutrition/, /data/canonical-nutrition.json and /data/usda-foods.json
+ * Source: /Data/CanonicalNutrition/, /data/canonical-nutrition.json, /data/usda-foods.json and the names in /data/fsanz-foods.json
  * Rebuild: npm run build:canon
  * Version: ${canonVersion}
  * Total Items: ${totalItems}

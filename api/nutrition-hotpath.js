@@ -27,61 +27,17 @@ const FSANZ = require('../data/fsanz-foods.json');
 const HOT_PATH_NUTRITION = {
   // ===== PROTEINS (Top 25) =====
   // Raw meat and fish, because recipes weigh them raw. toAsSold() turns cooked weights back into raw.
-  'chicken_breast': {
-    kcal: 120, protein: 22.5, fat: 2.6, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high'
-  },
-  'chicken': {
-    kcal: 120, protein: 22.5, fat: 2.6, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high', notes: 'defaults to breast'
-  },
-  'ground_chicken': {
-    kcal: 143, protein: 17.4, fat: 8.1, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high'
-  },
   'ground_turkey': {
     kcal: 149, protein: 19.7, fat: 7.7, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high'
-  },
-  'ground_pork': {
-    kcal: 263, protein: 16.9, fat: 21.2, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high'
-  },
-  'ground_lamb': {
-    kcal: 283, protein: 16.6, fat: 23.4, carbs: 0.0, fiber: 0.0,
     source: 'USDA', state: 'raw', confidence: 'high'
   },
   'bacon': {
     kcal: 195, protein: 15.2, fat: 13.9, carbs: 2.2, fiber: 0.0,
     source: 'Label', state: 'raw', confidence: 'high', notes: 'average of five NZ supermarket bacons'
   },
-  'tuna': {
-    kcal: 109, protein: 24.4, fat: 0.5, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high', notes: 'yellowfin'
-  },
   'canned_tuna': {
     kcal: 116, protein: 25.5, fat: 0.8, carbs: 0.0, fiber: 0.0,
     source: 'Unconfirmed', state: 'as_sold', confidence: 'high', notes: 'in water, drained'
-  },
-  'turkey_breast': {
-    kcal: 114, protein: 23.6, fat: 1.3, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high'
-  },
-  'turkey': {
-    kcal: 114, protein: 23.6, fat: 1.3, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high', notes: 'defaults to breast'
-  },
-  'white_fish': {
-    kcal: 92, protein: 20.0, fat: 1.0, carbs: 0.0, fiber: 0.0,
-    source: 'Unconfirmed', state: 'raw', confidence: 'high', notes: 'cod, haddock avg'
-  },
-  'lamb': {
-    kcal: 206, protein: 18.6, fat: 14.5, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high', notes: 'NZ leg steak'
-  },
-  'prawns': {
-    kcal: 85, protein: 20.0, fat: 0.5, carbs: 0.0, fiber: 0.0,
-    source: 'USDA', state: 'raw', confidence: 'high'
   },
   'tofu': {
     kcal: 76, protein: 8.0, fat: 4.8, carbs: 1.9, fiber: 0.3,
@@ -276,18 +232,6 @@ const HOT_PATH_NUTRITION = {
   },
 
   // ===== VEGETABLES (Top 20) =====
-  'romaine_lettuce': {
-    kcal: 17, protein: 1.2, fat: 0.3, carbs: 3.3, fiber: 2.1,
-    source: 'USDA', state: 'raw', confidence: 'high'
-  },
-  'arugula': {
-    kcal: 25, protein: 2.6, fat: 0.7, carbs: 3.7, fiber: 1.6,
-    source: 'USDA', state: 'raw', confidence: 'high', notes: 'rocket'
-  },
-  'green_onion': {
-    kcal: 32, protein: 1.8, fat: 0.2, carbs: 7.3, fiber: 2.6,
-    source: 'USDA', state: 'raw', confidence: 'high', notes: 'spring onion/scallion'
-  },
 
   // ===== FRUITS (Top 10) =====
 
@@ -365,10 +309,6 @@ const HOT_PATH_NUTRITION = {
   },
 
   // ===== SPICES & CURRY (MOD ZONE 4) =====
-  'curry_powder': {
-    kcal: 325, protein: 12.7, fat: 13.8, carbs: 41.0, fiber: 33.2,
-    source: 'USDA', state: 'dry', confidence: 'high'
-  },
   'japanese_curry_roux': {
     kcal: 512, protein: 5.0, fat: 34.0, carbs: 47.0, fiber: 2.0,
     source: 'Generic', state: 'as_sold', confidence: 'medium',
@@ -427,7 +367,7 @@ const HOT_PATH_NUTRITION = {
   },
 };
 
-// Raw meat, eggs, fruit, vegetables and nuts: what Coles sells without a label
+// Meat, fish, eggs, fruit, vegetables, herbs, spices, nuts, seeds and salt: what's mostly sold without a label
 for (const [name, { id, keys, kj, protein, fat, carbs, fibre, yield: cooked }] of Object.entries(FSANZ.foods)) {
   for (const key of keys) {
     HOT_PATH_NUTRITION[key] = {

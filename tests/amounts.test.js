@@ -25,7 +25,7 @@ for (const where of ['server', 'app']) {
   test(`${where}: meat and fish say whether they are raw or cooked`, async () => {
     const { weighedAs } = await helpers();
     for (const [key, hint, wanted] of [
-      ['beef rump steak', 'raw', 'raw'], ['chicken breast', 'raw', 'raw'], ['beef mince', 'as_pack', 'raw'], ['salmon fillets', undefined, 'raw'], ['lamb leg steak', 'raw', 'raw'], ['prawns', 'raw', 'raw'], ['tuna steak', 'raw', 'raw'],
+      ['beef rump steak', 'raw', 'raw'], ['chicken breast', 'raw', 'raw'], ['beef mince', 'as_pack', 'raw'], ['salmon fillets', undefined, 'raw'], ['lamb leg steak', 'raw', 'raw'], ['prawns', 'raw', 'raw'], ['tuna steak', 'raw', 'raw'], ['kingfish fillets', 'raw', 'raw'], ['tarakihi', 'raw', 'raw'], ['tilapia fillets', 'raw', 'raw'], ['octopus', 'raw', 'raw'], ['quail', 'raw', 'raw'],
       ['chicken breast', 'cooked', 'cooked'], ['cooked prawns', 'as_pack', 'cooked'],
       ['raw prawns', 'raw', ''], ['canned tuna', 'as_pack', ''], ['tuna in springwater', 'as_pack', ''], ['smoked salmon', 'as_pack', ''], ['roast chicken', 'as_pack', ''], ['ham', 'as_pack', ''], ['chicken stock', 'as_pack', ''], ['fish sauce', 'as_pack', ''], ['beefsteak tomato', 'raw', ''], ['steak sauce', 'as_pack', ''], ['turkey deli slices', 'as_pack', ''], ['oyster mushrooms', 'raw', ''], ['chicken eggs', 'raw', ''],
     ]) assert.equal(weighedAs({ key, stateHint: hint }), wanted, `${key} (${hint})`);

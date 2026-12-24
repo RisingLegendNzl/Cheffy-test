@@ -28,15 +28,34 @@ test('every food on the list is used the way FSANZ gives it', async () => {
   for (const [name, { keys, kj, protein, fat, carbs, fibre }] of Object.entries(foods)) {
     for (const key of keys) assert.deepEqual(await facts(key), ['table', kj, protein, fat, carbs, fibre], `${key}: ${name}`);
   }
-  assert.ok(Object.keys(foods).length >= 50);
+  assert.ok(Object.keys(foods).length >= 220);
 });
 test('the energy is what FSANZ counts for the protein, fat, carbs and fibre', () => {
   for (const [name, { id, kj, protein, fat, carbs, fibre }] of Object.entries(foods)) {
+    const tart = /^(?:Lemon|Lime),/.test(name); // half of their energy is acid
     const sum = 17 * protein + 37 * fat + 16.5 * carbs + 8 * fibre;
     // Fruit and some vegetables also have acids and sugar alcohols, which count and aren't in here
-    assert.ok(sum <= kj + 8 && sum >= kj * (carbs + fibre > 0.5 ? 0.74 : 0.98) - 5, `${name}: ${kj} kJ, and ${sum.toFixed(0)} from what's in it`);
+    assert.ok(sum <= kj + 8 && sum >= kj * (tart ? 0.5 : carbs + fibre > 0.5 ? 0.74 : 0.98) - 5, `${name}: ${kj} kJ, and ${sum.toFixed(0)} from what's in it`);
     assert.match(id, /^F\d{6}$/, name);
   }
+});
+test('food that is sold without a label is on the list, under its everyday name', async () => {
+  const { lookupIngredientNutrition } = require('../api/nutrition-search'), wrong = [];
+  for (const [name, id] of Object.entries({
+    pork: 'F006993', 'pork chops': 'F006993', 'pork loin steaks': 'F007043', 'pork steak': 'F007043', 'pork fillet': 'F006899', 'pork tenderloin': 'F006899', 'pork mince': 'F007057', 'pork belly': 'F006862', 'pork shoulder': 'F006929', 'pork scotch fillet': 'F007089', 'pork spare ribs': 'F007117', 'pork leg roast': 'F006953', 'pork stir fry strips': 'F007128',
+    salt: 'F007878', 'sea salt': 'F007878', 'table salt': 'F007878', 'salt flakes': 'F007878', 'black pepper': 'F006618', 'ground black pepper': 'F006618', 'cracked black pepper': 'F006618', pepper: 'F006618', 'smoked paprika': 'F006316', paprika: 'F006316', 'ground cumin': 'F003327', 'chilli powder': 'F002893', 'chilli flakes': 'F002893', cinnamon: 'F002963', 'ground cinnamon': 'F002963', turmeric: 'F009335', 'curry powder': 'F003337', 'dried oregano': 'F006281', 'dried thyme': 'F009160', 'dried rosemary': 'F007715', 'ground ginger': 'F004210', 'ground coriander': 'F003190', nutmeg: 'F006118',
+    'chicken breast': 'F002594', 'chicken breast fillets': 'F002594', 'chicken tenderloins': 'F002594', 'chicken mince': 'F002739', 'chicken drumsticks': 'F002650', 'turkey breast': 'F009307', 'beef mince': 'F000678', 'gravy beef': 'F000518', 'beef chuck steak': 'F000527', 'beef topside': 'F000966', 'corned beef': null, 'blade steak': 'F000828', 'beef stir fry strips': 'F000933',
+    'lamb mince': 'F005049', 'lamb leg steak': 'F005099', 'lamb loin chops': 'F005044', 'lamb chops': 'F005044', 'leg of lamb': 'F005017', 'lamb shanks': 'F005143', 'lamb cutlets': 'F004923', 'lamb shoulder': 'F005077', 'veal schnitzel': 'F009435', 'venison mince': 'F009467',
+    prawns: 'F007433', 'green prawns': 'F007433', 'white fish fillets': 'F001277', hoki: 'F001277', basa: 'F000402', snapper: 'F008359', flathead: 'F003973', barramundi: 'F000386', 'tuna steak': 'F009303', squid: 'F008828', calamari: 'F008828', scallops: 'F008166', 'canned tuna': null, 'smoked salmon': null,
+    garlic: 'F004193', 'garlic cloves': 'F004193', 'fresh ginger': 'F004213', 'spring onions': 'F006250', 'red chilli': 'F002901', 'green chilli': 'F002896', 'bok choy': 'F001301', 'choy sum': 'F001990', silverbeet: 'F008267', kale: 'F004781', rocket: 'F007712', 'cos lettuce': 'F005191', pumpkin: 'F007555', 'butternut pumpkin': 'F007535', beetroot: 'F001015', parsnips: 'F006328', leek: 'F005164', 'brussels sprouts': 'F001914', 'red cabbage': 'F002006', 'snow peas': 'F008373', 'bean sprouts': 'F008806', 'roma tomatoes': 'F009193', 'cherry tomatoes': 'F009190', 'button mushrooms': 'F005946', 'garlic powder': null,
+    lemon: 'F005174', limes: 'F005199', pineapple: 'F006702', peaches: 'F006573', nectarines: 'F006021', plums: 'F006832', mandarins: 'F005293', raspberries: 'F007619', rockmelon: 'F005519', 'gold kiwifruit': 'F004815', 'granny smith apples': 'F000095', 'red grapes': 'F004259', rhubarb: 'F007628', 'lemon juice': null, 'canned peaches': null,
+    'fresh basil': 'F000396', 'fresh parsley': 'F006321', 'flat leaf parsley': 'F006321', 'fresh coriander': 'F003192', 'fresh mint': 'F005700', 'fresh thyme': 'F010466', 'fresh rosemary': 'F007716', chives: 'F002907', 'fresh oregano': 'F010452', 'fresh sage leaves': 'F010439', oregano: 'F006281', 'diced pork': 'F006883', 'diced lamb': 'F004931', 'yellow capsicum': 'F010259', 'baby potatoes': 'F007308', 'broad beans': 'F000419', 'dried basil': null, 'dried parsley': null,
+    pistachios: 'F006113', 'pine nuts': 'F006112', hazelnuts: 'F006098', 'sesame seeds': 'F008214', pepitas: 'F008212', 'pumpkin seeds': 'F008212', 'chia seeds': 'F008209', olives: 'F006198', 'kalamata olives': 'F006198', 'peanut butter': null, 'sesame oil': null,
+  })) {
+    const found = await lookupIngredientNutrition(name, quiet), got = found.notes?.match(/\((F\d{6})\)$/)?.[1] ?? null;
+    if (got !== id) wrong.push(`${name}: ${found.notes || found.status}, not ${id}`);
+  }
+  assert.deepEqual(wrong, []);
 });
 test('nothing says it is Australian without being on the list', () => {
   const listed = new Set(Object.values(foods).flatMap(({ keys }) => keys)), says = ({ source }) => /ausnut|afcd|fsanz/i.test(source);

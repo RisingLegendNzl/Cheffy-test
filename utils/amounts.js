@@ -14,7 +14,7 @@ const GRAIN = /\b(?:rice|pasta|penne|spaghetti|fettuccine|linguine|macaroni|fusi
 const SOMETIMES_DRY = /\b(?:noodles?|ramen|soba|vermicelli|lentils?|split peas)\b/; // also sold soft, or in a can
 const NOT_THE_GRAIN = /\b(?:canned|tinned|cauliflower rice|fried rice|(?:rice|oat|quinoa|barley) (?:milk|cakes?|crackers?|thins?|paper|flour|vinegar|bran|syrup|wine|pudding|bubbles|drink|bars?|biscuits?)|pasta (?:sauce|bake|salad)|hokkien|udon|singapore|fresh)\b/;
 const COOKED = /\b(?:cooked|microwave|steamed|ready to eat|heat (?:&|and) (?:eat|serve))\b/;
-const MEAT = /\b(?:beef|steaks?|veal|lamb|mutton|pork|chicken|turkey|duck|kangaroo|venison|mince|bacon|sausages?|fish|salmon|barramundi|snapper|hoki|basa|cod|flathead|trout|prawns?|squid|calamari|scallops?|mussels)\b/;
+const MEAT = /\b(?:beef|steaks?|veal|lamb|mutton|pork|chicken|turkey|duck|kangaroo|venison|mince|bacon|sausages?|fish|salmon|barramundi|snapper|hoki|basa|cod|flathead|trout|prawns?|squid|calamari|scallops?|mussels|kingfish|bream|whiting|tilapia|gurnard|tarakihi|trevally|octopus|lobster|shark|quail|rabbit)\b/;
 // Ready to eat, made from it, or something else with its name. Tuna is nearly always the canned kind.
 const NOT_RAW_MEAT = /\b(?:raw|canned|tinned|in (?:oil|water|springwater|brine)|smoked|roast(?:ed)?|rotisserie|bbq|deli|ham|salami|jerky|stock|broth|sauce|soup|gravy|paste|seasoning|powder|cubes?|fat|tallow|dripping|eggs?|noodles?|vegetarian|vegan|plant|tomato(?:es)?|mushrooms?|pies?|nuggets|fingers|schnitzels?)\b/;
 

@@ -38,7 +38,7 @@ test('the numbers agree with Health Canada', () => {
 });
 test('black pepper has the numbers of black pepper', async () => {
   const facts = await tableFacts('black pepper');
-  assert.deepEqual([facts.source, facts.kcal, facts.protein, facts.fat, facts.carbs, facts.fibre], ['table', 251, 10.39, 3.26, 38.65, 25.3]);
+  assert.deepEqual([facts.source, facts.kcal, facts.protein, facts.fat, facts.carbs, facts.fibre], ['table', 1138 / 4.184, 10.4, 3.3, 38.6, 25.3]);
 });
 test('the calories fit the protein, fat and carbs', () => {
   const alcohol = /wine|beer|vanilla|lime juice/, plants = /pepper|allspice|seeds?$|dried |bay|cardamom|cloves|coriander|fenugreek|garlic|marjoram|nutmeg|onion|rosemary|saffron|sage|tarragon|thyme|turmeric|mushrooms|yeast|baking|bran/; // the USDA counts those in their own way
@@ -49,9 +49,14 @@ test('the calories fit the protein, fat and carbs', () => {
     assert.ok(Math.abs(sum - kcal) <= 6 + 0.16 * kcal, `${name}: ${kcal} kcal, and ${sum.toFixed(0)} from what's in it`);
   }
 });
-test('every name goes to its own food', async () => {
+test('every name goes to its own food, with the Australian numbers when FSANZ has it', async () => {
+  const { normalizeKey } = require('../scripts/normalize'), { HOT_PATH_NUTRITION: ours } = require('../api/nutrition-hotpath');
   for (const [name, { kcal, also }] of Object.entries(foods)) {
-    for (const one of [name, ...also]) assert.equal((await lookupIngredientNutrition(one, () => {})).calories, kcal, one);
+    const fsanz = ours[normalizeKey(name)];
+    for (const one of [name, ...also]) {
+      const { calories, originalSource } = await lookupIngredientNutrition(one, () => {});
+      if (fsanz) assert.equal(originalSource, 'FSANZ', one); else if (originalSource !== 'FSANZ') assert.equal(calories, kcal, one);
+    }
   }
 });
 test('a food on no list has no numbers, wherever it is asked for', async () => {
