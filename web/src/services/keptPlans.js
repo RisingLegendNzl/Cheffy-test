@@ -83,3 +83,28 @@ export const waitingPlans = (userId) => readWaiting().filter((one) => one.userId
 export const setWaiting = (userId, { planId, name, createdAt, days }) => writeWaiting([...readWaiting().filter((one) => one.planId !== planId), { userId, planId, name, createdAt, days }]);
 
 export const doneWaiting = (planId) => writeWaiting(readWaiting().filter((one) => one.planId !== planId));
+
+// ── Deletes the account hasn't done yet ──
+// Cheffy can be closed before it has. They're finished on the next visit.
+
+const DELETING = 'cheffy:cache:deleting';
+const readDeleting = () => {
+    try {
+        const list = JSON.parse(localStorage.getItem(DELETING));
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+};
+const writeDeleting = (list) => {
+    try {
+        if (list.length > 0) localStorage.setItem(DELETING, JSON.stringify(list));
+        else localStorage.removeItem(DELETING);
+    } catch { /* then the plan is back on the next visit */ }
+};
+const others = (userId, planId) => readDeleting().filter((one) => one.userId !== userId || one.planId !== planId);
+
+export const setDeleting = (userId, planId) => writeDeleting([...others(userId, planId), { userId, planId }]);
+export const doneDeleting = (userId, planId) => writeDeleting(others(userId, planId));
+/** @returns {string[]} */
+export const unfinishedDeletes = (userId) => readDeleting().filter((one) => one.userId === userId).map(({ planId }) => planId);

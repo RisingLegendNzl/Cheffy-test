@@ -172,6 +172,22 @@ export function keepChanges({ mealPlan, results, uniqueIngredients, budget = nul
     return writeStorage(localStorage, KEYS.PLAN_DATA, { mealPlan, results, uniqueIngredients, budget });
 }
 
+/** The user picked another product or amount. A saved plan in the account doesn't have that, so it's only on this device. */
+export function markEdited() {
+    const meta = getCachedMeta();
+    if (meta && !meta.isEdited) writeStorage(localStorage, KEYS.PLAN_META, { ...meta, isEdited: true });
+}
+
+export const isEditedHere = () => Boolean(getCachedMeta()?.isEdited);
+
+/** What to ask before the plan is taken off this device. */
+export function clearQuestion({ isSaved, isEdited = false }) {
+    const lost = !isSaved ? "The plan on screen isn't saved to your account, so it will be gone for good."
+        : isEdited ? 'The products or amounts you changed in this plan are only on this device, so those changes will be gone. The plan stays in your account the way you saved it.'
+            : 'Your saved plans and profile stay in your account.';
+    return `Take the plan and your answers off this device? ${lost}`;
+}
+
 /**
  * Retrieve the cached plan from localStorage.
  *

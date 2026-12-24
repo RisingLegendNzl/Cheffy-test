@@ -57,6 +57,15 @@ test('food that is sold without a label is on the list, under its everyday name'
   }
   assert.deepEqual(wrong, []);
 });
+test('food that only has fresh sage or oregano in it is not the herb', async () => {
+  const { lookupIngredientNutrition } = require('../api/nutrition-search');
+  for (const name of ['fresh sage and onion stuffing', 'fresh sage pork sausages', 'fresh oregano and garlic sausages']) {
+    assert.notEqual((await lookupIngredientNutrition(name, quiet)).status, 'found', name);
+  }
+  for (const name of ['fresh sage', 'fresh sage leaves', 'fresh sage, chopped', 'fresh sage, finely chopped', 'chopped fresh sage', 'finely chopped fresh sage', 'bunch of fresh sage', 'fresh sage sprigs', 'Fresh Sage']) {
+    assert.match((await lookupIngredientNutrition(name, quiet)).notes, /F010439/, name);
+  }
+});
 test('nothing says it is Australian without being on the list', () => {
   const listed = new Set(Object.values(foods).flatMap(({ keys }) => keys)), says = ({ source }) => /ausnut|afcd|fsanz/i.test(source);
   assert.deepEqual(Object.keys(HOT_PATH_NUTRITION).filter((key) => says(HOT_PATH_NUTRITION[key]) && !listed.has(key)), []);

@@ -5,6 +5,7 @@ import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfi
 import usePlanPersistence from './usePlanPersistence';
 import { authMessage } from '../helpers/authErrors';
 import { priceList } from '../helpers/packs';
+import { withoutActions } from '../helpers/messages';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
 import { withLabelRead, withNewNutrition } from '../helpers/nutrition';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
@@ -12,6 +13,7 @@ import {
     cachePlan,
     getCachedPlan,
     keepChanges,
+    markEdited,
     cacheLogs,
     getCachedLogs,
     cacheRunId,
@@ -646,7 +648,10 @@ const useAppLogic = ({
         setShowSuccessModal(false);
     }, []);
     useEffect(() => {
-        if (lastUser.current && lastUser.current !== userId) clearScreen();
+        if (lastUser.current && lastUser.current !== userId) {
+            clearScreen();
+            setToasts(withoutActions);
+        }
         lastUser.current = userId;
     }, [userId, clearScreen]);
 
@@ -1096,6 +1101,7 @@ const useAppLogic = ({
     const handleSubstituteSelection = useCallback(async (key, newProduct) => {
         pickedRef.current[key] = newProduct.url;
         isChanged.current = true;
+        markEdited();
         setResults(prev => {
             const { userQuantity, ...item } = prev[key];
             const before = item.allProducts?.find(p => p?.url === item.currentSelectionURL);
@@ -1125,6 +1131,7 @@ const useAppLogic = ({
 
     const handleQuantityChange = useCallback((key, newQuantity) => {
     isChanged.current = true;
+    markEdited();
     setResults(prev => {
         if (!prev[key]) {
             console.error(`[handleQuantityChange] Error: Ingredient key "${key}" not found.`);

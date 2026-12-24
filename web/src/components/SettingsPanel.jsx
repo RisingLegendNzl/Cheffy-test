@@ -7,6 +7,7 @@ import { OptionCard, Segment } from '../prep/form';
 import { Sheet } from '../prep/Sheet';
 import ShopConnections from './ShopConnections';
 import { Button, useAction } from '../prep/Button';
+import { clearQuestion, isEditedHere } from '../services/localPlanCache';
 
 // --- AI Model definitions ---
 const AI_MODELS = [
@@ -65,8 +66,7 @@ const SettingsPanel = ({
   if (!isOpen) return null;
 
   const handleClear = () => {
-    const lost = hasUnsavedPlan ? "The plan on screen isn't saved to your account, so it will be gone for good." : 'Your saved plans and profile stay in your account.';
-    if (window.confirm(`Take the plan and your answers off this device? ${lost}`)) clear.run();
+    if (window.confirm(clearQuestion({ isSaved: !hasUnsavedPlan, isEdited: isEditedHere() }))) clear.run();
   };
 
   const logs = [

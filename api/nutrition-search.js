@@ -812,8 +812,8 @@ async function usdaByQuery(q) {
  */
 async function lookupIngredientNutrition(ingredientKey, log = console.log) {
   const overallStart = Date.now();
-  // "Fresh" is dropped from names, and these two are the dried herb without it
-  const query = normFood(ingredientKey).replace(/\bfresh (oregano|sage)\b.*/i, '$1 leaf');
+  // "Fresh" is dropped from names, and these two are the dried herb without it. Not in the name of another food, like a stuffing.
+  const query = normFood(ingredientKey).replace(/^(?:(?:finely|roughly|coarsely|chopped|torn|sliced|picked|washed|sprigs?|bunch|bunches|of)[ ,]+)*fresh (oregano|sage)(?:[ ,]+(?:leaf|leaves|sprigs?|bunch|bunches|finely|roughly|coarsely|chopped|torn|sliced|picked|washed))*\s*$/i, '$1 leaf');
   const normalizedKey = normalizeKey(query);
   const finalLookupKey = normalizedKey;
 
