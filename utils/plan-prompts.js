@@ -34,6 +34,7 @@ const SHOPPER = `You are an expert dietitian who loves to cook and knows what gr
 
 THE MENU
 - "menu" has one list per day, with a dish for each meal asked for, in that order. A dish is named the way a cafe menu would, in 2 to 6 words: "Lemon Chicken with Herb Rice", "Berry Overnight Oats".
+- What they ask for comes first. A dish or a food they name is on the menu, with the foods for it on the list, whatever the budget is. The rest of the plan is cheaper then.
 - Think of the list first and make the dishes from it. A food that's bought for one dish is mostly wasted, so use every food in at least three meals, in different ways.
 
 THE LIST
@@ -42,6 +43,7 @@ THE LIST
 - "amount": how many grams (ml for liquids) all the days together use, the way it's bought: rice, pasta and oats dry, meat and fish raw.
 - "days": the numbers of the days it's used on.
 - "pack" and "price": the usual pack at that store in grams or ml, and about what it costs in Australian dollars.
+- "asked": true for a food they ask for, or that a dish they name can't be made without: the steak and the mushrooms for "steak with mushroom sauce". Those always stay on the list. Leave it out for all others. A style of cooking, such as "Mediterranean", doesn't make its foods asked for.
 - The order matters. First what the calories, protein, carbs and fat rest on, together with a few vegetables and fruits. Last what's nice to have.
 - The foods have to reach the targets without anything else: enough starchy foods for the carbs, no more meat, fish and dairy than the protein needs, and enough oil, nuts, nut butter, avocado, cheese or eggs for the fat. Plenty of fibre, and vegetables and fruit in different colours.
 - A recipe can only use what's on the list, so put on it what the dishes are cooked and seasoned with too: the oil they're fried in, and their sauces, herbs and spices. Choose ones that go in several dishes. Nothing is at home, unless they say so.
@@ -127,7 +129,7 @@ function weekPrompt({ days, formData, targets, now = new Date() }) {
   return payload(SHOPPER, [
     `${days === 1 ? '1 day' : `${days} days`}, with these meals: ${mealsFor(parseInt(formData.eatingOccasions, 10)).join(', ')}.`,
     `Each day: ${amounts(targets)}.${days > 1 ? ` All ${days} days: ${amounts(all)}.` : ''}`,
-    cuisine?.trim() && `They feel like eating: ${cuisine.trim()}`,
+    cuisine?.trim() && `They ask for: ${cuisine.trim()}`,
     pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits. Put that on the list too, with "home":true.`,
     `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. The whole shop should come to about $${Math.round(aim || from)}.`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
@@ -171,12 +173,12 @@ function onTheList({ key, amount, unit }) {
  * @param {object} ask.formData
  * @param {object} ask.targets - The day's { calories, protein, fat, carbs }
  * @param {{ main: object, snack: object }} ask.perMeal - The same for one main meal and one snack
- * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit }]
+ * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit, asked }]
  * @param {string[]} [ask.dishes] - What the menu has for the day
  */
 function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes = [] }) {
   const { mealVariety, cuisine } = formData, meals = mealsFor(parseInt(formData.eatingOccasions, 10));
-  const flavours = foods.filter(({ role }) => role === 'flavour'), main = foods.filter((food) => !flavours.includes(food));
+  const flavours = foods.filter(({ role }) => role === 'flavour'), main = foods.filter((food) => !flavours.includes(food)), asked = foods.filter((food) => food.asked);
   return payload(MEAL_PLANNER, [
     `Meals: ${meals.join(', ')}.`,
     `The day: ${amounts(targets)}.`,
@@ -184,6 +186,7 @@ function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes =
     meals.includes('Snack') && `Each snack: about ${amounts(perMeal.snack)}.`,
     `The foods for the day:\n${main.map(onTheList).join('\n')}`,
     flavours.length > 0 && `For flavour, as much as a dish needs: ${flavours.map(({ key }) => key).join(', ')}.`,
+    asked.length > 0 && `They asked for ${asked.map(({ key }) => key).join(', ')}, so each of those has to be in a meal today, in a proper portion.`,
     dishes.length > 0 && `The dishes they chose: ${dishes.map((dish, i) => `${meals[i]}: ${dish}`).join('; ')}. Keep to these as far as the foods allow, and change what they don't.`,
     cuisine?.trim() && `They feel like eating: ${cuisine.trim()}`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,

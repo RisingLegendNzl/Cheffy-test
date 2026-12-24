@@ -91,4 +91,4 @@ function recipeProblems({ name, description, instructions }, meal) {
   ];
 }
 
-module.exports = { notInIt, notUsed, plainName, recipeProblems };
+module.exports = { notInIt, notUsed, plainName, recipeProblems, DISH_WORDS: SAID };

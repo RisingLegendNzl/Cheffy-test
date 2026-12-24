@@ -80,8 +80,7 @@ function portionDay(dayNumber, chosen, { facts, targets, perMeal, log, mostOf })
   const words = ({ calories, protein, fat, carbs }) => `${Math.round(calories)} kcal, ${Math.round(protein)}g protein, ${Math.round(fat)}g fat, ${Math.round(carbs)}g carbs`;
   log(`Day ${dayNumber}: ${words(totals)}. Target: ${words(targets)}.`, 'INFO', 'SOLVER');
 
-  const known = Object.fromEntries([...facts].map(([key, about]) => [key, { ...about, isFallback: about.source === 'estimate' }]));
-  const validation = validateDayPlan({ meals, dayTotals: totals, targets, nutritionDataMap: known, getMacros: macros, log });
+  const validation = validateDayPlan({ meals, dayTotals: totals, targets, nutritionDataMap: Object.fromEntries(facts), getMacros: macros, log });
   return { dayNumber, meals, totals, validation: validation.toJSON(), debug };
 }
 

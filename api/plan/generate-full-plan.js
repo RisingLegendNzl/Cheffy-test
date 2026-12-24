@@ -23,7 +23,8 @@ const { fillShop, foodsPerDay, stepsWith, stepFor } = require('../../utils/plan-
 const { notInIt, plainName, recipeProblems } = require('../../utils/dish-check');
 const { waterIn, withoutWashedMeat } = require('../../utils/recipe-steps');
 const { offersFor, chosenSwaps } = require('../../utils/swaps');
-const { fitWeek, billFor } = require('../../utils/fit-week');
+const { fitWeek, billFor, goesWith } = require('../../utils/fit-week');
+const { notListed } = require('../../utils/asked-for');
 const { tidyMeals } = require('../../utils/tidy-meals');
 const { gramsOf } = require('../../utils/portion-day');
 const { chooseFrom, NOT_FOUND_URL } = require('../../utils/find-product');
@@ -362,14 +363,15 @@ const failed = (message) => Object.assign(new Error(message), { code: "PLAN_INVA
 
 /** Asks for the dishes and the shopping list for all days together, and puts the answer in order. */
 async function writeList({ days, formData, targets, size, models, log }) {
-    const meals = mealsFor(parseInt(formData.eatingOccasions, 10)).length, tidy = (answer) => tidyWeek(answer, { days, meals, pantry: formData.pantry });
+    const meals = mealsFor(parseInt(formData.eatingOccasions, 10)).length, tidy = (answer) => tidyWeek(answer, { days, meals, pantry: formData.pantry, cuisine: formData.cuisine });
     let short = null; // a list that's too short, better than none if that's all there is
     const answer = await askAI({
         models, payload: weekPrompt({ days, formData, targets }), task: 'mealPlan', label: 'Shopping list', log, ...LIST_AI,
         check: (reply) => {
-            const { foods } = tidy(reply), missing = ['protein', 'carbs', 'veg'].filter(role => !foods.some(food => food.role === role));
+            const { foods } = tidy(reply), asked = notListed(foods, formData.cuisine), missing = ['protein', 'carbs', 'veg'].filter(role => !foods.some(food => food.role === role));
             if (foods.length === 0) throw new Error('no foods in the answer');
             if (foods.length < ENOUGH_FOODS * size.wished || missing.length > 0) { short = short || reply; throw new Error(`${foods.length} of ${size.wished} foods${missing.length > 0 ? `, and nothing for ${missing.join(' or ')}` : ''}`); }
+            if (asked.length > 0) { short = reply; throw new Error(`they asked for ${asked.join(', ')}, and that's not on the list`); }
         },
     }).catch((error) => {
         if (short) return short;
@@ -392,6 +394,13 @@ function fromShop(meal, findFood, count) {
     return { ...meal, items };
 }
 
+/** Puts a food they asked for in a meal, for when both models forgot it: in the last main meal it goes with. */
+function putIn(meals, { key: normalizedKey, name, amount, unit }) {
+    const main = meals.filter(({ type }) => !/snack/i.test(type)), isEgg = /\beggs?\b(?! (?:whites?|yolks?|noodles?))/i.test(name);
+    const meal = main.filter(({ type }) => !/breakfast/i.test(type) && goesWith(name, type)).at(-1) || main.find(({ type }) => goesWith(name, type)) || meals.at(-1);
+    meal.items.unshift({ key: name, normalizedKey, qty_value: isEgg ? Math.max(1, Math.round(amount / 50)) : Math.round(amount), qty_unit: isEgg ? 'egg' : unit });
+}
+
 /**
  * Asks for one day of meals and puts the answer in order.
  * @param {object[]} options.foods - The day's part of the shop, from foodsPerDay(). findFood: from matcherFor(), for all of the shop
@@ -402,7 +411,7 @@ async function chooseMeals(day, { days, formData, targets, perMeal, foods, findF
     const usable = (answer) => {
         const count = { all: 0, madeUp: 0, names: [] };
         const meals = tidyMeals(answer?.meals, gramsOf).slice(0, wanted).map(meal => fromShop(meal, findFood, count)).filter(({ items }) => items.length > 0);
-        return { meals, ...count };
+        return { meals, ...count, forgotten: foods.filter(food => food.asked && !meals.some(({ items }) => items.some(item => item.normalizedKey === food.key))) };
     };
     let short = null; // a day with a meal missing, better than none if that's all there is
     const answer = await askAI({
@@ -413,9 +422,10 @@ async function chooseMeals(day, { days, formData, targets, perMeal, foods, findF
         log,
         ...MEALS_AI,
         check: (reply) => {
-            const { meals, all, madeUp } = usable(reply);
+            const { meals, all, madeUp, forgotten } = usable(reply);
             if (meals.length === 0) throw new Error('no meals in the answer');
             if (meals.length < wanted || madeUp > MOST_MADE_UP * all) { short = short || reply; throw new Error(`${meals.length} of ${wanted} meals, with ${madeUp} of ${all} foods that aren't in the shop`); }
+            if (forgotten.length > 0) { short = reply; throw new Error(`they asked for ${forgotten.map(({ name }) => name).join(', ')}, and no meal has it`); }
         },
     }).catch((error) => {
         if (short) return short;
@@ -423,7 +433,8 @@ async function chooseMeals(day, { days, formData, targets, perMeal, foods, findF
         throw failed(`The AI couldn't plan day ${day}. Please try again in a minute.`);
     });
 
-    const { meals, names } = usable(answer);
+    const { meals, names, forgotten } = usable(answer);
+    forgotten.forEach(food => putIn(meals, food));
     if (names.length > 0) log(`Day ${day}: left out what isn't in the shop: ${names.join(', ')}`, 'WARN', 'LLM');
     meals.forEach(meal => meal.items.forEach(item => normalizeStateHintForItem(item, log)));
     return meals;
@@ -697,7 +708,7 @@ module.exports = async (request, response) => {
             bought.set(food.key, buying);
             facts.set(food.key, (await buying).facts);
         };
-        const { dayPlans, better } = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, async () => {
+        const { dayPlans, better, cost } = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, async () => {
             const parts = foodsPerDay(filled.foods, { days, targets }), findFood = matcherFor(filled.foods.map(food => ({ ...food, normalizedKey: food.key, key: food.name })));
             const shopping = (async () => {
                 const swaps = await findBetter(filled.foods, { room: size.top - filled.cost, formData, models, log });
@@ -738,7 +749,7 @@ module.exports = async (request, response) => {
             }
             log(`The packs come to about $${bill.toFixed(2)} on the ${budget.tier} budget of $${budget.from} to $${budget.to}`, 'INFO', 'BUDGET');
             await shop?.leave();
-            return { dayPlans: plans, better: swaps };
+            return { dayPlans: plans, better: swaps, cost: bill };
         });
 
         // 4. Recipes
@@ -756,9 +767,9 @@ module.exports = async (request, response) => {
             // What the app's budget summary can't work out from the plan itself: see web/src/helpers/budget.js
             budget: {
                 ...budget, targets,
-                needed: filled.needed, // the least the calories and macros take, in dollars. Null when these foods can't reach them.
+                needed: filled.needed && Math.min(filled.needed, cost), // the least the calories and macros take, in dollars. Null when these foods can't reach them.
                 better: better.filter(({ key }) => used.has(key)).map(({ name, product, instead, extra, why }) => ({ food: name, product: product.name, instead: instead.name, extra, why })),
-                leftOut: filled.leftOut, notThere: filled.notThere,
+                leftOut: filled.leftOut, notThere: filled.notThere, asked: filled.asked, noNumbers: filled.noNumbers,
             },
             macroDebug: { days: dayPlans.map(day => day.debug), summary: summaryOf(dayPlans) }
         }));

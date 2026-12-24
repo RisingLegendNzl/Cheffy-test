@@ -1,7 +1,7 @@
 /// ========= NUTRITION-SEARCH-OPTIMIZED ========= \\
 // File: api/nutrition-search.js
 // Version: 4.0.0 - Phase 4 Update: Ingredient-Centric Core (TARGET FLOW)
-// Pipeline: HOT-PATH → Canonical (fuzzy) → EXTERNAL (Last Resort) → FALLBACK
+// Pipeline: HOT-PATH → Canonical (fuzzy) → EXTERNAL (Last Resort). Never a guess: what isn't found has no numbers.
 // Target: Decouple macro accuracy from market run product selection.
 
 const fetch = require('node-fetch');
@@ -52,37 +52,11 @@ const TTL_NAME_MS  = 1000 * 60 * 60 * 24 * 7;  // 7 days
 const TTL_BAR_MS   = 1000 * 60 * 60 * 24 * 30; // 30 days
 const KJ_TO_KCAL   = 4.184;
 
-// ---------- PHASE 2: Fallback Nutrition Data ----------
-/**
- * Generic category-based nutrition estimates for when all tiers fail.
- * These are conservative estimates per 100g/ml.
- * Confidence is marked as 'low' or 'very_low' to indicate uncertainty.
- */
-const FALLBACK_NUTRITION = {
-  grain: { kcal: 350, protein: 10, fat: 2, carbs: 70, fiber: 3, confidence: 'low', description: 'Generic grain/cereal' },
-  protein: { kcal: 156, protein: 21, fat: 8, carbs: 0, fiber: 0, confidence: 'low', description: 'Generic raw meat/fish' },
-  shellfish: { kcal: 90, protein: 17, fat: 1.5, carbs: 2, fiber: 0, confidence: 'low', description: 'Generic shellfish' },
-  vegetable: { kcal: 35, protein: 2, fat: 0.5, carbs: 6, fiber: 2, confidence: 'low', description: 'Generic vegetable' },
-  fruit: { kcal: 55, protein: 0.8, fat: 0.3, carbs: 13, fiber: 2, confidence: 'low', description: 'Generic fruit' },
-  dairy: { kcal: 65, protein: 3.5, fat: 3.5, carbs: 5, fiber: 0, confidence: 'low', description: 'Generic dairy' },
-  cheese: { kcal: 350, protein: 22, fat: 28, carbs: 2, fiber: 0, confidence: 'low', description: 'Generic cheese' },
-  plant_milk: { kcal: 45, protein: 1.5, fat: 2, carbs: 5, fiber: 0, confidence: 'low', description: 'Generic plant milk' },
-  drink: { kcal: 25, protein: 0, fat: 0, carbs: 6, fiber: 0, confidence: 'low', description: 'Generic soft drink' },
-  chocolate: { kcal: 550, protein: 6, fat: 34, carbs: 55, fiber: 5, confidence: 'low', description: 'Generic chocolate' },
-  fat: { kcal: 800, protein: 0, fat: 90, carbs: 0, fiber: 0, confidence: 'low', description: 'Generic oil/fat' },
-  legume: { kcal: 340, protein: 22, fat: 2, carbs: 58, fiber: 15, confidence: 'low', description: 'Generic legume/pulse' },
-  nut: { kcal: 600, protein: 18, fat: 52, carbs: 18, fiber: 8, confidence: 'low', description: 'Generic nut/seed' },
-  supplement: { kcal: 370, protein: 80, fat: 2, carbs: 5, fiber: 0, confidence: 'low', description: 'Generic protein supplement' },
-  sweetener: { kcal: 350, protein: 0, fat: 0, carbs: 90, fiber: 0, confidence: 'low', description: 'Generic sweetener' },
-  condiment: { kcal: 100, protein: 2, fat: 5, carbs: 10, fiber: 0, confidence: 'low', description: 'Generic sauce/condiment' },
-  unknown: { kcal: 150, protein: 5, fat: 5, carbs: 20, fiber: 1, confidence: 'very_low', description: 'Unknown category - conservative estimate' },
-};
-
 /**
  * Infers the food category from a normalized key using regex patterns.
- * Used to select appropriate fallback nutrition data.
+ * Only to tell whether what another database says can be right. It's never used to make up numbers.
  * * @param {string} normalizedKey - The normalized ingredient key
- * @returns {string} Category name matching FALLBACK_NUTRITION keys
+ * @returns {string} Category name, or 'unknown'
  */
 function inferCategoryFromKey(normalizedKey) {
   const key = (normalizedKey || '').toLowerCase();
@@ -159,56 +133,19 @@ function inferCategoryFromKey(normalizedKey) {
   return 'unknown';
 }
 
+const NONE = 'NONE';
+
 /**
- * Returns fallback nutrition data when all lookup tiers fail.
- * This ensures we never return 0 macros for an ingredient.
- * * @param {string} query - Original query string
- * @param {function} log - Logger function (now structuredLog)
- * @returns {object} Nutrition data object with fallback values
+ * The answer for a food that isn't on any list: no numbers. There used to be an average for the kind of food here, which gave
+ * black pepper the numbers of a vegetable. Now a food has the numbers of its label or of the table, or it has none.
+ * @param {string} query - Original query string
+ * @param {function} log - Logger function
  */
-function getFallbackNutrition(query, log = console.log) {
-  const normalizedKey = normalizeKey(query);
-  const category = inferCategoryFromKey(normalizedKey);
-  const fallback = FALLBACK_NUTRITION[category] || FALLBACK_NUTRITION.unknown;
-  
-  // --- NUTRITION_LOOKUP Logging (Fallback Tier) ---
-  structuredLog('NUTRITION_LOOKUP', {
-    normalizedKeyInput: normalizedKey,
-    lookupTier: 'fallback',
-    externalApiQuery: null,
-    externalApiProductName: null,
-    rawApiResponse: null,
-    mappedFields: {
-      kcal: fallback.kcal,
-      protein: fallback.protein,
-      fat: fallback.fat,
-      carbs: fallback.carbs
-    },
-    fieldMappingUsed: null,
-    fallbackReason: fallback.description || 'All external lookups failed.',
-  }, log);
-  
-  log(`[NUTRI] FALLBACK USED for '${query}' (category: ${category}, key: ${normalizedKey})`, 'WARN', 'FALLBACK');
-  
-  // Increment stats
+function notOnTheLists(query, log = console.log) {
+  const matchedKey = normalizeKey(query);
+  log(`[NUTRI] '${query}' is not on the lists (key: ${matchedKey})`, 'WARN', 'NUTRITION');
   pipelineStats.fallbackHits++;
-  
-  return {
-    status: 'found',
-    source: 'FALLBACK',
-    servingUnit: '100g',
-    usda_link: null,
-    calories: fallback.kcal,
-    protein: fallback.protein,
-    fat: fallback.fat,
-    carbs: fallback.carbs,
-    fiber: fallback.fiber,
-    confidence: fallback.confidence,
-    inferredCategory: category,
-    matchedKey: normalizedKey,
-    notes: `${fallback.description} - actual values may vary significantly`,
-    isFallback: true,
-  };
+  return { status: 'not_found', source: NONE, servingUnit: '100g', calories: null, protein: null, fat: null, carbs: null, fiber: null, matchedKey };
 }
 
 // ---------- PHASE 2: Pipeline Telemetry ----------
@@ -871,7 +808,7 @@ async function usdaByQuery(q) {
  * Excludes external API lookups and barcode searches entirely.
  * * @param {string} ingredientKey - The original, raw ingredient name (e.g., "Chicken Breast")
  * @param {function} log - Logger function
- * @returns {object} Nutrition data (guaranteed to be found)
+ * @returns {object} Nutrition data. status: 'not_found', without numbers, for a food that isn't on the lists.
  */
 async function lookupIngredientNutrition(ingredientKey, log = console.log) {
   const overallStart = Date.now();
@@ -912,11 +849,7 @@ async function lookupIngredientNutrition(ingredientKey, log = console.log) {
     if (out && out.source === 'CANON') out.source = 'canonical'; // Normalize source name
   }
 
-  // --- TIER 3: FALLBACK ---
-  if (!out) {
-    log(`[NUTRI] All trusted tiers failed for '${ingredientKey}', using FALLBACK`, 'WARN', 'PIPELINE');
-    out = getFallbackNutrition(ingredientKey, log);
-  }
+  if (!out) out = notOnTheLists(ingredientKey, log);
 
   const totalLatency = Date.now() - overallStart;
   log(`[NUTRI] Ingredient Pipeline complete (${out.source}) [${totalLatency}ms]`, 'DEBUG', 'PIPELINE');
@@ -927,12 +860,12 @@ async function lookupIngredientNutrition(ingredientKey, log = console.log) {
 
 // ---------- MAIN FETCH FUNCTION (BACKWARD COMPATIBILITY & EXTERNAL FALLBACK) ----------
 /**
- * Main nutrition lookup function with tiered pipeline (Hotpath → Canonical → Cache → External → Fallback).
+ * Main nutrition lookup function with tiered pipeline (Hotpath → Canonical → Cache → External).
  * This function remains for consumers expecting full external lookup capabilities (e.g., recipe builder).
  * * @param {string} barcode - Optional barcode for lookup (used for cache/external API queries)
  * @param {string} query - Ingredient name query (product name if barcode provided)
  * @param {function} log - Logger function
- * @returns {object} Nutrition data (guaranteed to have non-zero values)
+ * @returns {object} Nutrition data. status: 'not_found', without numbers, when nobody knows the food.
  */
 async function fetchNutritionData(barcode, query, log = console.log) {
   const overallStart = Date.now();
@@ -959,7 +892,7 @@ async function fetchNutritionData(barcode, query, log = console.log) {
   let out = await lookupIngredientNutrition(query, log);
 
   // If internal lookup hit, return it.
-  if (out.source !== 'FALLBACK') {
+  if (out.source !== NONE) {
     return out;
   }
   
@@ -969,8 +902,8 @@ async function fetchNutritionData(barcode, query, log = console.log) {
   const finalKey = `${CACHE_PREFIX}:final:${cacheKeyBase}`;
   const cached = await cacheGet(finalKey);
   
-  // Check if cache hit exists AND is NOT just a fallback result
-  if (cached && cached.source !== 'FALLBACK') {
+  // What's stored can be a guess from before 24 December 2026
+  if (cached && ![NONE, 'FALLBACK'].includes(cached.source)) {
     const totalLatency = Date.now() - overallStart;
     log(`[NUTRI] Pipeline complete (CACHE/BC) [${totalLatency}ms]`, 'DEBUG', 'PIPELINE');
     pipelineStats.cacheHits++;
@@ -995,9 +928,9 @@ async function fetchNutritionData(barcode, query, log = console.log) {
   }
   
   // --- TIER 4: EXTERNAL APIs (MOD ZONE 4: Demoted to last resort) ---
-  // Only proceed if internal lookup failed (out is currently the FALLBACK result)
-  if (out.source === 'FALLBACK') {
-    log(`[NUTRI] Internal lookup failed, attempting EXTERNAL API FALLBACK for '${query || barcode}'`, 'WARN', 'PIPELINE');
+  // Only proceed if internal lookup failed 
+  if (out.source === NONE) {
+    log(`[NUTRI] Internal lookup failed, attempting EXTERNAL APIs for '${query || barcode}'`, 'WARN', 'PIPELINE');
     
     const tasks = [];
     // Barcode remains only in the external lookup functions for BC/deep search
@@ -1015,8 +948,7 @@ async function fetchNutritionData(barcode, query, log = console.log) {
     if (externalOut) {
       // RFC-005: Validate external result matches expected category
       if (!validateCategoryMatch(normalizedKey, externalOut)) {
-          log(`[NUTRI] External result for '${query || barcode}' (Source: ${externalOut.source}) failed category validation, retaining FALLBACK`, 'WARN', 'PIPELINE');
-          // Log failure but do NOT set 'out' to externalOut, keep the FALLBACK
+          log(`[NUTRI] External result for '${query || barcode}' (Source: ${externalOut.source}) failed category validation, so it isn't used`, 'WARN', 'PIPELINE');
           
           // Log failure details
           structuredLog('NUTRITION_LOOKUP', {
@@ -1067,7 +999,7 @@ async function fetchNutritionData(barcode, query, log = console.log) {
   }
 
   // --- TIER 5: Final Cache & Return ---
-  await cacheSet(finalKey, out, TTL_FINAL_MS);
+  if (out.source !== NONE) await cacheSet(finalKey, out, TTL_FINAL_MS);
   
   const totalLatency = Date.now() - overallStart;
   log(`[NUTRI] Pipeline complete (${out.source}) [${totalLatency}ms]`, 'DEBUG', 'PIPELINE');
@@ -1126,7 +1058,5 @@ module.exports.getHotPathStats = getHotPathStats;
 module.exports.getPipelineStats = getPipelineStats;
 module.exports.resetPipelineStats = resetPipelineStats;
 module.exports.inferCategoryFromKey = inferCategoryFromKey;
-module.exports.getFallbackNutrition = getFallbackNutrition;
-module.exports.FALLBACK_NUTRITION = FALLBACK_NUTRITION;
 /// ========= NUTRITION-SEARCH-OPTIMIZED-END ========= \\
 

@@ -164,4 +164,4 @@ function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }
   return { said, cost: bill(state), miss: state.reduce((sum, { plan }) => sum + missOf(plan), 0), finish: () => state.map(({ day }) => fit(day, caps, log)) };
 }
 
-module.exports = { fitWeek, billFor };
+module.exports = { fitWeek, billFor, goesWith };

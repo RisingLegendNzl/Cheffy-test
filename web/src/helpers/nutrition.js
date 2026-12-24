@@ -29,7 +29,8 @@ export const pickedProduct = (result) => result?.allProducts?.find((product) => 
 export const countedRows = ({ nutrients, times = 1 }) => nutrients.filter(({ per100 }) => per100 !== null).map((row) => (times === 1 ? row : { ...row, per100: row.per100 * times }));
 
 /**
- * The numbers that count for a food: { source, per, state, density, rows }. source: 'label', 'table' or 'estimate'.
+ * The numbers that count for a food: { source, per, state, density, rows }. source: 'label', 'table', or 'estimate' in
+ * plans from before 24 December 2026.
  * Null for a plan from before they were kept.
  */
 export function factsOf(result) {

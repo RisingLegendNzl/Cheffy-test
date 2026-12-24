@@ -11,6 +11,7 @@ const { termsFor, tidyName, isFromTheTap } = require('./search-terms');
 const { parseSize } = require('./product-checker');
 const { plateFor } = require('./fit-portions');
 const { macrosOf } = require('./nutrition-facts');
+const { markAsked } = require('./asked-for');
 
 const ROLES = ['protein', 'carbs', 'veg', 'fruit', 'dairy', 'fat', 'flavour'];
 // When the AI has another word for it: by the part of the shop it's in, as in utils/search-terms.js
@@ -43,11 +44,13 @@ function atHomeIn(pantry) {
 
 /**
  * @param {object} answer - See SHOPPER in utils/plan-prompts.js
- * @param {{ days: number, meals: number, pantry?: string }} ask - meals: how many a day has. pantry: what the user has at home
- * @returns {{ menu: string[][], foods: { key: string, role: string, amount: number, days: number[], usual: object|null, atHome: boolean }[] }}
+ * @param {{ days: number, meals: number, pantry?: string, cuisine?: string }} ask - meals: how many a day has. pantry: what the
+ *   user has at home. cuisine: what they feel like eating
+ * @returns {{ menu: string[][], foods: { key: string, role: string, amount: number, days: number[], usual: object|null, atHome: boolean, asked?: true }[] }}
  *   menu: the names of each day's dishes. amount: for the whole plan, in g or ml as it's bought. usual: see usualPack().
+ *   asked: they asked for it, so it stays. Those are first.
  */
-function tidyWeek(answer, { days, meals, pantry }) {
+function tidyWeek(answer, { days, meals, pantry, cuisine }) {
   const every = Array.from({ length: days }, (_, i) => i + 1), isAtHome = atHomeIn(pantry), foods = new Map();
   for (const row of Array.isArray(answer?.foods) ? answer.foods : []) {
     const key = typeof row?.key === 'string' ? row.key.trim() : '', amount = number(row?.amount);
@@ -56,11 +59,12 @@ function tidyWeek(answer, { days, meals, pantry }) {
     const known = foods.get(same);
     if (known) {
       known.amount += amount;
+      known.asked = known.asked || row.asked === true;
       known.days = every.filter((day) => known.days.includes(day) || on.includes(day));
-    } else foods.set(same, { key, role: ROLES.includes(row.role) ? row.role : USUAL_ROLE[kind] || 'flavour', amount, days: on, usual: usualPack(row), atHome: isAtHome(key) });
+    } else foods.set(same, { key, role: ROLES.includes(row.role) ? row.role : USUAL_ROLE[kind] || 'flavour', amount, days: on, usual: usualPack(row), atHome: isAtHome(key), asked: row.asked === true });
   }
   const menu = every.map((day) => (Array.isArray(answer?.menu?.[day - 1]) ? answer.menu[day - 1] : []).filter((name) => typeof name === 'string' && name.trim()).slice(0, meals));
-  return { menu, foods: [...foods.values()] };
+  return { menu, foods: markAsked([...foods.values()], cuisine) };
 }
 
 // Nearly every savoury dish has these, so they don't depend on the AI thinking of them. What they usually cost is for when the
@@ -98,6 +102,7 @@ function matcherFor(foods) {
   };
 }
 
+const A_PORTION = 0.35;                         // between the least worth using and the most anyone would want
 const A_DAY = 1.7;                              // plates of one food in a day, at most
 const OFTEN = { protein: 1, carbs: 1 }, REST = 1.4; // what goes with a meal can be there more often than what it's about
 
@@ -112,13 +117,14 @@ const OFTEN = { protein: 1, carbs: 1 }, REST = 1.4; // what goes with a meal can
  * @returns {{ per: object, unit: string, want: number, least: number, most: number, leastADay: number, mostADay: number, fresh: boolean }}
  *   per: the kcal, p, f and c of one g or ml. want, least and most: for all days together.
  */
-function needsOf({ key, role, amount }, { facts, days, mealKcal, perDay }) {
+function needsOf({ key, role, amount, asked }, { facts, days, mealKcal, perDay }) {
   const name = key.toLowerCase().replace(/_/g, ' '), unit = unitOf(name), plate = role === 'flavour' ? null : plateFor(name, mealKcal);
   const { kcal, p, f, c } = macrosOf({ key, qty_value: 1000, qty_unit: unit, stateHint: facts.state === 'dry' ? 'dry' : 'as_pack' }, facts);
   const about = { per: { kcal: kcal / 1000, p: p / 1000, f: f / 1000, c: c / 1000 }, unit, fresh: FRESH.has(termsFor(key).kind) && !KEEPS.test(name) };
   if (!plate) return { ...about, want: amount, least: amount, most: amount, leastADay: 1, mostADay: amount };
-  const most = plate[1] * Math.max(1, days * perDay * (OFTEN[role] || REST)), want = Math.min(amount, most);
-  return { ...about, want, least: Math.min(want, plate[0] * Math.min(2, days)), most, leastADay: plate[0], mostADay: Math.min(most, plate[1] * A_DAY) };
+  const most = plate[1] * Math.max(1, days * perDay * (OFTEN[role] || REST)), portion = plate[0] + A_PORTION * (plate[1] - plate[0]);
+  const want = Math.min(asked ? Math.max(amount, portion) : amount, most), leastADay = asked ? Math.min(want, portion) : plate[0]; // what they asked for is a proper portion
+  return { ...about, want, least: Math.min(want, Math.max(leastADay, plate[0] * Math.min(2, days))), most, leastADay, mostADay: Math.min(most, plate[1] * A_DAY) };
 }
 
 module.exports = { tidyWeek, withStaples, needsOf, matcherFor };

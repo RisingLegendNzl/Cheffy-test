@@ -199,7 +199,7 @@ const ShoppingListWithDetails = ({
       </section>
       {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}{Math.min(...priceDays) < newSpecials && `. New specials started on ${shortDay(newSpecials)}, so prices and deals may have changed.`}</p>}
 
-      <BudgetSummary budget={budget} results={results} mealPlan={mealPlan} isShut />
+      <BudgetSummary budget={budget} results={results} mealPlan={mealPlan} />
 
       {aisles.map(({ name, items }, i) => {
         const shut = toggled[name] ?? SHUT_AT_FIRST.has(name);

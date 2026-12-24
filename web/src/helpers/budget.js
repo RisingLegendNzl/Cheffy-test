@@ -58,13 +58,14 @@ function headroomRow({ tier, from, to, headroom, needed }, total) {
 }
 
 /** Why the shopping costs more than the budget goes up to, and what can be done about it. */
-function overRow({ to, needed, days }, { total, eaten }) {
+function overRow({ to, needed, days, asked = [] }, { total, eaten }) {
   if (total <= to + 0.005) return { value: 'No', note: `There's ${money(to - total)} left in your range.` };
   const least = needed > to && `at least ${money(needed - to)} more than this tier goes up to, at today's prices.`;
   const why = days < WEEK ? `The store only sells whole packs, so a short plan pays for ${money(total - eaten)} of food that's left over.${least ? ` Your calories and macros take ${least}` : ''}`
     : least ? `Your calories and macros take ${least}`
     : 'Some foods took more packs than planned, or dearer products were chosen. Picking cheaper products in the list brings it down.';
-  return { value: `${money(total - to)} over`, note: `${why} Cheffy hasn't changed your tier or your targets. You can pay the extra, choose a higher tier, or lower your targets.` };
+  const kept = asked.length > 0 ? ` You asked for ${listed(asked)}, so ${asked.length > 1 ? 'those' : 'that'} stayed in whatever the budget.` : '';
+  return { value: `${money(total - to)} over`, note: `${why}${kept} Cheffy hasn't changed your tier or your targets. You can pay the extra, choose a higher tier, or lower your targets.` };
 }
 
 /**
@@ -74,14 +75,15 @@ function overRow({ to, needed, days }, { total, eaten }) {
  */
 export function budgetRows({ budget, results, mealPlan }) {
   if (!budget?.tier) return null;
-  const { tier, philosophy, from, to, days, targets = {}, better = [], leftOut = [], notThere = [] } = budget, bill = priceList(results), { total, eaten, guessed } = bill;
+  const { tier, philosophy, from, to, days, targets = {}, better = [], leftOut = [], notThere = [], noNumbers = [] } = budget, bill = priceList(results), { total, eaten, guessed } = bill;
   const misses = missesOf(mealPlan, targets);
   const changes = [
     leftOut.length > 0 && `Left out to save money: ${listed(leftOut)}.`,
     notThere.length > 0 && `Not found at the store: ${listed(notThere)}.`,
+    noNumbers.length > 0 && `Left out because there's no nutrition label or table entry to count: ${listed(noNumbers)}.`,
     ...better.map(({ product, instead, extra, why }) => `${product} instead of ${instead}, for ${money(extra)} more${why ? `: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : ''}.`),
   ].filter(Boolean);
-  const count = leftOut.length + notThere.length + better.length;
+  const count = leftOut.length + notThere.length + noNumbers.length + better.length;
   return [
     { id: 'tier', label: 'Budget tier', value: tier },
     { id: 'philosophy', label: 'How Cheffy shopped', value: philosophy },

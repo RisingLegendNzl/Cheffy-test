@@ -37,8 +37,8 @@ test('a label still counts for a food nobody knows', async () => {
   near(facts.kcal, 239);
 });
 
-test('a kind of food that is known still gets an estimate', async () => {
-  assert.equal((await tableFacts('dragon beans')).source, 'estimate');
+test('a food that only sounds like one Cheffy knows has no numbers either', async () => {
+  for (const name of ['dragon beans', 'hokkien noodles', 'moon cheese']) { const facts = await tableFacts(name); assert.deepEqual([facts.source, facts.kcal, facts.protein, facts.fat, facts.carbs], ['missing', 0, 0, 0, 0], name); }
 });
 
 // ── 3. Cooked amounts ──

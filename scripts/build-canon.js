@@ -3,7 +3,7 @@
  *
  * This script runs at build time (via `npm run prebuild`).
  * It reads all raw data files from /Data/CanonicalNutrition/,
- * then /data/canonical-nutrition.json for foods those files don't have,
+ * then /data/canonical-nutrition.json and /data/usda-foods.json for foods those files don't have,
  * cleans and parses them, transforms them to the final schema (Plan A),
  * runs sanity checks, and generates a single, fast CommonJS module
  * at /api/_canon.js for in-memory lookups.
@@ -31,6 +31,7 @@ const API_DIR = path.join(PROJECT_ROOT, 'api');
 const MANIFEST_FILE = 'manifest.json';
 const ALIASES_FILE = 'aliases.json';
 const SECOND_LIST_FILE = path.join(PROJECT_ROOT, 'data', 'canonical-nutrition.json');
+const USDA_FILE = path.join(PROJECT_ROOT, 'data', 'usda-foods.json');
 const OUTPUT_MODULE_FILE = '_canon.js';
 const OUTPUT_MANIFEST_FILE = '_canon.manifest.json';
 
@@ -95,15 +96,28 @@ function readSecondList() {
   }));
 }
 
+/** The foods from data/usda-foods.json, in the same shape. Their other names count before the ones in aliases.json. */
+function readUsdaFoods() {
+  const { source, foods } = JSON.parse(fs.readFileSync(USDA_FILE, 'utf8'));
+  return Object.entries(foods).map(([name, food]) => ({
+    name, also: food.also, category: 'usda', state: food.state, source,
+    energy_kcal: food.kcal, protein_g: food.protein, fat_g: food.fat, carbs_g: food.carbs, fiber_g: food.fiber,
+  }));
+}
+
 /**
  * Turns aliases.json (list entry -> everyday names) into a lookup of name -> list entry.
  * @param {object} canon - The finished list.
  * @param {Array<string>} warnings - An array to push warnings into.
  * @returns {object} - Map of normalized everyday name -> list key.
  */
-function readAliases(canon, warnings) {
+function readAliases(canon, usdaFoods, warnings) {
   const file = JSON.parse(fs.readFileSync(path.join(DATA_DIR, ALIASES_FILE), 'utf8'));
   const aliases = {};
+  for (const { name, also } of usdaFoods) {
+    const key = normalizeKey(name);
+    for (const alias of also.map((other) => normalizeKey(other))) if (canon[key] && alias !== key && !isHotPath(alias) && !canon[alias]) aliases[alias] = aliases[alias] || key;
+  }
   for (const [target, names] of Object.entries(file)) {
     if (target.startsWith('_')) continue;
     // Entries are written as list keys; the list itself stores the normalized form.
@@ -114,7 +128,7 @@ function readAliases(canon, warnings) {
     }
     for (const name of names) {
       const alias = normalizeKey(name);
-      if (alias !== key && !isHotPath(alias) && !canon[alias]) aliases[alias] = key;
+      if (alias !== key && !isHotPath(alias) && !canon[alias] && !aliases[alias]) aliases[alias] = key;
     }
   }
   return Object.fromEntries(Object.entries(aliases).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -220,6 +234,9 @@ async function run() {
     const extras = readSecondList().filter((item) => !mainKeys.has(normalizeKey(item.name)));
     console.log(`  -> Added ${extras.length} more foods from the second list.`);
     allEntries.push(...extras);
+    const usdaFoods = readUsdaFoods();
+    console.log(`  -> Added ${usdaFoods.length} foods from the USDA's list.`);
+    allEntries.push(...usdaFoods);
     console.log(`[build-canon] Total raw entries aggregated: ${allEntries.length}`);
 
     // 3. Transform, Normalize, and De-duplicate
@@ -278,14 +295,14 @@ async function run() {
       sortedCanon[key] = CANON[key];
     });
 
-    const aliases = readAliases(sortedCanon, warnings);
+    const aliases = readAliases(sortedCanon, usdaFoods, warnings);
     console.log(`[build-canon] Added ${Object.keys(aliases).length} everyday names.`);
 
     // No build date in here: the same data must always give the same file.
     const outputContent = `
 /**
  * AUTO-GENERATED FILE (Do not edit)
- * Source: /Data/CanonicalNutrition/ and /data/canonical-nutrition.json
+ * Source: /Data/CanonicalNutrition/, /data/canonical-nutrition.json and /data/usda-foods.json
  * Rebuild: npm run build:canon
  * Version: ${canonVersion}
  * Total Items: ${totalItems}

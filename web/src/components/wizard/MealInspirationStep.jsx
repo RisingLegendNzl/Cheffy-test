@@ -27,7 +27,7 @@ const MealInspirationStep = ({ formData, onChange }) => {
 
   return (
     <div className="ps-form">
-      <Field label="What do you feel like eating?" side={hasValue && <button type="button" className="ps-link-btn" onClick={() => setCuisine('')}>Clear</button>}>
+      <Field label="What do you feel like eating?" hint="Foods you name here go in your plan if your store has them, even if that takes it over your budget." side={hasValue && <button type="button" className="ps-link-btn" onClick={() => setCuisine('')}>Clear</button>}>
         {(box) => <textarea {...box} name="cuisine" rows={4} value={formData.cuisine || ''} onChange={onChange} placeholder={example} />}
       </Field>
 

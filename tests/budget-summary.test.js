@@ -71,6 +71,11 @@ test('going over is explained, with the least extra that is needed', async () =>
   assert.match((await rowsOf(facts('Extreme Budget', { needed: 20 }, 1), 30)).over, /whole packs/);
   assert.match((await rowsOf(facts('Extreme Budget'), 130)).over, /cheaper products/);
 });
+test('it says what stayed because they asked for it, and what has no nutrition', async () => {
+  assert.match((await rowsOf(facts('Extreme Budget', { asked: ['sirloin steak'] }), 130)).over, /You asked for sirloin steak, so that stayed in/);
+  assert.doesNotMatch((await rowsOf(facts('Extreme Budget', { asked: ['sirloin steak'] }), 90)).over, /asked/);
+  assert.match((await rowsOf(facts('Best Value', { noNumbers: ['moon cheese'] }), 120)).changes, /^1 .*no nutrition label or table entry to count: moon cheese/);
+});
 test('a plan from before the budgets has no summary', async () => assert.equal((await helpers).budgetRows({ budget: null, results: costing(5), mealPlan: plan(7) }), null));
 
 test('the setup form says what each tier costs', async () => {

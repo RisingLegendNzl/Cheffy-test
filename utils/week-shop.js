@@ -98,7 +98,7 @@ const PLACE = 20;        // dollars a place on the list is worth, between the fi
  * @param {object[]} ask.foods - The most important first: { key, role, per: { kcal, p, f, c } of a gram, want: grams the list
  *   asks for, least and most: grams that make sense in the whole plan, fresh: true for what doesn't keep, steps: from
  *   priceSteps() }. One step of no cost is a food that's at home. staple: true for salt and pepper, which always stay and don't
- *   count as one of the foods.
+ *   count as one of the foods. asked: true for what they asked for, which stays too.
  * @param {{ kcal: number, p: number, f: number, c: number, veg: number, fruit: number }} ask.goal - For all days together. veg and
  *   fruit are the fewest grams of those.
  * @param {number} ask.aim - What the shop may cost. Foods come off until it does.
@@ -154,10 +154,10 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, loyalty
     let best = null;
     foods.forEach((food, i) => {
       const level = state.levels[i], { cost } = food.steps[level] || {};
-      if (level < 0 || food.staple || (!isFull && cost === 0)) return;
+      if (level < 0 || food.staple || (isFull ? food.asked : cost === 0)) return;
       const tries = [
         ...(!isFull && level > 0 ? [level - 1] : []), // a pack less
-        ...((isFull || inShop.length > fewestFoods) && inShop.filter(({ role }) => role === food.role).length > fewestOf(food.role, fewestFoods) ? [-1] : []),
+        ...(!food.asked && (isFull || inShop.length > fewestFoods) && inShop.filter(({ role }) => role === food.role).length > fewestOf(food.role, fewestFoods) ? [-1] : []),
       ];
       for (const to of tries) {
         const next = withLess(i, to), saving = next && state.cost - next.cost;
