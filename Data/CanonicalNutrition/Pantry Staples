@@ -16,7 +16,7 @@
     "fiber_g": 2.7,
     "density_g_per_ml": 0.53,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -33,7 +33,7 @@
     "fiber_g": 12.5,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Generic almonds entry"
   },
@@ -50,7 +50,7 @@
     "fiber_g": 12.5,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -67,7 +67,7 @@
     "fiber_g": 1.5,
     "density_g_per_ml": 0.85,
     "yield_factor": 2.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Raw-to-cooked yield 2.75×"
   },
@@ -84,7 +84,7 @@
     "fiber_g": 3.5,
     "density_g_per_ml": 0.85,
     "yield_factor": 2.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -101,7 +101,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 0.85,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -152,7 +152,7 @@
     "fiber_g": 3.3,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -169,7 +169,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 0.85,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -186,7 +186,7 @@
     "fiber_g": 34.4,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -203,7 +203,7 @@
     "fiber_g": 17.4,
     "density_g_per_ml": null,
     "yield_factor": 2.4,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Raw-to-cooked expansion ≈2.4×"
   },
@@ -220,7 +220,7 @@
     "fiber_g": 5.0,
     "density_g_per_ml": null,
     "yield_factor": 2.3,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -237,7 +237,7 @@
     "fiber_g": 27.3,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -254,7 +254,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.42,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Refined sugar syrup"
   },
@@ -271,7 +271,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.42,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -288,7 +288,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.33,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -339,7 +339,7 @@
     "fiber_g": 6.0,
     "density_g_per_ml": 1.08,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "No added sugar variant"
   },
@@ -356,7 +356,7 @@
     "fiber_g": 10.1,
     "density_g_per_ml": 0.42,
     "yield_factor": 2.4,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -373,7 +373,7 @@
     "fiber_g": 4.1,
     "density_g_per_ml": 1.10,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Concentrated paste, no added salt"
   },
@@ -390,7 +390,7 @@
     "fiber_g": 0.4,
     "density_g_per_ml": 0.85,
     "yield_factor": 2.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -407,7 +407,7 @@
     "fiber_g": 6.8,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Average slice = 35g"
   },
@@ -424,7 +424,7 @@
     "fiber_g": 10.7,
     "density_g_per_ml": null,
     "yield_factor": 2.3,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Dry-to-cooked yield 2.3×"
   }

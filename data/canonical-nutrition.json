@@ -1,7 +1,7 @@
 {
   "_meta": {
     "version": "1.0.0",
-    "source": "AUSNUT 2011-13, USDA FoodData Central",
+    "source": "Per food. Unconfirmed: used to say AUSNUT, without having its numbers. FSANZ's own are in fsanz-foods.json",
     "lastUpdated": "2025-11-27",
     "description": "Tier 2 Static Ingredient Macro Data (Used when Hot-Path fails, before Fallback/External APIs). Target: ~300 common ingredients."
   },
@@ -109,7 +109,7 @@
     },
     "chicken_wing": {
       "kcal": 203, "protein": 18.3, "fat": 14.1, "carbs": 0.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "raw", "yield": 0.75
+      "source": "Unconfirmed", "state": "raw", "yield": 0.75
     },
     "tilapia": {
       "kcal": 96, "protein": 20.1, "fat": 1.7, "carbs": 0.0, "fiber": 0.0,
@@ -117,7 +117,7 @@
     },
     "snapper": {
       "kcal": 100, "protein": 20.5, "fat": 1.7, "carbs": 0.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "raw", "yield": 0.80
+      "source": "Unconfirmed", "state": "raw", "yield": 0.80
     },
     "haddock": {
       "kcal": 84, "protein": 18.0, "fat": 0.7, "carbs": 0.0, "fiber": 0.0,
@@ -149,11 +149,11 @@
     },
     "egg_white": {
       "kcal": 52, "protein": 10.9, "fat": 0.2, "carbs": 0.7, "fiber": 0.0,
-      "source": "AUSNUT", "state": "raw", "yield": 1.0
+      "source": "Unconfirmed", "state": "raw", "yield": 1.0
     },
     "egg_yolk": {
       "kcal": 322, "protein": 15.9, "fat": 26.5, "carbs": 3.6, "fiber": 0.0,
-      "source": "AUSNUT", "state": "raw", "yield": 1.0
+      "source": "Unconfirmed", "state": "raw", "yield": 1.0
     },
     "seitan": {
       "kcal": 120, "protein": 24.0, "fat": 0.5, "carbs": 6.0, "fiber": 0.0,
@@ -161,7 +161,7 @@
     },
     "kangaroo_steak": {
       "kcal": 115, "protein": 23.0, "fat": 2.5, "carbs": 0.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "raw", "yield": 0.72
+      "source": "Unconfirmed", "state": "raw", "yield": 0.72
     },
     "turkey_thigh": {
       "kcal": 116, "protein": 20.6, "fat": 3.7, "carbs": 0.0, "fiber": 0.0,
@@ -173,7 +173,7 @@
     },
     "pork_sausage": {
       "kcal": 331, "protein": 11.7, "fat": 30.0, "carbs": 3.9, "fiber": 0.0,
-      "source": "AUSNUT", "state": "raw", "yield": 0.80
+      "source": "Unconfirmed", "state": "raw", "yield": 0.80
     },
     "chicken_sausage": {
       "kcal": 210, "protein": 14.0, "fat": 16.0, "carbs": 3.0, "fiber": 0.0,
@@ -205,11 +205,11 @@
     },
     "capsicum_red": {
       "kcal": 31, "protein": 1.0, "fat": 0.3, "carbs": 6.0, "fiber": 2.1,
-      "source": "AUSNUT", "state": "raw", "yield": 0.95
+      "source": "Unconfirmed", "state": "raw", "yield": 0.95
     },
     "capsicum_green": {
       "kcal": 20, "protein": 0.9, "fat": 0.2, "carbs": 4.6, "fiber": 1.7,
-      "source": "AUSNUT", "state": "raw", "yield": 0.95
+      "source": "Unconfirmed", "state": "raw", "yield": 0.95
     },
     "cauliflower_frozen": {
       "kcal": 23, "protein": 1.9, "fat": 0.3, "carbs": 4.4, "fiber": 2.0,
@@ -217,7 +217,7 @@
     },
     "celery_raw": {
       "kcal": 14, "protein": 0.7, "fat": 0.2, "carbs": 3.0, "fiber": 1.6,
-      "source": "AUSNUT", "state": "raw", "yield": 1.0
+      "source": "Unconfirmed", "state": "raw", "yield": 1.0
     },
     "cabbage_red": {
       "kcal": 31, "protein": 1.5, "fat": 0.2, "carbs": 7.3, "fiber": 2.1,
@@ -229,7 +229,7 @@
     },
     "corn_canned": {
       "kcal": 80, "protein": 2.9, "fat": 1.1, "carbs": 17.0, "fiber": 2.0,
-      "source": "AUSNUT", "state": "as_sold", "yield": 1.0
+      "source": "Unconfirmed", "state": "as_sold", "yield": 1.0
     },
     "garlic": {
       "kcal": 149, "protein": 6.4, "fat": 0.5, "carbs": 33.1, "fiber": 2.1,
@@ -249,7 +249,7 @@
     },
     "pumpkin": {
       "kcal": 26, "protein": 1.0, "fat": 0.1, "carbs": 6.5, "fiber": 0.5,
-      "source": "AUSNUT", "state": "raw", "yield": 0.9
+      "source": "Unconfirmed", "state": "raw", "yield": 0.9
     },
     "squash_butternut": {
       "kcal": 45, "protein": 1.0, "fat": 0.1, "carbs": 11.7, "fiber": 2.0,
@@ -257,7 +257,7 @@
     },
     "tomato_canned": {
       "kcal": 25, "protein": 1.4, "fat": 0.2, "carbs": 5.4, "fiber": 1.1,
-      "source": "AUSNUT", "state": "as_sold", "yield": 1.0
+      "source": "Unconfirmed", "state": "as_sold", "yield": 1.0
     },
     "basil": {
       "kcal": 23, "protein": 3.2, "fat": 0.6, "carbs": 2.7, "fiber": 1.6,
@@ -285,7 +285,7 @@
     },
     "cherry": {
       "kcal": 50, "protein": 1.0, "fat": 0.3, "carbs": 12.0, "fiber": 1.6,
-      "source": "AUSNUT", "state": "raw", "yield": 0.95
+      "source": "Unconfirmed", "state": "raw", "yield": 0.95
     },
     "grapefruit": {
       "kcal": 42, "protein": 0.8, "fat": 0.1, "carbs": 10.7, "fiber": 1.6,
@@ -341,7 +341,7 @@
     },
     "pita_bread": {
       "kcal": 266, "protein": 9.0, "fat": 3.7, "carbs": 48.0, "fiber": 4.1,
-      "source": "AUSNUT", "state": "as_sold", "yield": 1.0
+      "source": "Unconfirmed", "state": "as_sold", "yield": 1.0
     },
     "naan": {
       "kcal": 296, "protein": 8.0, "fat": 6.0, "carbs": 50.0, "fiber": 2.0,
@@ -377,11 +377,11 @@
     // =====================================================================
     "cream": {
       "kcal": 345, "protein": 2.2, "fat": 35.0, "carbs": 4.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "liquid", "yield": 1.0
+      "source": "Unconfirmed", "state": "liquid", "yield": 1.0
     },
     "heavy_cream": {
       "kcal": 345, "protein": 2.2, "fat": 35.0, "carbs": 4.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "liquid", "yield": 1.0
+      "source": "Unconfirmed", "state": "liquid", "yield": 1.0
     },
     "half_and_half": {
       "kcal": 133, "protein": 3.0, "fat": 10.0, "carbs": 4.6, "fiber": 0.0,
@@ -389,11 +389,11 @@
     },
     "evaporated_milk": {
       "kcal": 134, "protein": 6.0, "fat": 7.5, "carbs": 10.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "liquid", "yield": 1.0
+      "source": "Unconfirmed", "state": "liquid", "yield": 1.0
     },
     "condensed_milk": {
       "kcal": 321, "protein": 8.0, "fat": 8.7, "carbs": 54.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "liquid", "yield": 1.0
+      "source": "Unconfirmed", "state": "liquid", "yield": 1.0
     },
     "swiss_cheese": {
       "kcal": 380, "protein": 27.0, "fat": 28.0, "carbs": 1.4, "fiber": 0.0,
@@ -437,7 +437,7 @@
     },
     "canned_kidney_beans": {
       "kcal": 127, "protein": 8.2, "fat": 0.5, "carbs": 22.8, "fiber": 7.4,
-      "source": "AUSNUT", "state": "as_sold", "yield": 1.0, "notes": "drained, canned"
+      "source": "Unconfirmed", "state": "as_sold", "yield": 1.0, "notes": "drained, canned"
     },
     "canned_cannellini_beans": {
       "kcal": 105, "protein": 7.0, "fat": 0.5, "carbs": 18.0, "fiber": 6.0,
@@ -445,7 +445,7 @@
     },
     "canned_baked_beans": {
       "kcal": 95, "protein": 5.0, "fat": 1.0, "carbs": 21.0, "fiber": 6.0,
-      "source": "AUSNUT", "state": "as_sold", "yield": 1.0
+      "source": "Unconfirmed", "state": "as_sold", "yield": 1.0
     },
     "fava_beans": {
       "kcal": 341, "protein": 26.1, "fat": 1.5, "carbs": 58.3, "fiber": 25.0,
@@ -481,11 +481,11 @@
     },
     "mayonnaise": {
       "kcal": 680, "protein": 0.8, "fat": 74.0, "carbs": 0.6, "fiber": 0.0,
-      "source": "AUSNUT", "state": "as_sold", "yield": 1.0
+      "source": "Unconfirmed", "state": "as_sold", "yield": 1.0
     },
     "ketchup": {
       "kcal": 108, "protein": 0.9, "fat": 0.1, "carbs": 28.0, "fiber": 0.0,
-      "source": "AUSNUT", "state": "as_sold", "yield": 1.0
+      "source": "Unconfirmed", "state": "as_sold", "yield": 1.0
     },
     "mustard_dijon": {
       "kcal": 150, "protein": 7.0, "fat": 11.0, "carbs": 3.0, "fiber": 3.0,

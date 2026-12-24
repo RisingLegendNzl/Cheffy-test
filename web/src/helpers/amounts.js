@@ -7,6 +7,9 @@ const GRAIN = /\b(?:rice|pasta|penne|spaghetti|fettuccine|linguine|macaroni|fusi
 const SOMETIMES_DRY = /\b(?:noodles?|ramen|soba|vermicelli|lentils?|split peas)\b/; // also sold soft, or in a can
 const NOT_THE_GRAIN = /\b(?:canned|tinned|cauliflower rice|fried rice|(?:rice|oat|quinoa|barley) (?:milk|cakes?|crackers?|thins?|paper|flour|vinegar|bran|syrup|wine|pudding|bubbles|drink|bars?|biscuits?)|pasta (?:sauce|bake|salad)|hokkien|udon|singapore|fresh)\b/;
 const COOKED = /\b(?:cooked|microwave|steamed|ready to eat|heat (?:&|and) (?:eat|serve))\b/;
+const MEAT = /\b(?:beef|steaks?|veal|lamb|mutton|pork|chicken|turkey|duck|kangaroo|venison|mince|bacon|sausages?|fish|salmon|barramundi|snapper|hoki|basa|cod|flathead|trout|prawns?|squid|calamari|scallops?|mussels)\b/;
+// Ready to eat, made from it, or something else with its name. Tuna is nearly always the canned kind.
+const NOT_RAW_MEAT = /\b(?:raw|canned|tinned|in (?:oil|water|springwater|brine)|smoked|roast(?:ed)?|rotisserie|bbq|deli|ham|salami|jerky|stock|broth|sauce|soup|gravy|paste|seasoning|powder|cubes?|fat|tallow|dripping|eggs?|noodles?|vegetarian|vegan|plant|tomato(?:es)?|mushrooms?|pies?|nuggets|fingers|schnitzels?)\b/;
 const WEIGHT = /^(?:g|ml|kg|l|grams?|millilit(?:er|re)s?)$/i;
 
 const nameIn = (item) => String((typeof item === 'string' ? item : item?.key || item?.name || item?.ingredient) || '').replace(/_/g, ' ');
@@ -14,9 +17,10 @@ const valueIn = (item) => item?.qty ?? item?.qty_value ?? item?.quantity_display
 const unitIn = (item) => String(item?.unit ?? item?.qty_unit ?? '').trim();
 const singular = (unit) => unit.replace(/s$/i, '');
 
-/** 'dry' or 'cooked', for a food that makes a difference to. '' for the rest. */
+/** 'dry', 'raw' or 'cooked', for a food that makes a difference to. '' for the rest. */
 export function weighedAs(item) {
   const name = nameIn(item).toLowerCase(), sometimes = SOMETIMES_DRY.test(name), hint = item?.stateHint;
+  if (MEAT.test(name)) return NOT_RAW_MEAT.test(name) ? '' : hint === 'cooked' || COOKED.test(name) ? 'cooked' : 'raw';
   if (NOT_THE_GRAIN.test(name) || !(sometimes || GRAIN.test(name))) return '';
   if (hint === 'cooked' || COOKED.test(name)) return 'cooked';
   return sometimes && hint !== 'dry' ? '' : 'dry';

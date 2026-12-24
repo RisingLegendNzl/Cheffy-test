@@ -12,9 +12,12 @@
  * - Expanded Asian staples (dashi, mirin, miso, nori, wakame, teriyaki)
  * - Added Baking/Coating ingredients (flour, starch, panko, breadcrumbs)
  * - Added Curry/Spice mixes (curry_paste, garam_masala)
- * * Sources: AUSNUT 2011-13, USDA FoodData Central
- * All values validated and cross-referenced.
+ * * Sources: Food Standards Australia New Zealand (data/fsanz-foods.json, added below) and USDA FoodData Central.
+ * 'Unconfirmed' foods used to say AUSNUT, but don't have FSANZ's numbers. They're nearly all sold with a label, which
+ * is used instead.
  */
+
+const FSANZ = require('../data/fsanz-foods.json');
 
 /**
  * Top 150+ most common ingredients from production logs.
@@ -28,21 +31,9 @@ const HOT_PATH_NUTRITION = {
     kcal: 120, protein: 22.5, fat: 2.6, carbs: 0.0, fiber: 0.0,
     source: 'USDA', state: 'raw', confidence: 'high'
   },
-  'chicken_thigh': {
-    kcal: 129, protein: 20.0, fat: 5.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'skinless'
-  },
   'chicken': {
     kcal: 120, protein: 22.5, fat: 2.6, carbs: 0.0, fiber: 0.0,
     source: 'USDA', state: 'raw', confidence: 'high', notes: 'defaults to breast'
-  },
-  'ground_beef': {
-    kcal: 187, protein: 20.0, fat: 11.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'lean'
-  },
-  'beef_mince': {  // Alias
-    kcal: 187, protein: 20.0, fat: 11.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
   },
   'ground_chicken': {
     kcal: 143, protein: 17.4, fat: 8.1, carbs: 0.0, fiber: 0.0,
@@ -60,14 +51,6 @@ const HOT_PATH_NUTRITION = {
     kcal: 283, protein: 16.6, fat: 23.4, carbs: 0.0, fiber: 0.0,
     source: 'USDA', state: 'raw', confidence: 'high'
   },
-  'salmon': {
-    kcal: 208, protein: 20.0, fat: 13.4, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'egg': {
-    kcal: 143, protein: 12.6, fat: 9.5, carbs: 0.7, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'whole egg per 100g'
-  },
   'bacon': {
     kcal: 195, protein: 15.2, fat: 13.9, carbs: 2.2, fiber: 0.0,
     source: 'Label', state: 'raw', confidence: 'high', notes: 'average of five NZ supermarket bacons'
@@ -78,11 +61,7 @@ const HOT_PATH_NUTRITION = {
   },
   'canned_tuna': {
     kcal: 116, protein: 25.5, fat: 0.8, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', notes: 'in water, drained'
-  },
-  'pork': {
-    kcal: 143, protein: 21.7, fat: 6.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'lean cuts'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', notes: 'in water, drained'
   },
   'turkey_breast': {
     kcal: 114, protein: 23.6, fat: 1.3, carbs: 0.0, fiber: 0.0,
@@ -94,7 +73,7 @@ const HOT_PATH_NUTRITION = {
   },
   'white_fish': {
     kcal: 92, protein: 20.0, fat: 1.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'cod, haddock avg'
+    source: 'Unconfirmed', state: 'raw', confidence: 'high', notes: 'cod, haddock avg'
   },
   'lamb': {
     kcal: 206, protein: 18.6, fat: 14.5, carbs: 0.0, fiber: 0.0,
@@ -106,15 +85,11 @@ const HOT_PATH_NUTRITION = {
   },
   'tofu': {
     kcal: 76, protein: 8.0, fat: 4.8, carbs: 1.9, fiber: 0.3,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'firm'
+    source: 'Unconfirmed', state: 'raw', confidence: 'high', notes: 'firm'
   },
   'tempeh': {
     kcal: 193, protein: 20.3, fat: 10.8, carbs: 7.6, fiber: 0.0,
     source: 'USDA', state: 'raw', confidence: 'high'
-  },
-  'beef_steak': {
-    kcal: 195, protein: 21.5, fat: 12.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'sirloin'
   },
   'edamame': { // Added in previous iteration
     kcal: 121, protein: 11.9, fat: 5.2, carbs: 8.9, fiber: 5.2,
@@ -125,7 +100,7 @@ const HOT_PATH_NUTRITION = {
   // ===== CARBS (Top 25) =====
   'white_rice': {
     kcal: 365, protein: 7.1, fat: 0.7, carbs: 80.0, fiber: 0.4,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.75
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.75
   },
   // --- MOD ZONE 2: Rice Variants ---
   'jasmine_rice': {
@@ -161,39 +136,31 @@ const HOT_PATH_NUTRITION = {
   // --- END MOD ZONE 2 ---
   'pasta': {
     kcal: 371, protein: 13.0, fat: 1.5, carbs: 74.7, fiber: 3.2,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.5
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.5
   },
   'rolled_oats': {
     kcal: 379, protein: 13.2, fat: 6.5, carbs: 68.0, fiber: 10.1,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.4
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.4
   },
   'oats': {  // Alias
     kcal: 379, protein: 13.2, fat: 6.5, carbs: 68.0, fiber: 10.1,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.4
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.4
   },
   'quick_oats': {
     kcal: 379, protein: 13.2, fat: 6.5, carbs: 68.0, fiber: 10.1,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.4
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.4
   },
   'white_bread': {
     kcal: 266, protein: 8.9, fat: 3.2, carbs: 49.4, fiber: 2.4,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'whole_wheat_bread': {
     kcal: 247, protein: 9.2, fat: 3.4, carbs: 44.3, fiber: 6.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'whole_grain_bread': {
     kcal: 247, protein: 9.2, fat: 3.4, carbs: 44.3, fiber: 6.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
-  },
-  'potato': {
-    kcal: 77, protein: 2.0, fat: 0.1, carbs: 17.5, fiber: 1.4,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', yield: 0.90
-  },
-  'sweet_potato': {
-    kcal: 86, protein: 1.6, fat: 0.1, carbs: 20.1, fiber: 3.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', yield: 0.92
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'quinoa': {
     kcal: 368, protein: 14.1, fat: 6.1, carbs: 64.2, fiber: 7.0,
@@ -201,65 +168,41 @@ const HOT_PATH_NUTRITION = {
   },
   'couscous': {
     kcal: 376, protein: 12.8, fat: 0.6, carbs: 77.4, fiber: 5.0,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.3
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.3
   },
   'lentils': {
     kcal: 352, protein: 24.6, fat: 1.1, carbs: 63.4, fiber: 10.7,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.8
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.8
   },
   'red_lentils': {
     kcal: 352, protein: 24.6, fat: 1.1, carbs: 63.4, fiber: 10.7,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.8
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.8
   },
   'chickpeas': {
     kcal: 364, protein: 19.3, fat: 6.0, carbs: 60.7, fiber: 17.4,
-    source: 'AUSNUT', state: 'dry', confidence: 'high', yield: 2.4
+    source: 'Unconfirmed', state: 'dry', confidence: 'high', yield: 2.4
   },
   'black_beans': {
     kcal: 341, protein: 21.6, fat: 1.4, carbs: 62.4, fiber: 15.5,
     source: 'USDA', state: 'dry', confidence: 'high', yield: 2.5
   },
-  'banana': {
-    kcal: 89, protein: 1.1, fat: 0.3, carbs: 22.8, fiber: 2.6,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'apple': {
-    kcal: 52, protein: 0.3, fat: 0.2, carbs: 13.8, fiber: 2.4,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
 
   // ===== FATS (Top 15) =====
   'olive_oil': {
     kcal: 884, protein: 0.0, fat: 100.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 0.92
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 0.92
   },
   'butter': {
     kcal: 717, protein: 0.9, fat: 81.1, carbs: 0.1, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
-  },
-  'avocado': {
-    kcal: 160, protein: 2.0, fat: 14.7, carbs: 8.5, fiber: 6.7,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'peanut_butter': {
     kcal: 588, protein: 25.8, fat: 50.0, carbs: 20.0, fiber: 6.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'almond_butter': {
     kcal: 614, protein: 21.0, fat: 55.5, carbs: 18.8, fiber: 10.3,
     source: 'USDA', state: 'as_sold', confidence: 'high'
-  },
-  'almonds': {
-    kcal: 579, protein: 21.2, fat: 49.9, carbs: 21.6, fiber: 12.5,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'walnuts': {
-    kcal: 654, protein: 15.2, fat: 65.2, carbs: 13.7, fiber: 6.7,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'cashews': {
-    kcal: 553, protein: 18.2, fat: 43.9, carbs: 30.2, fiber: 3.3,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
   },
   'coconut_oil': {
     kcal: 862, protein: 0.0, fat: 99.0, carbs: 0.0, fiber: 0.0,
@@ -267,33 +210,33 @@ const HOT_PATH_NUTRITION = {
   },
   'vegetable_oil': {
     kcal: 884, protein: 0.0, fat: 100.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 0.92
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 0.92
   },
   'canola_oil': {
     kcal: 884, protein: 0.0, fat: 100.0, carbs: 0.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 0.91
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 0.91
   },
 
   // ===== DAIRY (Top 15) =====
   'whole_milk': {
     kcal: 61, protein: 3.2, fat: 3.3, carbs: 4.8, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 1.03
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 1.03
   },
   'skim_milk': {
     kcal: 34, protein: 3.4, fat: 0.1, carbs: 5.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 1.03
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 1.03
   },
   'low_fat_milk': {
     kcal: 42, protein: 3.4, fat: 1.0, carbs: 5.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 1.03
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 1.03
   },
   'cheddar': {
     kcal: 403, protein: 25.0, fat: 33.1, carbs: 1.3, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'mozzarella': {
     kcal: 280, protein: 28.0, fat: 17.1, carbs: 3.1, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'parmesan': {
     kcal: 431, protein: 38.5, fat: 29.0, carbs: 4.1, fiber: 0.0,
@@ -301,93 +244,41 @@ const HOT_PATH_NUTRITION = {
   },
   'cottage_cheese': {
     kcal: 98, protein: 11.1, fat: 4.3, carbs: 3.4, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'feta': {
     kcal: 264, protein: 14.2, fat: 21.3, carbs: 4.1, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'ricotta': {
     kcal: 174, protein: 11.3, fat: 13.0, carbs: 3.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'cream_cheese': {
     kcal: 342, protein: 6.2, fat: 34.0, carbs: 4.1, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'sour_cream': {
     kcal: 193, protein: 2.4, fat: 20.0, carbs: 2.9, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
   'yogurt': {
     kcal: 61, protein: 3.5, fat: 3.3, carbs: 4.7, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', notes: 'plain, full fat'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', notes: 'plain, full fat'
   },
   'greek_yogurt': {
     kcal: 97, protein: 10.0, fat: 5.0, carbs: 4.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', notes: 'plain, full fat'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', notes: 'plain, full fat'
   },
   'low_fat_yogurt': {
     kcal: 56, protein: 5.7, fat: 1.5, carbs: 5.3, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
 
   // ===== VEGETABLES (Top 20) =====
-  'broccoli': {
-    kcal: 34, protein: 2.8, fat: 0.4, carbs: 6.6, fiber: 2.6,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'spinach': {
-    kcal: 23, protein: 2.9, fat: 0.4, carbs: 3.6, fiber: 2.2,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'carrot': {
-    kcal: 41, protein: 0.9, fat: 0.2, carbs: 9.6, fiber: 2.8,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'tomato': {
-    kcal: 18, protein: 0.9, fat: 0.2, carbs: 3.9, fiber: 1.2,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'onion': {
-    kcal: 40, protein: 1.1, fat: 0.1, carbs: 9.3, fiber: 1.7,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'red_onion': {
-    kcal: 40, protein: 1.1, fat: 0.1, carbs: 9.3, fiber: 1.7,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'lettuce': {
-    kcal: 15, protein: 1.4, fat: 0.2, carbs: 2.9, fiber: 1.3,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
   'romaine_lettuce': {
     kcal: 17, protein: 1.2, fat: 0.3, carbs: 3.3, fiber: 2.1,
     source: 'USDA', state: 'raw', confidence: 'high'
-  },
-  'zucchini': {
-    kcal: 17, protein: 1.2, fat: 0.3, carbs: 3.1, fiber: 1.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'cucumber': {
-    kcal: 15, protein: 0.7, fat: 0.1, carbs: 3.6, fiber: 0.5,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'mushroom': {
-    kcal: 22, protein: 3.1, fat: 0.3, carbs: 3.3, fiber: 1.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'button mushroom'
-  },
-  'corn': {
-    kcal: 86, protein: 3.3, fat: 1.2, carbs: 19.0, fiber: 2.7,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'sweet corn kernels'
-  },
-  'cabbage': {
-    kcal: 25, protein: 1.3, fat: 0.1, carbs: 5.8, fiber: 2.5,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'bell_pepper': {
-    kcal: 31, protein: 1.0, fat: 0.3, carbs: 6.0, fiber: 2.1,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'capsicum'
   },
   'arugula': {
     kcal: 25, protein: 2.6, fat: 0.7, carbs: 3.7, fiber: 1.6,
@@ -397,60 +288,8 @@ const HOT_PATH_NUTRITION = {
     kcal: 32, protein: 1.8, fat: 0.2, carbs: 7.3, fiber: 2.6,
     source: 'USDA', state: 'raw', confidence: 'high', notes: 'spring onion/scallion'
   },
-  'celery': {
-    kcal: 16, protein: 0.7, fat: 0.2, carbs: 3.0, fiber: 1.6,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'asparagus': {
-    kcal: 20, protein: 2.2, fat: 0.1, carbs: 3.9, fiber: 2.1,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'cauliflower': {
-    kcal: 25, protein: 1.9, fat: 0.3, carbs: 5.0, fiber: 2.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'eggplant': {
-    kcal: 25, protein: 1.0, fat: 0.2, carbs: 6.0, fiber: 3.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high', notes: 'aubergine'
-  },
-  'green_beans': {
-    kcal: 31, protein: 1.8, fat: 0.1, carbs: 7.0, fiber: 2.7,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
 
   // ===== FRUITS (Top 10) =====
-  'orange': {
-    kcal: 47, protein: 0.9, fat: 0.1, carbs: 11.8, fiber: 2.4,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'strawberry': {
-    kcal: 32, protein: 0.7, fat: 0.3, carbs: 7.7, fiber: 2.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'blueberry': {
-    kcal: 57, protein: 0.7, fat: 0.3, carbs: 14.5, fiber: 2.4,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'mango': {
-    kcal: 60, protein: 0.8, fat: 0.4, carbs: 15.0, fiber: 1.6,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'grape': {
-    kcal: 69, protein: 0.7, fat: 0.2, carbs: 18.1, fiber: 0.9,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'watermelon': {
-    kcal: 30, protein: 0.6, fat: 0.2, carbs: 7.6, fiber: 0.4,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'pear': {
-    kcal: 57, protein: 0.4, fat: 0.1, carbs: 15.2, fiber: 3.1,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
-  'kiwi': {
-    kcal: 61, protein: 1.1, fat: 0.5, carbs: 14.7, fiber: 3.0,
-    source: 'AUSNUT', state: 'raw', confidence: 'high'
-  },
 
   // ===== BAKING & COATING (MOD ZONE 3) =====
   'panko': {
@@ -572,7 +411,7 @@ const HOT_PATH_NUTRITION = {
   },
   'honey': {
     kcal: 304, protein: 0.3, fat: 0.0, carbs: 82.4, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 1.42
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 1.42
   },
   'maple_syrup': {
     kcal: 260, protein: 0.0, fat: 0.1, carbs: 67.0, fiber: 0.0,
@@ -580,13 +419,23 @@ const HOT_PATH_NUTRITION = {
   },
   'sugar': {
     kcal: 400, protein: 0.0, fat: 0.0, carbs: 100.0, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high', density: 0.85
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high', density: 0.85
   },
   'brown_sugar': {
     kcal: 380, protein: 0.0, fat: 0.0, carbs: 97.3, fiber: 0.0,
-    source: 'AUSNUT', state: 'as_sold', confidence: 'high'
+    source: 'Unconfirmed', state: 'as_sold', confidence: 'high'
   },
 };
+
+// Raw meat, eggs, fruit, vegetables and nuts: what Coles sells without a label
+for (const [name, { id, keys, kj, protein, fat, carbs, fibre, yield: cooked }] of Object.entries(FSANZ.foods)) {
+  for (const key of keys) {
+    HOT_PATH_NUTRITION[key] = {
+      kcal: kj / 4.184, protein, fat, carbs, fiber: fibre,
+      source: FSANZ.source, state: 'raw', confidence: 'high', notes: `${name} (${id})`, ...(cooked && { yield: cooked }),
+    };
+  }
+}
 
 /**
  * Gets nutrition data from hot-path if available.

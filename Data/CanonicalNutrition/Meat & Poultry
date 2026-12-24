@@ -16,7 +16,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Lean bacon cut; pan-frying yield ~0.75"
   },
@@ -101,7 +101,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Micronutrient dense"
   },
@@ -118,7 +118,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -135,7 +135,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -186,7 +186,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -203,7 +203,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.74,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -220,7 +220,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -237,7 +237,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.74,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -254,7 +254,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -271,7 +271,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.73,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -377,7 +377,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "As sold; sodium high"
   },
@@ -394,7 +394,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Extremely lean red meat"
   },
@@ -411,7 +411,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -428,7 +428,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -445,7 +445,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.74,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -462,7 +462,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.72,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -530,7 +530,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -547,7 +547,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -564,7 +564,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -700,7 +700,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -842,7 +842,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.70,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "medium",
     "notes": "Collagen-rich slow-cook cut"
   },
@@ -927,7 +927,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.70,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -961,7 +961,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.74,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "medium",
     "notes": "Plain mince-based"
   },
@@ -1012,7 +1012,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Iron-rich"
   },
@@ -1029,7 +1029,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.75,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "medium",
     "notes": ""
   },
@@ -1046,7 +1046,7 @@
     "fiber_g": 0.7,
     "density_g_per_ml": null,
     "yield_factor": 0.72,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "medium",
     "notes": "Uncooked, coated product"
   },
@@ -1063,7 +1063,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": 0.74,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },

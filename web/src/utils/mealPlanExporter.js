@@ -2,6 +2,14 @@
 import { addUp, describeAmount } from '../helpers/nutrition.js';
 import { describeItem, describeWater } from '../helpers/amounts.js';
 
+const NOTES = [
+    "Carbs don't include fibre, the way Australian and New Zealand labels count them. Fibre is listed by itself. It still has energy, so protein x 4 + fat x 9 + carbs x 4 comes to less than the calories here.",
+    'Energy in kJ per gram, as on those labels: protein 17, fat 37, carbs 17, fibre 8. 4.184 kJ is 1 kcal.',
+    'Meat and fish are weighed raw. Rice, pasta and grains are weighed dry. An ingredient that is weighed cooked says so.',
+    '"+" means at least that much: some of the ingredients have no number for it.',
+    "The numbers come from the label of the product that was picked. Without a label they come from Cheffy's food table, which uses Food Standards Australia New Zealand's numbers for most fresh food.",
+];
+
 /**
  * Exports the entire meal plan to a clean, human-readable text format
  * and copies it to the clipboard.
@@ -128,6 +136,11 @@ export const formatMealPlanAsText = (mealPlan, results) => {
             lines.push('');
         });
     });
+
+    // How the numbers are counted, for anyone who checks them
+    lines.push('About the numbers:');
+    NOTES.forEach((note) => lines.push(`  • ${note}`));
+    lines.push('');
 
     // Footer
     lines.push('═══════════════════════════════════════════════');

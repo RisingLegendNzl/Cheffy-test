@@ -54,8 +54,8 @@ test('fresh food has the calories the table lists', async () => {
   for (const name of ['broccoli', 'orange', 'mushroom', 'almonds', 'rolled oats']) assert.equal((await tableFacts(name)).kcal, await listed(name));
 });
 test('carbs leave out the fibre, as Australian labels do', async () => {
-  const { carbs, fibre } = await tableFacts('almonds');
-  near(carbs, 9.1, 0.3); near(fibre, 12.5, 0.1);
+  const { carbs, fibre } = await tableFacts('quinoa'); // 64.2 with the fibre, the American way
+  near(carbs, 57.2, 0.01); near(fibre, 7, 0.01);
 });
 test('numbers from an Australian label have their fibre apart already', async () => near((await tableFacts('oat milk')).carbs, 6.7, 0.01));
 test('no food has less than no carbs', async () => {

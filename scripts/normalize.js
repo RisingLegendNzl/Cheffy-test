@@ -173,10 +173,10 @@ const SYNONYM_MAP = {
   'beef': 'beef',
   'steak': 'beef_steak',
   'beef_steak': 'beef_steak',
-  'sirloin': 'beef_steak',
-  'ribeye': 'beef_steak',
-  'scotch_fillet': 'beef_steak',          // PHASE 1: Australian term
-  'eye_fillet': 'beef_steak',             // PHASE 1: Australian term
+  'sirloin': 'beef_sirloin',
+  'ribeye': 'beef_scotch_fillet',
+  'scotch_fillet': 'beef_scotch_fillet',  // PHASE 1: Australian term
+  'eye_fillet': 'beef_eye_fillet',        // PHASE 1: Australian term
   'rump_steak': 'beef_steak',             // PHASE 1
 
   // =====================================================================
@@ -392,7 +392,7 @@ const SYNONYM_MAP = {
   // Australian/British terminology (PHASE 1)
   'capsicum': 'bell_pepper',              // Australian term
   'red_capsicum': 'bell_pepper',
-  'green_capsicum': 'bell_pepper',
+  'green_capsicum': 'capsicum_green',
   'bell_pepper': 'bell_pepper',
   'courgette': 'zucchini',                // British term
   'zucchini': 'zucchini',

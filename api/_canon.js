@@ -62,7 +62,7 @@ const CANON = {
     "fat_g_per_100g": 49.9,
     "carb_g_per_100g": 21.6,
     "fiber_g_per_100g": 12.5,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Generic almonds entry",
     "fallback_source": null
   },
@@ -90,7 +90,7 @@ const CANON = {
     "fat_g_per_100g": 49.9,
     "carb_g_per_100g": 21.6,
     "fiber_g_per_100g": 12.5,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -328,7 +328,7 @@ const CANON = {
     "fat_g_per_100g": 8.5,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Lean bacon cut; pan-frying yield ~0.75",
     "fallback_source": null
   },
@@ -440,7 +440,7 @@ const CANON = {
     "fat_g_per_100g": 0.7,
     "carb_g_per_100g": 78.6,
     "fiber_g_per_100g": 1.5,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Raw-to-cooked yield 2.75×",
     "fallback_source": null
   },
@@ -510,7 +510,7 @@ const CANON = {
     "fat_g_per_100g": 10,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Collagen-rich slow-cook cut",
     "fallback_source": null
   },
@@ -580,7 +580,7 @@ const CANON = {
     "fat_g_per_100g": 4.8,
     "carb_g_per_100g": 3.9,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Micronutrient dense",
     "fallback_source": null
   },
@@ -608,7 +608,7 @@ const CANON = {
     "fat_g_per_100g": 11,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -622,7 +622,7 @@ const CANON = {
     "fat_g_per_100g": 21,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -692,7 +692,7 @@ const CANON = {
     "fat_g_per_100g": 25,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -706,7 +706,7 @@ const CANON = {
     "fat_g_per_100g": 12,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -720,7 +720,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -818,7 +818,7 @@ const CANON = {
     "fat_g_per_100g": 29,
     "carb_g_per_100g": 2.3,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Average of Danish and Stilton types",
     "fallback_source": null
   },
@@ -902,7 +902,7 @@ const CANON = {
     "fat_g_per_100g": 2.9,
     "carb_g_per_100g": 77.2,
     "fiber_g_per_100g": 3.5,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -916,7 +916,7 @@ const CANON = {
     "fat_g_per_100g": 0,
     "carb_g_per_100g": 98.1,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -972,7 +972,7 @@ const CANON = {
     "fat_g_per_100g": 81,
     "carb_g_per_100g": 0.1,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -986,7 +986,7 @@ const CANON = {
     "fat_g_per_100g": 81.1,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1000,7 +1000,7 @@ const CANON = {
     "fat_g_per_100g": 1,
     "carb_g_per_100g": 4.8,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1056,7 +1056,7 @@ const CANON = {
     "fat_g_per_100g": 1,
     "carb_g_per_100g": 21,
     "fiber_g_per_100g": 6,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1126,7 +1126,7 @@ const CANON = {
     "fat_g_per_100g": 0.5,
     "carb_g_per_100g": 22.8,
     "fiber_g_per_100g": 7.4,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "drained, canned",
     "fallback_source": null
   },
@@ -1224,7 +1224,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1280,7 +1280,7 @@ const CANON = {
     "fat_g_per_100g": 0.2,
     "carb_g_per_100g": 4.6,
     "fiber_g_per_100g": 1.7,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1364,7 +1364,7 @@ const CANON = {
     "fat_g_per_100g": 43.9,
     "carb_g_per_100g": 30.2,
     "fiber_g_per_100g": 3.3,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1448,7 +1448,7 @@ const CANON = {
     "fat_g_per_100g": 0.2,
     "carb_g_per_100g": 3,
     "fiber_g_per_100g": 1.6,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1476,7 +1476,7 @@ const CANON = {
     "fat_g_per_100g": 34,
     "carb_g_per_100g": 1.3,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1490,7 +1490,7 @@ const CANON = {
     "fat_g_per_100g": 0.3,
     "carb_g_per_100g": 12,
     "fiber_g_per_100g": 1.6,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1518,7 +1518,7 @@ const CANON = {
     "fat_g_per_100g": 30.7,
     "carb_g_per_100g": 42.1,
     "fiber_g_per_100g": 34.4,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1532,7 +1532,7 @@ const CANON = {
     "fat_g_per_100g": 1.2,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1546,7 +1546,7 @@ const CANON = {
     "fat_g_per_100g": 9,
     "carb_g_per_100g": 1,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Plain mince-based",
     "fallback_source": null
   },
@@ -1602,7 +1602,7 @@ const CANON = {
     "fat_g_per_100g": 4,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1616,7 +1616,7 @@ const CANON = {
     "fat_g_per_100g": 4.8,
     "carb_g_per_100g": 0.7,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Iron-rich",
     "fallback_source": null
   },
@@ -1630,7 +1630,7 @@ const CANON = {
     "fat_g_per_100g": 15,
     "carb_g_per_100g": 1.5,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1644,7 +1644,7 @@ const CANON = {
     "fat_g_per_100g": 8.5,
     "carb_g_per_100g": 13,
     "fiber_g_per_100g": 0.7,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Uncooked, coated product",
     "fallback_source": null
   },
@@ -1658,7 +1658,7 @@ const CANON = {
     "fat_g_per_100g": 1,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1672,7 +1672,7 @@ const CANON = {
     "fat_g_per_100g": 5,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1686,7 +1686,7 @@ const CANON = {
     "fat_g_per_100g": 15,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1714,7 +1714,7 @@ const CANON = {
     "fat_g_per_100g": 6,
     "carb_g_per_100g": 60.7,
     "fiber_g_per_100g": 17.4,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Raw-to-cooked expansion ≈2.4×",
     "fallback_source": null
   },
@@ -1924,7 +1924,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1966,7 +1966,7 @@ const CANON = {
     "fat_g_per_100g": 8.7,
     "carb_g_per_100g": 54.4,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -1994,7 +1994,7 @@ const CANON = {
     "fat_g_per_100g": 1.1,
     "carb_g_per_100g": 17,
     "fiber_g_per_100g": 2,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2078,7 +2078,7 @@ const CANON = {
     "fat_g_per_100g": 4.3,
     "carb_g_per_100g": 3.4,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2092,7 +2092,7 @@ const CANON = {
     "fat_g_per_100g": 1,
     "carb_g_per_100g": 4.3,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2106,7 +2106,7 @@ const CANON = {
     "fat_g_per_100g": 0.6,
     "carb_g_per_100g": 77.4,
     "fiber_g_per_100g": 5,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2162,7 +2162,7 @@ const CANON = {
     "fat_g_per_100g": 35,
     "carb_g_per_100g": 4,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2176,7 +2176,7 @@ const CANON = {
     "fat_g_per_100g": 34.2,
     "carb_g_per_100g": 4.1,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2204,7 +2204,7 @@ const CANON = {
     "fat_g_per_100g": 80,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2232,7 +2232,7 @@ const CANON = {
     "fat_g_per_100g": 81,
     "carb_g_per_100g": 0.6,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Fermented cream base",
     "fallback_source": null
   },
@@ -2470,7 +2470,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2596,7 +2596,7 @@ const CANON = {
     "fat_g_per_100g": 0.2,
     "carb_g_per_100g": 0.7,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2610,7 +2610,7 @@ const CANON = {
     "fat_g_per_100g": 26.5,
     "carb_g_per_100g": 3.6,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2680,7 +2680,7 @@ const CANON = {
     "fat_g_per_100g": 7.6,
     "carb_g_per_100g": 10,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2764,7 +2764,7 @@ const CANON = {
     "fat_g_per_100g": 21.3,
     "carb_g_per_100g": 4.1,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2820,7 +2820,7 @@ const CANON = {
     "fat_g_per_100g": 42.2,
     "carb_g_per_100g": 28.9,
     "fiber_g_per_100g": 27.3,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -2848,7 +2848,7 @@ const CANON = {
     "fat_g_per_100g": 1,
     "carb_g_per_100g": 76,
     "fiber_g_per_100g": 2.7,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3044,7 +3044,7 @@ const CANON = {
     "fat_g_per_100g": 0,
     "carb_g_per_100g": 79.5,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Refined sugar syrup",
     "fallback_source": null
   },
@@ -3100,7 +3100,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3114,7 +3114,7 @@ const CANON = {
     "fat_g_per_100g": 5,
     "carb_g_per_100g": 3.9,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Strained yogurt, higher protein than regular",
     "fallback_source": null
   },
@@ -3198,7 +3198,7 @@ const CANON = {
     "fat_g_per_100g": 7.5,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3226,7 +3226,7 @@ const CANON = {
     "fat_g_per_100g": 21.5,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3240,7 +3240,7 @@ const CANON = {
     "fat_g_per_100g": 15,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3324,7 +3324,7 @@ const CANON = {
     "fat_g_per_100g": 25,
     "carb_g_per_100g": 2,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3338,7 +3338,7 @@ const CANON = {
     "fat_g_per_100g": 6,
     "carb_g_per_100g": 1,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "As sold; sodium high",
     "fallback_source": null
   },
@@ -3366,7 +3366,7 @@ const CANON = {
     "fat_g_per_100g": 35,
     "carb_g_per_100g": 4,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3422,7 +3422,7 @@ const CANON = {
     "fat_g_per_100g": 0,
     "carb_g_per_100g": 82.4,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3562,7 +3562,7 @@ const CANON = {
     "fat_g_per_100g": 1,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Extremely lean red meat",
     "fallback_source": null
   },
@@ -3576,7 +3576,7 @@ const CANON = {
     "fat_g_per_100g": 2.5,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3590,7 +3590,7 @@ const CANON = {
     "fat_g_per_100g": 0.1,
     "carb_g_per_100g": 28,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3660,7 +3660,7 @@ const CANON = {
     "fat_g_per_100g": 24,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3674,7 +3674,7 @@ const CANON = {
     "fat_g_per_100g": 18,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3702,7 +3702,7 @@ const CANON = {
     "fat_g_per_100g": 23,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -3996,7 +3996,7 @@ const CANON = {
     "fat_g_per_100g": 0,
     "carb_g_per_100g": 67,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4052,7 +4052,7 @@ const CANON = {
     "fat_g_per_100g": 74,
     "carb_g_per_100g": 0.6,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4192,7 +4192,7 @@ const CANON = {
     "fat_g_per_100g": 21.6,
     "carb_g_per_100g": 2.2,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4402,7 +4402,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4570,7 +4570,7 @@ const CANON = {
     "fat_g_per_100g": 29,
     "carb_g_per_100g": 4.1,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4696,7 +4696,7 @@ const CANON = {
     "fat_g_per_100g": 50,
     "carb_g_per_100g": 20,
     "fiber_g_per_100g": 6,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "No added sugar variant",
     "fallback_source": null
   },
@@ -4710,7 +4710,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4864,7 +4864,7 @@ const CANON = {
     "fat_g_per_100g": 3.7,
     "carb_g_per_100g": 48,
     "fiber_g_per_100g": 4.1,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4934,7 +4934,7 @@ const CANON = {
     "fat_g_per_100g": 6,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -4976,7 +4976,7 @@ const CANON = {
     "fat_g_per_100g": 30,
     "carb_g_per_100g": 3.9,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5256,7 +5256,7 @@ const CANON = {
     "fat_g_per_100g": 2,
     "carb_g_per_100g": 4.8,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5270,7 +5270,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5340,7 +5340,7 @@ const CANON = {
     "fat_g_per_100g": 13,
     "carb_g_per_100g": 3,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5396,7 +5396,7 @@ const CANON = {
     "fat_g_per_100g": 6.5,
     "carb_g_per_100g": 68,
     "fiber_g_per_100g": 10.1,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5620,7 +5620,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5676,7 +5676,7 @@ const CANON = {
     "fat_g_per_100g": 0.1,
     "carb_g_per_100g": 5,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5774,7 +5774,7 @@ const CANON = {
     "fat_g_per_100g": 19,
     "carb_g_per_100g": 4.6,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -5984,7 +5984,7 @@ const CANON = {
     "fat_g_per_100g": 0,
     "carb_g_per_100g": 100,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6026,7 +6026,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6180,7 +6180,7 @@ const CANON = {
     "fat_g_per_100g": 37,
     "carb_g_per_100g": 2.8,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6278,7 +6278,7 @@ const CANON = {
     "fat_g_per_100g": 0.2,
     "carb_g_per_100g": 5.4,
     "fiber_g_per_100g": 1.1,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6306,7 +6306,7 @@ const CANON = {
     "fat_g_per_100g": 0.5,
     "carb_g_per_100g": 18.9,
     "fiber_g_per_100g": 4.1,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Concentrated paste, no added salt",
     "fallback_source": null
   },
@@ -6376,7 +6376,7 @@ const CANON = {
     "fat_g_per_100g": 3,
     "carb_g_per_100g": 1.5,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6502,7 +6502,7 @@ const CANON = {
     "fat_g_per_100g": 100,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6684,7 +6684,7 @@ const CANON = {
     "fat_g_per_100g": 1.7,
     "carb_g_per_100g": 0,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6726,7 +6726,7 @@ const CANON = {
     "fat_g_per_100g": 0.7,
     "carb_g_per_100g": 80,
     "fiber_g_per_100g": 0.4,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6754,7 +6754,7 @@ const CANON = {
     "fat_g_per_100g": 3.3,
     "carb_g_per_100g": 4.8,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6768,7 +6768,7 @@ const CANON = {
     "fat_g_per_100g": 3.4,
     "carb_g_per_100g": 41.3,
     "fiber_g_per_100g": 6.8,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Average slice = 35g",
     "fallback_source": null
   },
@@ -6796,7 +6796,7 @@ const CANON = {
     "fat_g_per_100g": 2.5,
     "carb_g_per_100g": 75,
     "fiber_g_per_100g": 10.7,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "Dry-to-cooked yield 2.3×",
     "fallback_source": null
   },
@@ -6866,7 +6866,7 @@ const CANON = {
     "fat_g_per_100g": 3.3,
     "carb_g_per_100g": 4.7,
     "fiber_g_per_100g": 0,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "notes": "",
     "fallback_source": null
   },
@@ -6926,20 +6926,17 @@ const CANON_ALIASES = {
   "bean_thread_noodle": "glass_noodle",
   "beef": "beef_sirloin",
   "beef_broth": "stock",
-  "beef_eye_fillet": "beef_round_steak",
-  "beef_fillet": "beef_round_steak",
+  "beef_fillet": "beef_eye_fillet",
   "beef_flank": "beef_round_steak",
   "beef_porterhouse": "beef_sirloin",
   "beef_rib": "beef_short_rib",
-  "beef_rump": "beef_steak",
   "beef_sausage": "pork_sausage",
-  "beef_scotch_fillet": "beef_ribeye",
   "beef_shin": "beef_shank",
   "beef_silverside": "beef_round_steak",
   "beef_stew_meat": "beef_chuck",
   "beef_stock": "stock",
   "beef_strip": "beef_sirloin",
-  "beef_tenderloin": "beef_round_steak",
+  "beef_tenderloin": "beef_eye_fillet",
   "beef_topside": "beef_round_steak",
   "belgian_endive": "witlof",
   "berry": "mixed_berry",
@@ -7120,7 +7117,7 @@ const CANON_ALIASES = {
   "enoki": "enoki_mushroom",
   "eschalot": "shallot",
   "espresso": "coffee",
-  "eye_fillet_steak": "beef_round_steak",
+  "eye_fillet_steak": "beef_eye_fillet",
   "fajita_seasoning": "taco_seasoning",
   "fat_free_cottage_cheese": "cottage_cheese_low_fat",
   "fat_free_greek_yogurt": "greek_yogurt_plain_high_protein",
@@ -7391,9 +7388,9 @@ const CANON_ALIASES = {
   "reduced_fat_tasty_cheese": "lite_cheddar",
   "reduced_fat_thickened_cream": "lite_cream",
   "refried_bean": "canned_black_bean",
-  "rib_eye": "beef_steak",
-  "rib_eye_steak": "beef_steak",
-  "ribeye_steak": "beef_ribeye",
+  "rib_eye": "beef_scotch_fillet",
+  "rib_eye_steak": "beef_scotch_fillet",
+  "ribeye_steak": "beef_scotch_fillet",
   "rice_stick_noodle": "rice_noodle",
   "rice_vermicelli": "rice_noodle",
   "rice_vinegar": "vinegar_apple_cider",
@@ -7413,7 +7410,7 @@ const CANON_ALIASES = {
   "salmon_portion": "salmon",
   "sardines_in_springwater": "canned_sardine",
   "sausage": "pork_sausage",
-  "scotch_fillet_steak": "beef_ribeye",
+  "scotch_fillet_steak": "beef_scotch_fillet",
   "scrambled_egg": "egg",
   "sea_salt": "salt",
   "seeded_mustard": "mustard_dijon",
@@ -7459,7 +7456,7 @@ const CANON_ALIASES = {
   "sweet_paprika": "paprika",
   "swiss_brown_mushroom": "mushroom",
   "swiss_chard": "spinach",
-  "t_bone_steak": "beef_steak",
+  "t_bone_steak": "beef_t_bone",
   "table_salt": "salt",
   "tagliatelle": "pasta",
   "tamari": "soy_sauce",

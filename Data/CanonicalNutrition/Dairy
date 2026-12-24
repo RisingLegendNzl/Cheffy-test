@@ -16,7 +16,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Average of Danish and Stilton types"
   },
@@ -33,7 +33,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 0.95,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -50,7 +50,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 0.95,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -67,7 +67,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.03,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -84,7 +84,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -118,7 +118,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.29,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -135,7 +135,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -152,7 +152,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -169,7 +169,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -186,7 +186,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.07,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -203,7 +203,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -220,7 +220,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.03,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -237,7 +237,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.05,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": "Strained yogurt, higher protein than regular"
   },
@@ -271,7 +271,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -288,7 +288,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -305,7 +305,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -322,7 +322,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.03,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -339,7 +339,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": null,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -356,7 +356,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.03,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -373,7 +373,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.00,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -390,7 +390,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.00,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   },
@@ -424,7 +424,7 @@
     "fiber_g": 0.0,
     "density_g_per_ml": 1.03,
     "yield_factor": null,
-    "source": "AUSNUT",
+    "source": "Unconfirmed",
     "confidence": "high",
     "notes": ""
   }

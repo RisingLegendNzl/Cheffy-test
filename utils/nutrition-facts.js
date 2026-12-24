@@ -33,8 +33,8 @@ const DENSITIES = [
 
 const LIQUID = /\b(?:stock|broth|milk|juice|soup|gravy|coffee|tea|cordial|water)\b(?! (?:powder|cubes?|chocolate|biscuits?))/;
 
-// Labels in Australia and Britain have carbohydrate without the fibre in it. The American numbers most of the table has don't.
-const FIBRE_APART = /^(?:label|cofid)$/i;
+// Labels and FSANZ's numbers have carbohydrate without the fibre in it, and so do the British. The American ones don't.
+const FIBRE_APART = /^(?:label|fsanz|cofid)$/i;
 
 /** What Cheffy's own table says about a food, or 'missing' when it isn't in there. */
 async function tableFacts(food, log = quiet) {
