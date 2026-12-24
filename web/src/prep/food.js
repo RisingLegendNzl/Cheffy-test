@@ -19,6 +19,7 @@ const RULES = [
   [/\b(oil|ghee|dripping|lard|tallow|suet)\b|(duck|goose|chicken|beef) fat\b|cooking spray|oil spray/, 'oil'],
   [/cream cheese|sour cream|cr[eè]me fra[iî]che|ice cream|\b(yogh?urt|yoghourt|skyr|quark|labneh|mascarpone|gelato|custard)\b(?! powder)/, 'yogurt'],
   [/\b(milk|kefir|buttermilk)\b(?! (powder|chocolate|bread))|coconut (milk|cream)|(cooking|thickened|heavy|pouring|light|double|whipping) cream|\bevaporated\b|protein shake/, 'milk'],
+  [/^((sea|table|rock|kosher|himalayan|pink|cooking|iodised|flaky) )*salt( flakes)?$/, 'flour'], // white
   [/(milk|cocoa|cacao|baking|custard|garlic|onion|chilli|chili|curry|mustard|espresso|coffee) powder|\bspices?\b|seasoning|\brub\b|garam masala|\b(cumin|paprika|turmeric|cinnamon|nutmeg|cardamom|cayenne|oregano|za.?atar|dukkah|sumac|allspice|five spice|peppercorns?|cocoa|cacao|coffee|yeast)\b|vanilla (extract|essence|bean)|^((sea|table|rock|kosher|himalayan|pink) )*salt\b|\bsalt$|(black|white|ground|cracked) pepper|(chilli|chili|red pepper) flakes|bay lea(f|ves)|brown sugar|coconut sugar|dried (mixed )?(herbs?|thyme|basil|rosemary|parsley|dill)|ground (coriander|ginger|cloves?|fennel|mustard)/, 'spices'],
   [/\b(honey|maple|syrup|agave|jam|marmalade|golden syrup|molasses)\b/, 'honey'],
   [/passata|marinara|napoletana|\bsalsa\b|\bketchup\b|tomato (sauce|soup|puree)|(tinned|canned|crushed|diced|chopped|peeled) tomato|tomatoes? (tinned|canned|crushed|chopped)|pasta sauce|pizza sauce|bolognese sauce|\bbolognese\b/, 'passata'],

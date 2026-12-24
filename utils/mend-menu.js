@@ -22,6 +22,7 @@ const NEXT_DAY = 0.5;   // it's there the day before or after
 const OTHER_MEAL = 0.2; // it's a lunch that becomes a dinner, or the other way round
 const NOTHING = { name: '', needs: [], taste: [] };
 
+const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack']; // in the order a day's dishes are in. A second snack comes after those.
 const kindAt = (at) => (at === 0 ? 'breakfast' : at <= 2 ? 'main' : 'snack');
 const once = (names) => [...new Set(names.filter(Boolean))];
 
@@ -29,7 +30,7 @@ const once = (names) => [...new Set(names.filter(Boolean))];
  * @param {object} ask
  * @param {{ name: string, needs: string[], taste: string[] }[][]} ask.menu - Each day's dishes, from tidyWeek() in utils/week-list.js.
  *   needs: the foods on the list that a dish can't do without, what it's about first. Without any it's never spoiled.
- * @param {object[]} [ask.spares] - More lunches and dinners, the same way. meal: which of the two it was thought of for
+ * @param {object[]} [ask.spares] - More dishes, the same way. meal: which one it was thought of for, one of MEALS. A lunch can also be a dinner.
  * @param {{ key: string, role: string, days: number[] }[]} ask.listed - The list
  * @param {(name: string) => string|null} ask.nameFor - What a food on the list is in the shop: itself, what's there instead, or nothing
  * @param {number[]} [ask.most] - See REPEATS
@@ -49,7 +50,7 @@ function mendMenu({ menu, spares = [], listed, nameFor, most: [breakfasts, mains
   next.forEach((dishes) => dishes.forEach((dish, at) => {
     if (dish?.needs.length > 0) pool.set(dish.name, { dish, kind: kindAt(at), at, uses: (pool.get(dish.name)?.uses || 0) + 1 });
   }));
-  for (const { made: { meal, ...dish }, isWhole } of spares.map(look)) if (isWhole && !pool.has(dish.name)) pool.set(dish.name, { dish, kind: 'main', at: meal === 'Lunch' ? 1 : meal === 'Dinner' ? 2 : null, uses: 0 });
+  for (const { made: { meal, ...dish }, isWhole } of spares.map(look)) if (isWhole && !pool.has(dish.name)) pool.set(dish.name, { dish, kind: meal ? kindAt(MEALS.indexOf(meal)) : 'main', at: meal ? MEALS.indexOf(meal) : null, uses: 0 });
 
   const against = ({ dish, at: meant, uses }, d, at) => {
     const isOn = (day) => next[day]?.some((one) => one?.name === dish.name), others = next[d].filter(Boolean);
@@ -81,4 +82,4 @@ function mendMenu({ menu, spares = [], listed, nameFor, most: [breakfasts, mains
   return { menu: next, days: new Map([...days].map(([name, on]) => [name, [...on].sort((a, b) => a - b)])), needed, changes };
 }
 
-module.exports = { mendMenu, makesIt, kindAt };
+module.exports = { mendMenu, makesIt, kindAt, MEALS };

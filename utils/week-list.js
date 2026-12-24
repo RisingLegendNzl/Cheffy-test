@@ -100,8 +100,10 @@ function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
 }
 
 const namesIn = (list) => [list].flat().filter((name) => typeof name === 'string' && name.trim() && name.length <= 60);
+/** Which meal a spare dish is for, if that's said: "lunch or dinner" is a lunch. */
+const mealOf = (one) => ['Breakfast', 'Lunch', 'Dinner', 'Snack'].find((meal) => new RegExp(`^${meal}`, 'i').test(String(one?.meal ?? '').trim()));
 /** A dish on the menu, what it's made of, and what it gets its taste from. An AI can also send only its name. */
-const dishFrom = (one) => (typeof one === 'string' ? { name: one, needs: [], taste: [] } : { name: one?.dish ?? one?.name, needs: namesIn(one?.made_of), taste: namesIn(one?.taste), ...(one?.meal && { meal: one.meal }) });
+const dishFrom = (one) => (typeof one === 'string' ? { name: one, needs: [], taste: [] } : { name: one?.dish ?? one?.name, needs: namesIn(one?.made_of), taste: namesIn(one?.taste), ...(mealOf(one) && { meal: mealOf(one) }) });
 /** The dishes in a part of the answer, without what a name can't say. */
 const dishesIn = (list) => (Array.isArray(list) ? list : []).map(dishFrom).filter(({ name }) => typeof name === 'string' && name.trim()).map((dish) => ({ ...dish, name: withoutClaims(dish.name) || dish.name }));
 

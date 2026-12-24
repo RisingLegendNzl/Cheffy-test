@@ -199,6 +199,10 @@ test('there is a proper portion for every dish that is about a food', () => {
   const dishes = [dish('rice', 'beans'), dish('tuna', 'rice'), dish('eggs', 'rice'), dish('rice', 'peas')];
   assert.ok(amountOf(dishes) >= 0.7 * 4 * PORTION, `${amountOf(dishes)}g for four dishes`);
 });
+test('and that doesn\'t depend on how well the AI added up', () => {
+  const foods = listOf(ALL).map((food) => (food.key === 'rice' ? { ...food, want: 90 } : food)), dishes = [dish('rice', 'beans'), dish('tuna', 'rice'), dish('eggs', 'rice'), dish('rice', 'peas')];
+  assert.ok(choose({ aim: 60, dishes }, foods).foods.find(({ key }) => key === 'rice').amount >= 0.7 * 4 * PORTION);
+});
 // Two seasonings at the end of the list: the second costs less, but it's in one dish
 FOODS.honey = ['flavour', [330, 0, 0, 82], 60, 5, '400g']; FOODS.paprika = ['flavour', [313, 14, 13, 19], 10, 1.7, '35g']; FOODS.capers = ['flavour', [23, 2, 1, 2], 20, 3.4, '100g'];
 test('a seasoning is worth what it does: for how many dishes, and whether they have another one', () => {

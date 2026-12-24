@@ -105,6 +105,7 @@ const A_PART = 0.1;      // what a food adds that no dish is about, for every da
 const AGAIN = 0.8;       // and one that takes the place of another, every time it's in the plan already: less when it may be there more often
 const A_SPARE = 0.3;     // a spare counts as being there a little: it's new, but it isn't what they'd have had
 const BY_ITSELF = 0.2;   // the first food on the list, apart from all that
+const NO_HARM = 0.01;    // one dish less can leave more for the others, so there's nothing against it
 const A_FEW_MORE = 1.2;  // times as many foods as there should be
 const IDLE = 0.1;        // the place of a seasoning that no dish on the menu has
 const JAR_LOYALTY = 2;   // the first seasonings are in most dishes, so with these the place always counts
@@ -155,11 +156,11 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, mostFla
   const inDishes = new Set(menu.flatMap(({ parts, tastes }) => [...parts.map(({ i }) => i), ...tastes]));
   const goesAlong = foods.map((food, i) => (inDishes.has(i) || isFlavour(food) ? 0 : A_PART * (food.days?.length || 0)));
   const wholeWith = (levels) => menu.filter(({ parts }) => parts.every(({ i, makesIt }) => !makesIt || (i >= 0 && levels[i] >= 0)));
-  /** What the dishes need of each food for a proper portion, as far as the list asks for that much. */
+  /** What the dishes need of each food: a proper portion of what they're about, and of the rest no more than the list asks for. */
   const enoughFor = (whole) => {
-    const portions = foods.map(() => 0);
-    for (const { parts, isSpare } of whole) if (!isSpare) for (const { i, makesIt } of parts) if (i >= 0) portions[i] += makesIt ? PROPER : ON_THE_SIDE;
-    return portions.map((count, i) => Math.min(foods[i].want, count * (foods[i].portion || 0)));
+    const main = foods.map(() => 0), side = foods.map(() => 0);
+    for (const { parts, isSpare } of whole) if (!isSpare) for (const { i, makesIt } of parts) if (i >= 0) (makesIt ? main : side)[i] += 1;
+    return foods.map(({ want, most, portion = 0 }, i) => { const own = main[i] * PROPER * portion; return Math.min(most, Math.max(own, Math.min(want, own + side[i] * ON_THE_SIDE * portion))); });
   };
   /** What a dish is worth with this in the shop: 1 with enough of what it's about, its vegetables and its taste. */
   const worthOf = ({ parts, tastes, named, fewest }, levels, enough) => {
@@ -241,7 +242,7 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, mostFla
         const lost = Math.max(0.05, 1 - next.amounts[i] / state.amounts[i]); // of the food
         const counts = forTaste ? JAR_LOYALTY : loyalty, byItself = lost * place[i] ** counts;
         // By what it is to the dishes on the menu, and without those by its place on the list
-        const harm = menu.length > 0 ? BY_ITSELF * byItself + worthNow - valueOf(state.levels.with(i, to)) : byItself;
+        const harm = menu.length > 0 ? Math.max(NO_HARM, BY_ITSELF * byItself + worthNow - valueOf(state.levels.with(i, to))) : byItself;
         const score = !isFull ? saving / harm : menu.length > 0 ? saving - aDish * harm : saving - PLACE * counts * place[i];
         if (!best || score > best.score) best = { ...next, score };
       }

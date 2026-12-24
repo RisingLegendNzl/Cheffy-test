@@ -93,6 +93,12 @@ test('the same breakfast once more is better than none, unless they never want o
   assert.equal(mendMenu({ ...ask, most: [3, 2] }).menu[6][0].name, 'Porridge');
   assert.equal(mendMenu({ ...ask, most: [1, 1] }).menu[6][0].name, '');
 });
+test('a spare is for the meal it was thought of for: a breakfast only for a breakfast', () => {
+  const eggs = { ...dish('Eggs on Toast', ['eggs']), meal: 'Breakfast' }, ask = { menu: [[dish('Salmon Toast', ['salmon fillets']), CURRY, dish('Teriyaki Salmon', ['salmon fillets'])]], spares: [eggs, { ...ROAST, meal: 'Dinner' }], listed: [...listed, food('eggs', 'protein')], nameFor: without('salmon fillets') };
+  assert.deepEqual(namesOf(mendMenu(ask).menu), [['Eggs on Toast', 'Chickpea Curry', 'Roast Chicken']]);
+  const { spares } = tidyWeek({ menu: [['Porridge']], foods: [food('eggs', 'protein')], spares: [{ meal: 'breakfast', dish: 'Eggs', made_of: ['eggs'] }, { meal: 'Lunch or dinner', dish: 'Omelette', made_of: ['eggs'] }, { meal: 7, dish: 'Frittata', made_of: ['eggs'] }] }, { days: 1, meals: 3 });
+  assert.deepEqual(spares.map(({ meal }) => meal), ['Breakfast', 'Lunch', undefined]);
+});
 test('two dishes with the same main food aren\'t on one day if that can be helped', () => {
   const ask = { menu: [[OATS, RICE, SALMON]], listed, nameFor: without('salmon fillets'), spares: [dish('Paprika Chicken', ['chicken thighs']), CURRY] };
   assert.equal(mendMenu(ask).menu[0][2].name, 'Chickpea Curry');
