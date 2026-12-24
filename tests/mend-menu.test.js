@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mendMenu } = require('../utils/mend-menu');
 const { tidyWeek } = require('../utils/week-list');
+const { needsIn } = require('../utils/food-needs');
 const { openKitchen, makePlan, cook, LIST } = require('./stand-ins/kitchen');
 
 const without = (...gone) => (name) => (gone.includes(name) ? null : name);
@@ -31,6 +32,14 @@ test('a dish that is named after its paste or its sauce can\'t be made without t
   assert.deepEqual(menu[0].map(({ needs }) => needs.filter((name) => !/chicken|rice/.test(name))), [['red curry paste'], ['curry powder'], ['basil pesto'], [], []]);
   const listed = foods.map((one) => ({ ...one, days: [1] })), [curry, , , lemon] = menu[0];
   assert.deepEqual(namesOf(mendMenu({ menu: [[OATS, curry]], spares: [lemon], listed, nameFor: without('red curry paste') }).menu), [['Porridge', 'Lemon Cumin Chicken']]);
+});
+test('a dish that\'s made of something they can\'t have goes, not only the food', () => {
+  const foods = [food('rice noodles', 'carbs'), food('peanut butter', 'fat'), food('firm tofu', 'protein'), food('jasmine rice', 'carbs')], limits = needsIn({ allergies: ['peanut'] });
+  const { menu, spares, foods: allowed } = tidyWeek({ foods, menu: [['Rice Porridge', { dish: 'Satay Noodles', made_of: ['rice noodles', 'peanut butter'] }, { dish: 'Crisp Tofu Rice', made_of: ['firm tofu', 'jasmine rice'] }]], spares: [{ dish: 'Peanut Rice', made_of: ['jasmine rice', 'peanut butter'] }, { dish: 'Tofu Noodles', made_of: ['firm tofu', 'rice noodles'] }] }, { days: 1, meals: 3, limits });
+  assert.ok(!allowed.some(({ key }) => /peanut/.test(key)));
+  assert.deepEqual(spares.map(({ name }) => name), ['Tofu Noodles']);
+  const names = allowed.map(({ key }) => key), { menu: mended } = mendMenu({ menu, spares, listed: allowed, nameFor: (name) => (names.includes(name) ? name : null) });
+  assert.deepEqual(namesOf(mended), [['Rice Porridge', 'Tofu Noodles', 'Crisp Tofu Rice']]);
 });
 test('an answer without that is fine too', () => {
   const { menu, spares } = tidyWeek({ menu: [['Porridge', { dish: 'Dal', taste: ['garlic'] }]], foods: [food('red lentils', 'protein'), food('garlic', 'flavour', 5)] }, { days: 1, meals: 3 });

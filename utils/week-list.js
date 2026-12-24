@@ -96,7 +96,7 @@ function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
   const { order } = orderOfTastes(menu), turn = ({ key, asked }) => (asked ? -1 : order.includes(key) ? order.indexOf(key) : order.length);
   const flavours = marked.filter(isFlavour).sort((a, b) => turn(a) - turn(b)).map((food) => (order.length > 0 && turn(food) === order.length ? { ...food, idle: true } : food));
   const inOrder = [...marked.filter((food) => !isFlavour(food)), ...flavours];
-  return { menu, spares: sparesFrom(answer?.spares, inOrder), foods: inOrder };
+  return { menu, spares: sparesFrom(answer?.spares, inOrder, limits), foods: inOrder };
 }
 
 const namesIn = (list) => [list].flat().filter((name) => typeof name === 'string' && name.trim() && name.length <= 60);
@@ -105,18 +105,21 @@ const dishFrom = (one) => (typeof one === 'string' ? { name: one, needs: [], tas
 /** The dishes in a part of the answer, without what a name can't say. */
 const dishesIn = (list) => (Array.isArray(list) ? list : []).map(dishFrom).filter(({ name }) => typeof name === 'string' && name.trim()).map((dish) => ({ ...dish, name: withoutClaims(dish.name) || dish.name }));
 
+/** Whether a dish is made of something they can't have. That's not on the list, so then it can't be made. */
+const isBanned = ({ needs }, find, limits) => Boolean(limits) && needs.some((name) => !find(name) && notAllowed(name, limits));
 /** What a dish is made of, by the names on the list. What it's seasoned with is its taste, unless it's named after a paste or a sauce. */
 const madeOf = ({ name, needs }, taste, find) => [...new Set([...needs.map(find).filter((food) => food && food.role !== 'flavour' && !OLIVE_OIL.test(food.key)).map(({ key }) => key), ...taste.filter((key) => isMadeBy(name, key))])];
 
 /** Dishes to fall back on. They're made with what's on the list already, so one that's about something else is no use. */
-function sparesFrom(listed, foods) {
+function sparesFrom(listed, foods, limits) {
   const find = matcherFor(foods), isFlavour = (food) => food?.role === 'flavour';
-  return dishesIn(listed).filter(({ needs }) => needs.length > 0 && find(needs[0])).map((dish) => {
+  return dishesIn(listed).filter((dish) => dish.needs.length > 0 && find(dish.needs[0]) && !isBanned(dish, find, limits)).map((dish) => {
     const taste = [...new Set(dish.taste.map(find).filter(isFlavour).map(({ key }) => key))];
     return { ...dish, needs: madeOf(dish, taste, find), taste };
   }).filter(({ needs }) => needs.length > 0);
 }
 
+const NOT_FOR_THEM = '(something they can\'t have)'; // no food has this name, so utils/mend-menu.js finds another dish
 const MOST_ADDED = 6; // seasonings that dishes have and the list doesn't
 
 /**
@@ -135,7 +138,7 @@ function withTastes(menu, listed, { isAtHome, limits }) {
   const next = menu.map((dishes, d) => dishes.map((dish) => {
     const own = [...new Set(dish.taste.map(foodFor).filter(Boolean))], taste = own.map(({ key }) => key);
     for (const food of own) { food.days = [...new Set([...food.days, d + 1])].sort((a, b) => a - b); uses.set(food.key, (uses.get(food.key) || 0) + 1); }
-    return { name: dish.name, needs: madeOf(dish, taste, find), taste };
+    return { name: dish.name, needs: isBanned(dish, find, limits) ? [NOT_FOR_THEM] : madeOf(dish, taste, find), taste };
   }));
   const all = [...foods, ...added.values()].map((food) => (food.role === 'flavour' ? { ...food, amount: Math.max(food.amount, spoonful(food.key) * (uses.get(food.key) || 1)) } : food));
   return { menu: next, foods: all };

@@ -39,7 +39,7 @@ const said = (choices, choice, usual) => choices[choice] || choices[usual];
 const TASTE = `- A lunch or a dinner has something savoury and deep (browned onion, garlic, spices, soy sauce, tomato paste, parmesan), something sour (lemon, lime, vinegar, yoghurt, tomatoes), and something fresh, creamy or crunchy. A sweet dish has a spice, citrus, cocoa or honey, and something toasted.
 - All the seasonings in a dish come from one kitchen: never soy sauce with oregano, or curry powder with parmesan.`;
 
-const SHOPPER = `You are an expert dietitian and a chef people love to eat with, and you know what groceries cost. You plan what one person eats for a number of days, and write one shopping list for all of it. An app then looks up what each food costs at the store today, leaves out what doesn't fit the budget, from the end of your list first, and works out the exact amounts. Each day's recipes are written from what's left.
+const SHOPPER = `You are an expert dietitian and a chef people love to eat with, and you know what groceries cost. You plan what one person eats for a number of days, and write one shopping list for all of it. An app then looks up what each food costs at the store today, leaves out the dishes that are too dear for the budget, puts spare ones in their place, and works out the exact amounts. Each day's recipes are written from what's left.
 
 THE MENU
 - "menu" has one list per day, with a dish for each meal asked for, in that order.
@@ -51,7 +51,7 @@ THE MENU
 ${TASTE}
 - Mix the kinds of dishes: something from the oven, a stir-fry, a curry or a stew, a soup, pasta or noodles, a salad that's a meal, something in a wrap or on toast. Not one bowl after another, and no main food cooked the same way twice in a row.
 - Fresh food that's bought for one dish is mostly wasted, so use it in two or three, each time in another way. Seasonings and sauces last for weeks: a few of them turn the same chicken and rice into very different dishes.
-- "spares": more lunches and dinners, as many as asked for, that take the place of a dish that turns out too dear. Each is as good as the others and has a taste of its own, but it's made of cheap foods that are on your list for other dishes. Nothing goes on the list for a spare alone.
+- "spares": more lunches and dinners, as many as asked for, to take the place of a dish that turns out too dear. Each is as good as the others and has a taste of its own, but it's made of cheap foods that are on your list for other dishes anyway. Nothing goes on the list for a spare alone, so write them last.
 - Look at each day as a whole: protein in every main meal, fibre in every meal, and vegetables and fruit in different colours over the day. Give a dish with iron from plants, such as lentils, beans, tofu, oats or spinach, something with vitamin C: capsicum, tomatoes, broccoli, lemon, kiwi fruit or berries. Give orange and dark green vegetables a little fat. Do that in dishes people love, or not at all.
 
 HOW INVOLVED EACH MEAL IS
@@ -214,7 +214,7 @@ function weekPrompt({ days, formData, targets, recent, random, ideas = ideasFor(
     `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. The whole shop should come to about $${Math.round(aim || from)}.`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
     `The list: ${wished} foods, and ${mostFlavours} more that are only there for their taste.`,
-    `Spares: ${spares} ${spares === 1 ? 'dish' : 'dishes'}.`,
+    `Spares: ${spares} ${spares === 1 ? 'more lunch or dinner' : 'more lunches and dinners'}.`,
     `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,
   ].filter(Boolean).join('\n'), 0.6);
 }
