@@ -76,6 +76,13 @@ test('and by a part of its name, when there is only one it can be', () => {
   assert.equal(found('chicken'), 'chicken thigh');
   assert.equal(found('beef', [{ key: 'beef mince' }, { key: 'beef strips' }]), null);
 });
+test('a short name is the one food on the list that it can be, whatever the shop calls it', () => {
+  const list = ['jasmine rice', 'rice noodles', 'wholemeal bread', 'chicken thigh fillets', 'chicken stock', 'light milk', 'coconut milk', 'free range eggs', 'red wine vinegar', 'thickened cream', 'tasty cheese', 'feta', 'lemon', 'garlic', 'potatoes', 'sweet potatoes', 'red onion', 'spring onions', 'peanut butter', 'canned black beans', 'almonds'].map((key) => ({ key }));
+  for (const [name, key] of [['rice', 'jasmine rice'], ['white rice', 'jasmine rice'], ['cooked rice', 'jasmine rice'], ['noodles', 'rice noodles'], ['bread', 'wholemeal bread'], ['chicken', 'chicken thigh fillets'], ['stock', 'chicken stock'], ['milk', 'light milk'], ['eggs', 'free range eggs'], ['vinegar', 'red wine vinegar'],
+    ['cream', 'thickened cream'], ['cheese', 'tasty cheese'], ['feta cheese', 'feta'], ['lemon juice', 'lemon'], ['garlic powder', 'garlic'], ['potato', 'potatoes'], ['sweet potato', 'sweet potatoes'], ['onion', 'red onion'], ['beans', 'canned black beans']]) assert.equal(found(name, list), key, name);
+  // Made from it, or only named after it
+  for (const name of ['butter', 'almond milk', 'egg noodles', 'rice paper', 'peanuts', 'cream cheese', 'sour cream', 'green beans', 'brown rice', 'coconut', 'coconut cream', 'rice vinegar', 'sauce', 'chicken sausages']) assert.equal(found(name, list), null, name);
+});
 test('something else is not taken for it', () => {
   for (const name of ['butter', 'milk', 'salmon fillets', 'cream', 'sesame oil', 'brown rice', '']) assert.equal(found(name), null, name);
 });

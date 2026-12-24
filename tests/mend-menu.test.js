@@ -1,0 +1,85 @@
+'use strict';
+// The menu after shopping: a dish that lost what it's made of makes room for one that can be made (utils/mend-menu.js)
+
+require('./stand-ins');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { mendMenu } = require('../utils/mend-menu');
+const { tidyWeek } = require('../utils/week-list');
+const { openKitchen, makePlan, cook, LIST } = require('./stand-ins/kitchen');
+
+const without = (...gone) => (name) => (gone.includes(name) ? null : name);
+
+// ── What the AI says a dish is made of ──
+
+const food = (key, role, amount = 300, days = [1, 2]) => ({ key, role, amount, days });
+test('what a dish is made of goes by the names on the list, and so do the spare dishes', () => {
+  const foods = [food('rolled oats', 'carbs'), food('low fat milk', 'dairy'), food('salmon fillets', 'protein'), food('potatoes', 'carbs'), food('canned chickpeas', 'protein'), food('jasmine rice', 'carbs'), food('garlic', 'flavour', 20), food('curry powder', 'flavour', 5), food('olive oil', 'fat', 50)];
+  const { menu, spares } = tidyWeek({
+    menu: [[{ dish: 'Porridge', made_of: ['oats', 'low fat milk'], taste: [] }, { dish: 'Salmon with Potatoes', made_of: ['salmon', 'potatoes', 'garlic', 'olive oil', 'moon cheese'], taste: ['garlic'] }, 'Dal']],
+    spares: [{ dish: 'Chickpea Curry with Rice', made_of: ['chickpeas', 'rice'], taste: ['curry powder', 'saffron'] }, { dish: 'Rump Steak', made_of: ['rump steak'], taste: [] }, { dish: 'Heart-Healthy Rice', made_of: ['rice'] }], foods,
+  }, { days: 1, meals: 3 });
+  assert.deepEqual(menu[0].map(({ needs }) => needs), [['rolled oats', 'low fat milk'], ['salmon fillets', 'potatoes'], []]);
+  assert.deepEqual(spares.map(({ name, needs, taste }) => [name, needs, taste]), [['Chickpea Curry with Rice', ['canned chickpeas', 'jasmine rice', 'curry powder'], ['curry powder']], ['Rice', ['jasmine rice'], []]]);
+});
+test('a dish that is named after its paste or its sauce can\'t be made without that', () => {
+  const foods = [food('chicken thigh', 'protein'), food('jasmine rice', 'carbs'), food('red curry paste', 'flavour', 50), food('curry powder', 'flavour', 10), food('basil pesto', 'flavour', 60), food('soy sauce', 'flavour', 30), food('lemon', 'flavour', 60), food('ground cumin', 'flavour', 5)];
+  const { menu } = tidyWeek({ menu: [[
+    { dish: 'Thai Red Chicken Curry', made_of: ['chicken thigh', 'jasmine rice'], taste: ['red curry paste', 'lemon'] }, { dish: 'Curried Chicken Rice', made_of: ['chicken thigh'], taste: ['curry powder'] }, { dish: 'Pesto Chicken', made_of: ['chicken thigh'], taste: ['basil pesto', 'lemon'] },
+    { dish: 'Lemon Cumin Chicken', made_of: ['chicken thigh'], taste: ['lemon', 'ground cumin'] }, { dish: 'Spiced Chicken Rice', made_of: ['chicken thigh', 'jasmine rice'], taste: ['curry powder', 'soy sauce'] },
+  ]], foods }, { days: 1, meals: 5 });
+  assert.deepEqual(menu[0].map(({ needs }) => needs.filter((name) => !/chicken|rice/.test(name))), [['red curry paste'], ['curry powder'], ['basil pesto'], [], []]);
+  const listed = foods.map((one) => ({ ...one, days: [1] })), [curry, , , lemon] = menu[0];
+  assert.deepEqual(namesOf(mendMenu({ menu: [[OATS, curry]], spares: [lemon], listed, nameFor: without('red curry paste') }).menu), [['Porridge', 'Lemon Cumin Chicken']]);
+});
+test('an answer without that is fine too', () => {
+  const { menu, spares } = tidyWeek({ menu: [['Porridge', { dish: 'Dal', taste: ['garlic'] }]], foods: [food('red lentils', 'protein'), food('garlic', 'flavour', 5)] }, { days: 1, meals: 3 });
+  assert.deepEqual([menu[0].map(({ needs }) => needs), spares], [[[], []], []]);
+});
+
+// ── After shopping ──
+
+const listed = [food('rolled oats', 'carbs', 300, [1, 2, 3]), food('salmon fillets', 'protein', 150, [1]), food('chicken thighs', 'protein', 500, [2, 3]), food('jasmine rice', 'carbs', 300, [1, 2]), food('potatoes', 'carbs', 600, [3]), food('broccoli', 'veg', 300, [1, 3]), food('canned chickpeas', 'protein', 400, [2]), food('coriander', 'flavour', 20, [1])];
+const dish = (name, needs, taste = []) => ({ name, needs, taste });
+const [OATS, SALMON, ROAST, RICE, CURRY] = [dish('Porridge', ['rolled oats']), dish('Teriyaki Salmon', ['salmon fillets', 'jasmine rice', 'broccoli'], ['coriander']), dish('Roast Chicken', ['chicken thighs', 'potatoes', 'broccoli']), dish('Chicken Rice', ['chicken thighs', 'jasmine rice']), dish('Chickpea Curry', ['canned chickpeas', 'jasmine rice'])];
+const MENU = [[OATS, CURRY, SALMON], [OATS, CURRY, RICE], [OATS, RICE, ROAST]];
+const namesOf = (menu) => menu.map((day) => day.map(({ name }) => name));
+
+test('a menu that can be made stays as it is', () => {
+  const { menu, days } = mendMenu({ menu: MENU, spares: [CURRY], listed, nameFor: without() });
+  assert.deepEqual(menu, MENU);
+  assert.deepEqual(days.get('broccoli'), [1, 3]);
+});
+test('a dish that lost its main food makes room for a spare, and only that one', () => {
+  const spare = dish('Paprika Chicken with Potatoes', ['chicken thighs', 'potatoes'], []);
+  const { menu, days, needed } = mendMenu({ menu: MENU, spares: [dish('Tuna Pasta', ['tuna', 'pasta']), spare], listed, nameFor: without('salmon fillets', 'tuna', 'pasta') });
+  assert.deepEqual(namesOf(menu), [['Porridge', 'Chickpea Curry', 'Paprika Chicken with Potatoes'], ...namesOf(MENU).slice(1)]);
+  assert.deepEqual([needed.get('potatoes'), needed.get('jasmine rice'), needed.get('broccoli')], [[1, 3], [1, 2, 2, 3], []]); // for a proper portion each time. Broccoli isn't what a dish is about.
+  // The foods go along: potatoes and chicken on day 1 as well, and no broccoli for the salmon that isn't there
+  assert.deepEqual([days.get('potatoes'), days.get('chicken thighs'), days.get('broccoli'), days.get('coriander')], [[1, 3], [1, 2, 3], [3], []]);
+});
+test('it stays the same dish without its vegetable, and with something else in its place', () => {
+  assert.deepEqual(namesOf(mendMenu({ menu: MENU, listed, nameFor: without('broccoli') }).menu), namesOf(MENU));
+  const { menu, days } = mendMenu({ menu: MENU, listed, nameFor: (name) => (name === 'salmon fillets' ? 'ocean trout' : name) });
+  assert.deepEqual([namesOf(menu), days.get('ocean trout')], [namesOf(MENU), [1]]);
+});
+test('without a spare a dish of another day comes back, as often as they like that', () => {
+  const ask = { menu: MENU, listed, nameFor: without('salmon fillets') };
+  const { menu, changes } = mendMenu({ ...ask, most: [3, 2] });
+  assert.deepEqual([menu[0][2], changes], [ROAST, [{ day: 1, from: 'Teriyaki Salmon', to: 'Roast Chicken' }]]); // the rice is there twice already
+  assert.deepEqual(mendMenu({ ...ask, most: [1, 1] }).menu[0][2], { name: '', needs: [], taste: [] }); // then the AI thinks of one
+});
+test('a dish that only lost its rice can be made with something else, so nothing comes back for it', () => {
+  const ask = { menu: [[OATS, CURRY, ROAST], [OATS, ROAST, CURRY]], listed, nameFor: without('potatoes') };
+  assert.deepEqual(mendMenu(ask).menu[0][2], { ...ROAST, needs: ['chicken thighs', 'broccoli'] });
+  assert.equal(mendMenu({ ...ask, spares: [RICE] }).menu[0][2].name, 'Chicken Rice'); // but a dish that's whole is better
+});
+test('a breakfast only makes room for another breakfast, and a snack for a snack', () => {
+  const nuts = dish('Almonds and Apple', ['almonds']), menu = [[OATS, CURRY, RICE, nuts], [dish('Salmon Toast', ['salmon fillets']), RICE, CURRY, dish('Salmon Bites', ['salmon fillets'])]];
+  const mended = mendMenu({ menu, spares: [ROAST], listed: [...listed, food('almonds', 'fat')], nameFor: without('salmon fillets') });
+  assert.deepEqual(namesOf(mended.menu)[1], ['Porridge', 'Chicken Rice', 'Chickpea Curry', 'Almonds and Apple']);
+});
+test('two dishes with the same main food aren\'t on one day if that can be helped', () => {
+  const ask = { menu: [[OATS, RICE, SALMON]], listed, nameFor: without('salmon fillets'), spares: [dish('Paprika Chicken', ['chicken thighs']), CURRY] };
+  assert.equal(mendMenu(ask).menu[0][2].name, 'Chickpea Curry');
+});

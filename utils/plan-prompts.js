@@ -44,12 +44,14 @@ const SHOPPER = `You are an expert dietitian and a chef people love to eat with,
 THE MENU
 - "menu" has one list per day, with a dish for each meal asked for, in that order.
 - "dish": what a good cafe would call it, in 2 to 7 words: how it's cooked or seasoned, the main food, and what comes with it.
+- "made_of": the 2 to 5 foods it can't do without, by their "key" on your list, the one it's about first. The app buys a dish whole or not at all, so be exact. Leave out its seasonings and the olive oil.
 - "taste": the seasonings, sauces, herbs, citrus and strong cheese that give this dish its taste, by their "key" on your list. As many as its level has. Salt, pepper and olive oil go without saying.
 - What they ask for comes first. A dish or a food they name is on the menu, with the foods for it on the list, whatever the budget is. The rest of the plan is cheaper then.
 - Start each dish from an idea for its taste, and choose foods that belong in it. It's a dish people really make and look forward to, not foods that happen to be on the list.
 ${TASTE}
 - Mix the kinds of dishes: something from the oven, a stir-fry, a curry or a stew, a soup, pasta or noodles, a salad that's a meal, something in a wrap or on toast. Not one bowl after another, and no main food cooked the same way twice in a row.
 - Fresh food that's bought for one dish is mostly wasted, so use it in two or three, each time in another way. Seasonings and sauces last for weeks: a few of them turn the same chicken and rice into very different dishes.
+- "spares": more lunches and dinners, as many as asked for, that take the place of a dish that turns out too dear. Each is as good as the others and has a taste of its own, but it's made of cheap foods that are on your list for other dishes. Nothing goes on the list for a spare alone.
 - Look at each day as a whole: protein in every main meal, fibre in every meal, and vegetables and fruit in different colours over the day. Give a dish with iron from plants, such as lentils, beans, tofu, oats or spinach, something with vitamin C: capsicum, tomatoes, broccoli, lemon, kiwi fruit or berries. Give orange and dark green vegetables a little fat. Do that in dishes people love, or not at all.
 
 HOW INVOLVED EACH MEAL IS
@@ -74,7 +76,7 @@ THE LIST
 - Leave out water and ice. Olive oil, salt and black pepper are added to the list for you, and olive oil is what the dishes are cooked in. Only put another oil on the list for its taste, such as sesame oil.
 
 Answer with one line of JSON and nothing else:
-{"menu":[[{"dish":"...","taste":["...","..."]}]],"foods":[{"key":"rolled oats","role":"carbs","amount":700,"days":[1,2,4,6],"pack":750,"price":1.7}]}`;
+{"menu":[[{"dish":"...","made_of":["...","..."],"taste":["...","..."]}]],"foods":[{"key":"rolled oats","role":"carbs","amount":700,"days":[1,2,4,6],"pack":750,"price":1.7}],"spares":[{"meal":"Dinner","dish":"...","made_of":["...","..."],"taste":["...","..."]}]}`;
 
 const SWAPPER = `You are an expert dietitian and a careful shopper. Someone's shopping is worked out with the cheapest product for every food. There's some money left, and you decide which foods are worth a better one.
 
@@ -90,6 +92,7 @@ const MEAL_PLANNER = `You are an expert dietitian and a chef people love to eat 
 
 THE MEALS
 - Return exactly the meals asked for, in the order asked, with that word as "type".
+- A dish they chose says what it's made of and what gives it its taste. All of that goes in, with what else it needs from the list. When something it's made of isn't on the list for the day, use what's closest to it there.
 - "name" is what a good cafe would call the dish, in 2 to 7 words: how it's cooked or seasoned, the main food, and what comes with it. Never just "Breakfast" or "Snack", and never the same name twice.
 - Each meal is a dish people really make at home, not a pile of foods that adds up. Everything in it has a job: the main thing, what goes with it, the sauce, the crunch, the freshness. A food without a job goes in another meal.
 
@@ -195,7 +198,7 @@ function ideasFor({ days, formData, recent = { dishes: [], styles: [] }, random 
  */
 function weekPrompt({ days, formData, targets, recent, random, ideas = ideasFor({ days, formData, recent, random }), now = new Date() }) {
   const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), { from } = budgetFor(costPriority, days), levels = levelsIn(formData), meals = mealsFor(parseInt(formData.eatingOccasions, 10));
-  const { wished, mostFlavours, aim } = shopSizeFor(costPriority, { variety: mealVariety, days, levels });
+  const { wished, mostFlavours, aim, spares } = shopSizeFor(costPriority, { variety: mealVariety, days, levels });
   const all = Object.fromEntries(Object.entries(targets).map(([kind, value]) => [kind, value * days]));
   return payload(SHOPPER, [
     `${days === 1 ? '1 day' : `${days} days`}, with these meals: ${meals.join(', ')}.`,
@@ -211,6 +214,7 @@ function weekPrompt({ days, formData, targets, recent, random, ideas = ideasFor(
     `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. The whole shop should come to about $${Math.round(aim || from)}.`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
     `The list: ${wished} foods, and ${mostFlavours} more that are only there for their taste.`,
+    `Spares: ${spares} ${spares === 1 ? 'dish' : 'dishes'}.`,
     `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,
   ].filter(Boolean).join('\n'), 0.6);
 }
@@ -241,6 +245,9 @@ function onTheList({ key, amount, unit, good }) {
   return `- ${key}: ${eggs ? `${eggs} ${eggs === 1 ? 'egg' : 'eggs'}` : `${round(amount)}${unit}`}${good?.length > 0 ? ` (${good.join(', ')})` : ''}`;
 }
 
+/** A dish on the menu, as one line for the AI. The one without a name is for it to think of. */
+const dishLine = ({ name, needs = [], taste }) => (name ? `${name}${needs.length > 0 ? `, made of ${needs.join(' + ')}` : ''}${taste.length > 0 ? `, with ${taste.join(', ')}` : ''}` : "your choice. A dish people really cook with the foods for the day, unlike the day's others");
+
 /**
  * Asks for one day of meals.
  * @param {object} ask
@@ -250,7 +257,8 @@ function onTheList({ key, amount, unit, good }) {
  * @param {object} ask.targets - The day's { calories, protein, fat, carbs }
  * @param {{ main: object, snack: object, dinner?: object }} ask.perMeal - The same for one main meal and one snack, and for a lighter dinner
  * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit, asked, good }]. good: see goodFor() in utils/nutrients.js
- * @param {{ name: string, taste: string[] }[]} [ask.dishes] - What the menu has for the day, and what each dish tastes of
+ * @param {{ name: string, needs?: string[], taste: string[] }[]} [ask.dishes] - What the menu has for the day, what each dish is made
+ *   of, and what gives it its taste
  */
 function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes = [] }) {
   const { mealVariety } = formData, cuisine = withoutPrivate(formData.cuisine), meals = mealsFor(parseInt(formData.eatingOccasions, 10)), levels = levelsIn(formData);
@@ -265,7 +273,7 @@ function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes =
     asked.length > 0 && `They asked for ${asked.map(({ key }) => key).join(', ')}, so each of those has to be in a meal today, in a proper portion.`,
     describeNeeds(needsIn(formData)),
     describeFocus(focusIn(formData), { limits: needsIn(formData), formData, days, isDay: true }),
-    dishes.length > 0 ? `The dishes they chose. Keep to these as far as the foods allow, and change what they don't:\n${dishes.map(({ name, taste }, i) => `- ${meals[i]} (${levelOf(levels, meals[i])}): ${name}${taste.length > 0 ? `, with ${taste.join(', ')}` : ''}`).join('\n')}` : describeLevels(levels, { meals }),
+    dishes.length > 0 ? `The dishes they chose. Keep to these as far as the foods allow, and change what they don't:\n${dishes.map((dish, i) => `- ${meals[i]} (${levelOf(levels, meals[i])}): ${dishLine(dish)}`).join('\n')}` : describeLevels(levels, { meals }),
     cuisine && `They feel like eating: ${cuisine}`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
     `For: ${aboutThem(formData)}.`,

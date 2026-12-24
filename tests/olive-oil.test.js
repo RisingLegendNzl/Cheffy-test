@@ -38,7 +38,9 @@ test('it only counts as being at home when they say so', () => {
   assert.deepEqual(oils([OATS, row('canola oil', 'fat', 90)], { pantry: 'canola oil' }), ['canola oil', 'olive oil']); // that one is free
   assert.equal(atHomeIn('not much rice left, no eggs')('free range eggs'), false);
   // What's made from a food is something else
-  for (const [there, food, isThere] of [['tomatoes', 'tomato paste', false], ['chicken', 'chicken stock', false], ['garlic', 'garlic powder', false], ['chicken', 'chicken thigh fillets', true], ['soy', 'soy sauce', true], ['curry powder', 'curry powder', true], ['stock', 'chicken stock', true], ['pasta', 'penne pasta', true]]) assert.equal(atHomeIn(there)(food), isThere, `${there}: ${food}`);
+  for (const [there, food, isThere] of [['tomatoes', 'tomato paste', false], ['chicken', 'chicken stock', false], ['garlic', 'garlic powder', false], ['chicken', 'chicken thigh fillets', true], ['soy', 'soy sauce', true], ['curry powder', 'curry powder', true], ['stock', 'chicken stock', true], ['pasta', 'penne pasta', true],
+    ['white rice', 'jasmine rice', true], ['rice', 'rice paper', false], ['milk', 'light milk', true], ['milk', 'coconut milk', false], ['milk', 'almond milk', false], ['almonds', 'almond milk', false], ['soy', 'soy milk', false], ['butter', 'peanut butter', false], ['peanut butter', 'butter', false], ['peanuts', 'peanut butter', false],
+    ['cream', 'sour cream', false], ['cheese', 'tasty cheese', true], ['cheese', 'cream cheese', false], ['potatoes', 'sweet potatoes', false], ['onions', 'spring onions', false], ['onions', 'brown onion', true], ['flour', 'plain flour', true], ['flour', 'almond flour', false], ['mustard', 'dijon mustard', true], ['mustard', 'mustard seeds', false], ['lemons', 'lemon juice', true]]) assert.equal(atHomeIn(there)(food), isThere, `${there}: ${food}`);
 });
 test('someone who can\'t have it or doesn\'t want it doesn\'t get it', () => {
   for (const avoid of ['olive oil', 'olives, olive oil']) assert.deepEqual(oils([OATS], { limits: needsIn({ avoid }) }), [], avoid);

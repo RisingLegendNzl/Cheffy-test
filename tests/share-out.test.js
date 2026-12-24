@@ -43,6 +43,10 @@ test('a food that was meant for more days than there is enough for goes to fewer
   const few = WEEK.map((one) => (one.key === 'tuna' ? { ...one, amount: 95, there: 95, days: [1, 2, 3, 4, 5, 6, 7] } : one));
   assert.equal(shareOut({ foods: few, goal: DAY, days: 7 }).flat().filter(({ key }) => key === 'tuna').length, 1);
 });
+test('it goes to the days with a dish that needs it first', () => {
+  const few = WEEK.map((one) => (one.key === 'tuna' ? { ...one, amount: 190, there: 190, days: [1, 2, 3, 5, 7], needed: [5, 2] } : one));
+  assert.deepEqual(shareOut({ foods: few, goal: DAY, days: 7 }).flatMap((day, i) => (day.some(({ key }) => key === 'tuna') ? [i + 1] : [])), [2, 5]);
+});
 test('the days of a food that was left out go to others, so no day is without protein or vegetables', () => {
   const days = shareOut({ foods: WEEK.filter(({ key }) => key !== 'tuna' && key !== 'spinach'), goal: DAY, days: 7 });
   days.forEach((day, i) => { for (const role of ['protein', 'carbs', 'veg']) assert.ok(day.some(({ key }) => at(key).role === role), `day ${i + 1} has no ${role}`); });

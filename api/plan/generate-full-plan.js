@@ -337,11 +337,10 @@ function cookWith(meals, { key: normalizedKey, name, amount }) {
 /**
  * Asks for one day of meals and puts the answer in order.
  * @param {object[]} options.foods - The day's part of the shop, from foodsPerDay(). findFood: from matcherFor(), for all of the shop
- * @param {{ name: string, taste: string[] }[]} options.dishes - What the menu has for the day
+ * @param {{ name: string, needs: string[], taste: string[] }[]} options.dishes - What the menu has for the day, from fillShop()
  */
-async function chooseMeals(day, { days, formData, targets, perMeal, foods, findFood, dishes: named, models, log }) {
+async function chooseMeals(day, { days, formData, targets, perMeal, foods, findFood, dishes, models, log }) {
     const slots = mealsFor(parseInt(formData.eatingOccasions, 10)), wanted = slots.length, levels = levelsIn(formData);
-    const dishes = named.map(({ name, taste }) => ({ name, taste: taste.filter(food => findFood(food)) })); // what's left of it after the shop
     const usable = (answer) => {
         const count = { all: 0, madeUp: 0, names: [] };
         const meals = tidyMeals(answer?.meals, gramsOf).slice(0, wanted).map(meal => fromShop(meal, findFood, count)).filter(({ items }) => items.length > 0);
@@ -534,12 +533,12 @@ module.exports = async (request, response) => {
         const ready = shop?.start().catch(() => {});
 
         // 1. One shop for all days
-        const { menu, filled } = await phase('market', `Writing your shopping list for ${store}...`, async () => {
-            const { menu: dishes, foods: listed } = await writeList({ days, formData, targets, size, limits, focus, ideas, models, log });
+        const filled = await phase('market', `Writing your shopping list for ${store}...`, async () => {
+            const { menu, spares, foods: listed } = await writeList({ days, formData, targets, size, limits, focus, ideas, models, log });
             giveUpAt = Math.min(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME);
             // Also when it's getting dear, every lunch and dinner keeps two seasonings of its own if the budget has that many
-            const leanFlavours = Math.max(size.leanFlavours, Math.min(size.fewestFlavours, orderOfTastes(dishes).enough));
-            return { menu: dishes, filled: await fillShop({ listed, days, size: { ...size, leanFlavours }, targets, mealKcal: perMeal.main.calories, store, shop, ready, isLate, log, sendEvent, limits }) };
+            const leanFlavours = Math.max(size.leanFlavours, Math.min(size.fewestFlavours, orderOfTastes(menu).enough));
+            return fillShop({ listed, menu, spares, days, size: { ...size, leanFlavours }, targets, mealKcal: perMeal.main.calories, store, shop, ready, isLate, log, sendEvent, limits, levels });
         });
 
         // 2 and 3. Meals from it, better products where there's money for them, and the portions
@@ -559,7 +558,7 @@ module.exports = async (request, response) => {
                 return swaps;
             })();
             const chosenDays = await Promise.all(parts.map(async (part, i) => {
-                const chosen = await chooseMeals(i + 1, { days, formData, targets, perMeal, foods: part, findFood, dishes: menu[i], models, log });
+                const chosen = await chooseMeals(i + 1, { days, formData, targets, perMeal, foods: part, findFood, dishes: filled.menu[i], models, log });
                 // Shown on the loading screen while the rest of the plan is made
                 sendEvent('day:planned', {
                     day: i + 1,

@@ -43,6 +43,17 @@ test('a day is planned with its own foods and amounts', () => {
   assert.match(rules, /only the foods/i);
 });
 test('it gets the dishes the menu has for it, meal by meal', () => assert.match(day().asked, /- Breakfast \(simple\): Oat Bowl\n- Lunch \(simple\): Egg Rice, with soy sauce/));
+test('it hears what each dish is made of, and thinks of one itself where the shop left nothing for it', () => {
+  const { asked, rules } = day({ dishes: [{ name: 'Oat Bowl', needs: ['rolled oats', 'low fat milk'], taste: ['honey', 'cinnamon'] }, { name: '', needs: [], taste: [] }] });
+  assert.match(asked, /- Breakfast \(simple\): Oat Bowl, made of rolled oats \+ low fat milk, with honey, cinnamon\n- Lunch \(simple\): your choice[^\n]*people really cook/);
+  assert.match(rules, /made of/i);
+});
+test('the menu says what each dish is made of, and has a few to spare', () => {
+  const { asked, rules } = textOf(weekPrompt({ days: 5, formData: form, targets }));
+  assert.match(rules, /"made_of"/); assert.match(rules, /"spares"/); assert.match(rules, /"foods":\[.*"spares":\[/s);
+  assert.match(asked, /Spares: 3 /);
+  for (const [days, spares] of [[1, 1], [3, 2], [7, 4]]) assert.equal(shopSizeFor('Best Value', { variety: 'Balanced Variety', days }).spares, spares);
+});
 test('it hears which foods go well together, by the amounts of the day', () => {
   const good = [{ key: 'canned chickpeas', role: 'protein', amount: 160, unit: 'g', good: ['plant iron'] }, { key: 'red capsicum', role: 'veg', amount: 90, unit: 'g', good: ['vitamin C', 'vitamin A'] }, ...foods];
   const { asked, rules } = day({ foods: good });

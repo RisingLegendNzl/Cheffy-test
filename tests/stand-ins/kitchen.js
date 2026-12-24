@@ -67,7 +67,7 @@ function cook(prompt) {
 }
 
 /**
- * Sets up the shop and the AI. more: { list, menu, swaps, cook, rename, recipe, coach, labels } to have another answer for one of them,
+ * Sets up the shop and the AI. more: { list, menu, spares, swaps, cook, rename, recipe, coach, labels } to have another answer for one of them,
  * and extra: more products, written like the ones in SHELVES.
  */
 function openKitchen({ extra = [], ...more } = {}) {
@@ -85,7 +85,7 @@ function openKitchen({ extra = [], ...more } = {}) {
       const ideas = [...(prompt.split('The ideas:\n')[1] || '').matchAll(/^(\d+)\. (.+)$/gm)].map(([, idea, name]) => ({ idea: Number(idea), name }));
       return kitchen.coach({ does: 'The main part', ideas: ideas.map(({ idea, name }) => ({ idea, fit: 'close', changes: `Like ${name}`, how: '' })), more: [] }, prompt);
     }
-    if (/"menu"/.test(prompt)) return { menu: kitchen.menu || EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list };
+    if (/"menu"/.test(prompt)) return { menu: kitchen.menu || EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list, spares: kitchen.spares || [] };
     if (/"swaps"/.test(prompt)) return { swaps: typeof kitchen.swaps === 'function' ? kitchen.swaps(prompt) : kitchen.swaps };
     return kitchen.cook(prompt);
   };

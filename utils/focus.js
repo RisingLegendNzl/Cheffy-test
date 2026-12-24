@@ -112,10 +112,10 @@ const spread = (many, days) => Array.from({ length: many }, (_, i) => Math.min(d
 /**
  * The list with what the focus is about. A food for it that's on there already stays on, whatever comes off for the budget, and
  * what the AI forgot is put on.
- * @param {{ menu: string[][], foods: object[] }} list - From tidyWeek() in utils/week-list.js
+ * @param {{ foods: object[] }} list - With the menu, from tidyWeek() in utils/week-list.js
  * @param {{ focus: object, limits: object, formData: object, days: number, isAtHome: (name: string) => boolean }} about
  */
-function withFocus({ menu, foods }, { focus, limits, formData, days, isAtHome }) {
+function withFocus({ foods, ...rest }, { focus, limits, formData, days, isAtHome }) {
   const next = [...foods];
   for (const { id, foods: ideas } of focus.any ? groupsOf(focus.parts.flatMap((part) => PARTS[part].groups), { limits, form: formData }) : []) {
     const { pattern, dear, portion, role } = GROUPS[id], often = daysFor(id, days);
@@ -125,7 +125,7 @@ function withFocus({ menu, foods }, { focus, limits, formData, days, isAtHome })
     for (const day of [...spread(often, days), ...Array.from({ length: days }, (_, i) => i + 1)]) if (on.size < often) on.add(day);
     next[at] = { ...food, amount: Math.max(food.amount, often * portion), days: [...on].sort((a, b) => a - b), ...(!food.asked && { asked: true, focus: true }) };
   }
-  return { menu, foods: next };
+  return { ...rest, foods: next };
 }
 
 module.exports = { focusIn, describeFocus, withFocus, GROUPS, PARTS };

@@ -5,6 +5,7 @@ require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { priceSteps, chooseFoods } = require('../utils/week-shop');
+const { makesIt } = require('../utils/mend-menu');
 
 const product = (price, size, more) => ({ name: `${size} at ${price}`, url: `${size}-${price}`, price, size, _matchScore: 0.9, ...more });
 const costs = (steps) => steps.map(({ upTo, cost }) => [Math.round(upTo), cost]);
@@ -41,9 +42,10 @@ const FOODS = {
   oil: ['fat', [900, 0, 100, 0], 80, 4, '750ml'], peanutbutter: ['fat', [633, 26, 50, 20], 250, 3, '500g'], almonds: ['fat', [620, 21, 50, 22], 200, 9, '400g'],
   soysauce: ['flavour', [53, 8, 0, 5], 60, 1.9, '500ml'],
 };
+const PORTION = 110; // grams of a food that a dish is about
 const listOf = (names, change = {}) => names.map((key) => {
   const [role, [kcal, p, f, c], want, price, size] = FOODS[key], most = role === 'flavour' ? want : want * 2.5;
-  return { key, role, per: { kcal: kcal / 100, p: p / 100, f: f / 100, c: c / 100 }, want, least: want / 6, most, steps: priceSteps([product(price, size)], key, most), ...change[key] };
+  return { key, role, per: { kcal: kcal / 100, p: p / 100, f: f / 100, c: c / 100 }, want, least: want / 6, portion: PORTION, most, steps: priceSteps([product(price, size)], key, most), ...change[key] };
 });
 const ALL = Object.keys(FOODS);
 const choose = (more, foods = listOf(ALL)) => chooseFoods({ foods, goal: goalFor(7), aim: 0, mostFoods: 30, fewestFoods: 12, loyalty: 1, ...more });
@@ -158,4 +160,69 @@ test('a week with 45 foods is worked out in a moment', () => {
   const many = [...listOf(ALL), ...listOf(ALL).map((food) => ({ ...food, key: `${food.key} 2` }))], began = Date.now();
   choose({ aim: 0, mostFoods: 36, fewestFoods: 18 }, many);
   assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
+});
+
+// ── Dishes stay whole ──
+const isWhole = (shop, dish) => dish.needs.every(({ key }) => names(shop).includes(key));
+const dish = (...needs) => ({ needs: needs.map((key, at) => ({ key, makesIt: makesIt(FOODS[key][0], at) })), weight: 1 });
+
+test('one dear dish goes, rather than something out of three others', () => {
+  const dishes = [dish('salmon', 'potato'), dish('chicken', 'rice', 'tomato'), dish('eggs', 'potato', 'spinach'), dish('tuna', 'pasta', 'tomato'), dish('beans', 'rice', 'yoghurt'), dish('chicken', 'potato', 'yoghurt')];
+  const whole = choose({ aim: 75, dishes }), plain = choose({ aim: 75 });
+  assert.ok(whole.cost <= 75 + 1e-9 || whole.cost <= plain.cost + 1e-9, `$${whole.cost}, and $${plain.cost} without looking at the dishes`);
+  const kept = dishes.filter((one) => isWhole(whole, one)).length, before = dishes.filter((one) => isWhole(plain, one)).length;
+  assert.ok(kept >= 4 && kept >= before, `${kept} dishes whole, and ${before} without looking at them`);
+  assert.ok(!isWhole(whole, dishes[0]), 'the salmon');
+  assert.equal(whole.met, true);
+});
+test('what only a dish that\'s gone needs goes along with it', () => {
+  const others = [dish('chicken', 'rice', 'tomato'), dish('eggs', 'potato', 'carrot'), dish('tuna', 'pasta', 'spinach')];
+  const [gone, needed] = [[dish('salmon', 'peas')], [dish('beans', 'peas')]].map((last) => names(choose({ aim: 55, dishes: [...others, ...last], fewestFoods: 8 })));
+  assert.ok(!gone.includes('salmon') && !gone.includes('peas'), gone.join(', '));
+  assert.ok(needed.includes('peas'), needed.join(', ')); // they stay for a dish that's still there
+});
+test('with too many foods, the ones that no dish needs go first', () => {
+  const isThere = (dishes) => names(choose({ aim: 1000, mostFoods: 16, dishes })).includes('almonds'); // the last on the list
+  assert.deepEqual([isThere([dish('almonds', 'milk')]), isThere([])], [true, false]);
+});
+test('when money is short there are fewer different breakfasts, not worse ones', () => {
+  // One breakfast can come back on the other days, so the bread of another one goes before the rice of a dinner
+  const breakfast = (...needs) => ({ ...dish(...needs), kind: 'breakfast', weight: 0.7 }), dishes = [breakfast('oats', 'milk', 'banana'), breakfast('bread', 'peanutbutter', 'apple'), breakfast('yoghurt', 'almonds', 'banana'), dish('tuna', 'pasta', 'tomato'), dish('beans', 'rice', 'spinach')];
+  const shop = choose({ aim: 42, dishes, fewestFoods: 6 });
+  assert.deepEqual(dishes.map((one) => isWhole(shop, one)), [true, false, false, true, true], names(shop).join(', '));
+  assert.ok(!names(shop).includes('bread'));
+});
+test('there is a proper portion for every dish that is about a food', () => {
+  const amountOf = (dishes) => choose({ aim: 60, dishes }).foods.find(({ key }) => key === 'rice')?.amount || 0;
+  assert.ok(amountOf([]) < 200, `${amountOf([])}g without dishes`);
+  const dishes = [dish('rice', 'beans'), dish('tuna', 'rice'), dish('eggs', 'rice'), dish('rice', 'peas')];
+  assert.ok(amountOf(dishes) >= 0.7 * 4 * PORTION, `${amountOf(dishes)}g for four dishes`);
+});
+// Two seasonings at the end of the list: the second costs less, but it's in one dish
+FOODS.honey = ['flavour', [330, 0, 0, 82], 60, 5, '400g']; FOODS.paprika = ['flavour', [313, 14, 13, 19], 10, 1.7, '35g']; FOODS.capers = ['flavour', [23, 2, 1, 2], 20, 3.4, '100g'];
+test('a seasoning is worth what it does: for how many dishes, and whether they have another one', () => {
+  const taste = (...tastes) => ({ ...dish('rice'), tastes, fewest: 2 }), foods = listOf([...ALL, 'honey', 'capers', 'paprika']);
+  const jars = (dishes) => names(choose({ aim: 45, fewestFlavours: 2, dishes }, foods)).filter((key) => FOODS[key][0] === 'flavour');
+  assert.deepEqual(jars([]), ['soysauce', 'honey']); // by their place on the list
+  assert.deepEqual(jars([taste('soysauce', 'paprika'), taste('soysauce', 'paprika'), taste('soysauce', 'paprika', 'honey'), taste('soysauce', 'capers', 'honey')]), ['soysauce', 'paprika']);
+});
+test('and one that a dish is named after is worth more', () => {
+  const foods = listOf([...ALL, 'honey', 'capers', 'paprika']), kept = (more) => names(choose({ aim: 45, fewestFlavours: 1, dishes: [{ ...dish('rice'), tastes: ['soysauce', 'paprika', 'capers'], fewest: 1, ...more }] }, foods));
+  assert.deepEqual([{}, { named: ['capers'] }].map((more) => kept(more).includes('capers')), [false, true]);
+});
+test('and below what the budget starts at, variety is worth more', () => {
+  const dishes = [dish('tuna', 'pasta'), dish('beans', 'rice'), dish('yoghurt', 'potato', 'peas'), dish('eggs', 'bread', 'tomato'), dish('beans', 'potato')];
+  const [cheap, rich] = [0, 90].map((from) => choose({ aim: 0, dishes, limit: 90, aDish: 3, from, fewestFoods: 6 }));
+  assert.ok(rich.cost > cheap.cost && rich.cost < 60, `$${cheap.cost} and $${rich.cost}`);
+  assert.ok(dishes.filter((one) => isWhole(rich, one)).length > dishes.filter((one) => isWhole(cheap, one)).length);
+});
+test('nothing is spoiled for a dollar when the shop is cheap enough already', () => {
+  const dishes = [dish('salmon', 'potato'), dish('chicken', 'rice', 'tomato'), dish('eggs', 'potato', 'spinach'), dish('tuna', 'pasta', 'tomato'), dish('beans', 'rice', 'yoghurt'), dish('chicken', 'potato', 'yoghurt')];
+  const strict = choose({ aim: 45, dishes }), easy = choose({ aim: 45, dishes, limit: 100, aDish: 6 });
+  const whole = (shop) => dishes.filter((one) => isWhole(shop, one)).length;
+  assert.ok(whole(easy) > whole(strict) && easy.cost <= 100, `${whole(easy)} dishes for $${easy.cost}, and ${whole(strict)} for $${strict.cost}`);
+  assert.ok(!isWhole(easy, dishes[0]), 'the salmon costs too much for one dish');
+});
+test('a plan without dishes to look at is as it was', () => {
+  for (const aim of [0, 80, 110]) assert.deepEqual(choose({ aim, dishes: [] }), choose({ aim }));
 });

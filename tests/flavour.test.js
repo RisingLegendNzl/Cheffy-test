@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { openKitchen, makePlan, cook, LIST } = require('./stand-ins/kitchen');
 const { STYLES, BREAKFASTS, pickStyles, pickBreakfasts, describeStyles, describeRecent, recentIn } = require('../utils/flavour-styles');
-const { spoonful, measured, tastesIn, seasoned, orderOfTastes } = require('../utils/seasoning');
+const { spoonful, measured, tastesIn, seasoned, orderOfTastes, isNamedAfter } = require('../utils/seasoning');
 const { tidyWeek, matcherFor } = require('../utils/week-list');
 const { needsIn, notAllowed } = require('../utils/food-needs');
 const { weekPrompt, mealPlanPrompt, recipePrompt } = require('../utils/plan-prompts');
@@ -140,6 +140,11 @@ test('they come in the order that gives every lunch and dinner two of its own so
   assert.equal(enough, 5);
   assert.deepEqual(orderOfTastes([[dish(), dish('soy sauce'), dish()]]), { order: ['soy sauce'], enough: 1 });
   assert.deepEqual(orderOfTastes([]), { order: [], enough: 0 });
+});
+
+test('it knows which seasonings a dish is named after', () => {
+  for (const [dish, food] of [['Lemon Oregano Chicken', 'lemon'], ['Lemon Oregano Chicken', 'dried oregano'], ['Chilli Lime Noodles', 'limes'], ['Chilli Lime Noodles', 'chilli flakes'], ['Thai Red Curry', 'red curry paste'], ['Curried Egg Hash', 'curry powder'], ['Honey Soy Tofu', 'soy sauce'], ['Smoky Bean Chilli', 'smoked paprika'], ['Minted Lamb', 'mint'], ['Creamy Miso Salmon', 'white miso paste'], ['Teriyaki Salmon', 'teriyaki sauce'], ['Garlic Prawns', 'garlic']]) assert.equal(isNamedAfter(dish, food), true, `${dish}: ${food}`);
+  for (const [dish, food] of [['Red Lentil Soup', 'red curry paste'], ['Red Capsicum Soup', 'red wine vinegar'], ['Fresh Tomato Pasta', 'fresh basil'], ['Fish Tacos', 'fish sauce'], ['Tomato Soup', 'tomato paste'], ['Chicken Rice', 'chicken stock'], ['Green Bean Salad', 'green curry paste'], ['Rice Bowl', 'rice vinegar'], ['Dried Fruit Muesli', 'dried oregano']]) assert.equal(isNamedAfter(dish, food), false, `${dish}: ${food}`);
 });
 
 // ── In the meals ──

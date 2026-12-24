@@ -44,6 +44,19 @@ const tastesIn = (items) => items.filter(({ key }) => { const name = plain(key);
 /** The fewest a meal needs. Breakfasts and snacks are often sweet, and get by with less. */
 const fewestFor = (type, level) => { const [fewest] = LEVELS[level]?.tastes || [1], isMain = /lunch|dinner/i.test(type); return isMain ? fewest : Math.max(0, Math.floor(fewest / 2)); };
 
+// Words that don't say which seasoning it is: a red lentil soup isn't named after red curry paste, nor fish tacos after fish sauce
+const ANY = /^(?:fresh|dried|ground|smoked|sauce|paste|powder|lea(?:f|ves)|flakes?|seeds?|red|green|yellow|white|black|light|dark|wine|rice|stock|chicken|beef|fish|vegetable|tomato|extra|virgin|whole|mixed|sweet|hot|oil|vinegar|sea|salt|reduced)$/;
+const root = (word) => word.replace(/chili/, 'chilli').replace(/(?:ies|ied)$/, 'y').replace(/(?:ed|s)$/, '').replace(/y$/, ''); // curried, lemony and limes
+const rootsOf = (name) => plain(name).split(/[^a-z]+/).filter((word) => word.length > 2);
+/** Whether a dish says in its name that it has a seasoning: a lemon chicken has lemon, and a smoky one smoked paprika. */
+function isNamedAfter(dish, food) {
+  const said = new Set(rootsOf(dish).map(root));
+  return rootsOf(food).some((word) => !ANY.test(word) && said.has(root(word))) || (/\bsmok(?:e?y)\b/i.test(dish) && /\bsmoked paprika\b|\bchipotle\b/i.test(food));
+}
+// And with one of these it isn't that dish at all without: a pesto chicken, or a red curry
+const IS_THE_DISH = /\b(?:(?!tomato )\w+ paste|pesto|miso|curry powder|masala|teriyaki|satay|laksa|hoisin|harissa|gochujang|jerk|cajun|taco|enchilada|black bean sauce)\b/;
+const isMadeBy = (dish, food) => IS_THE_DISH.test(plain(food)) && isNamedAfter(dish, food);
+
 const IS_MAIN = [false, true, true]; // breakfast, lunch and dinner. The snacks come after those.
 /**
  * The seasonings of a menu in the order they're worth buying: each time the one that most dishes are still waiting for. A dish waits for
@@ -83,4 +96,4 @@ function seasoned(meal, dish, { find, level }) {
   return { ...meal, items: [...meal.items, ...added.map(({ key, normalizedKey, unit = 'g' }) => ({ key, normalizedKey, qty_value: spoonful(key), qty_unit: unit, stateHint: 'as_pack' }))] };
 }
 
-module.exports = { spoonful, measured, tastesIn, seasoned, orderOfTastes };
+module.exports = { spoonful, measured, tastesIn, seasoned, orderOfTastes, isNamedAfter, isMadeBy, fewestFor };
