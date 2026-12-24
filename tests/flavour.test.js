@@ -189,6 +189,12 @@ test('every budget and every length keeps enough seasonings, and every lunch and
     }
   }
 });
+test('what a dish is made with is bought before a jar that no dish on the menu has', async () => {
+  const stock = ['Massel Chicken Style Stock Powder', '168g', 5.5, [215, 8, 6, 30]], dish = (name, ...taste) => ({ dish: name, taste });
+  openKitchen({ extra: [...SHELF, stock], list: [...TASTY, { key: 'chicken stock', role: 'flavour' }], menu: [[dish('Morning Bowl'), dish('Lunch Bowl', 'garlic', 'lemon'), dish('Dinner Plate', 'chicken stock', 'garlic')]] });
+  const { results } = await makePlan({ costPriority: 'Best Value', days: '1' }, TARGETS);
+  assert.ok(Object.values(results).some(({ originalIngredient }) => originalIngredient === 'chicken stock'), Object.values(results).map(({ originalIngredient }) => originalIngredient).join(', '));
+});
 test('nobody is told to use 1g of lemon, or 10g of salt', async () => {
   openKitchen({ extra: SHELF, list: TASTY, menu: menuOf(1), cook: (prompt) => { const { meals } = cook(prompt); return { meals: meals.map((one) => ({ ...one, items: one.items.map((item) => (item.key === 'salt' ? { ...item, qty_value: 10 } : JARS.some(([jar]) => jar === item.key) ? { ...item, qty_value: 1 } : item)) })) }; } });
   const { mealPlan: [{ meals }] } = await makePlan({ costPriority: 'Quality Focus', days: '1' }, TARGETS), items = meals.flatMap((one) => one.items), of = (food) => items.filter(({ key }) => key === food).map(({ qty }) => qty);

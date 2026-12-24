@@ -106,6 +106,13 @@ test('the first seasonings on the list stay, also when the last ones have more c
   const shop = names(choose({ aim: 0, goal: { kcal: 26000, p: 1200, f: 700, c: 4200 }, mostFlavours: 3, fewestFlavours: 2 }, [...listOf(['oats', 'rice', 'tuna', 'beans', 'carrot', 'peas', 'spinach', 'banana', 'peanutbutter', 'milk', 'eggs', 'bread']), ...jars]));
   assert.deepEqual(shop.filter((key) => jars.some((jar) => jar.key === key)), ['garlic', 'cumin']);
 });
+test('a seasoning that no dish has goes first, also when it\'s cheaper than the ones that are used', () => {
+  const jars = [['garlic', 1.6], ['chicken stock', 5.5], ['oregano', 1.2], ['chilli', 1]].map(([key, price], i) => ({ key, role: 'flavour', idle: i > 1, per: { kcal: 0, p: 0, f: 0, c: 0 }, want: 5, least: 5, most: 5, steps: priceSteps([product(price, '30g')], key, 5) }));
+  for (const mostFlavours of [2, 4]) {
+    const shop = names(choose({ aim: 0, mostFlavours, fewestFlavours: 2 }, [...listOf(ALL.filter((key) => key !== 'soysauce')), ...jars]));
+    assert.deepEqual(shop.filter((key) => jars.some((jar) => jar.key === key)), ['garlic', 'chicken stock']);
+  }
+});
 test('a seasoning that\'s at home is free, so there\'s no limit to those', () => {
   const jars = ['garlic', 'cumin', 'paprika', 'oregano'].map((key, i) => ({ key, role: 'flavour', per: { kcal: 0, p: 0, f: 0, c: 0 }, want: 5, least: 5, most: 5, steps: i > 0 ? [{ upTo: Infinity, cost: 0, product: null, units: 0 }] : priceSteps([product(2, '30g')], key, 5) }));
   const shop = names(choose({ mostFlavours: 1 }, [...listOf(ALL.filter((key) => key !== 'soysauce')), ...jars]));

@@ -10,7 +10,7 @@ import { dayRange, lastSpecials, shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
 import { weighedAs } from '../helpers/amounts';
 import { canSwap } from '../helpers/swap';
-import { chosenProduct, describeDeal, describeUnits, dollars, isSingle, priceList, priceOf } from '../helpers/packs';
+import { chosenProduct, describeDeal, describeNeed, describeUnits, dollars, isSingle, priceList, priceOf } from '../helpers/packs';
 import { Icon, Snap, Tape, Ticket } from '../prep/pieces';
 
 const cheapestOf = (products) => products.reduce((best, current) => {
@@ -129,8 +129,7 @@ const ShoppingListWithDetails = ({
       units,
       loose: isSingle(selectedProduct),
       size: selectedProduct ? describeUnits(units, selectedProduct) : '',
-      need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${measure}${state && ` ${state}`}` : '',
-      left: left >= 10 ? `${left.toLocaleString('en-NZ')}${measure}` : '',
+      ...describeNeed({ food: item.originalIngredient, needed: grams, left, unit: measure, state, product: selectedProduct }),
       isGuess, // sold by weight, or the store gave no price
       atHome,
       needs: productNeeds(selectedProduct),

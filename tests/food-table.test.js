@@ -59,6 +59,13 @@ test('every name goes to its own food, with the Australian numbers when FSANZ ha
     }
   }
 });
+test('seasonings that go by another name have the numbers of the same food', async () => {
+  const { tableFacts } = require('../utils/nutrition-facts');
+  for (const [name, same] of [['thai basil', 'fresh basil'], ['thai red curry paste', 'red curry paste'], ['black vinegar', 'rice vinegar'], ['cooking sake', 'sake']]) {
+    const [one, other] = [await tableFacts(name), await tableFacts(same)];
+    assert.ok(one.source === 'table' && one.kcal === other.kcal, `${name}: ${one.source} ${one.kcal}, and ${same} ${other.kcal}`);
+  }
+});
 test('a food on no list has no numbers, wherever it is asked for', async () => {
   for (const found of [await lookupIngredientNutrition('gochujang', () => {}), await fetchNutritionData(null, 'gochujang', () => {})]) assert.deepEqual([found.status, found.calories, found.protein], ['not_found', null, null]);
 });

@@ -94,6 +94,7 @@ const ENOUGH = 0.95;     // of the least there has to be of what they asked for
 const HELPERS = 4;       // foods that are tried to make up for another one
 const PLACE = 20;        // dollars a place on the list is worth, between the first food and none at all
 const JARS = 2;          // seasonings that are bought at least, however many there are at home
+const IDLE = 0.1;        // the place of a seasoning that no dish on the menu has
 const JAR_LOYALTY = 2;   // the first seasonings are in most dishes, so with these the place always counts
 
 /**
@@ -101,7 +102,8 @@ const JAR_LOYALTY = 2;   // the first seasonings are in most dishes, so with the
  * @param {object[]} ask.foods - The most important first: { key, role, per: { kcal, p, f, c } of a gram, want: grams the list
  *   asks for, least and most: grams that make sense in the whole plan, fresh: true for what doesn't keep, steps: from
  *   priceSteps() }. One step of no cost is a food that's at home. staple: true for olive oil, salt and pepper, which always stay
- *   and don't count as one of the foods. asked: true for what they asked for, which stays too.
+ *   and don't count as one of the foods. asked: true for what they asked for, which stays too. idle: true for a seasoning that no
+ *   dish has, so it's the first to go.
  * @param {{ kcal: number, p: number, f: number, c: number, veg: number, fruit: number }} ask.goal - For all days together. veg and
  *   fruit are the fewest grams of those.
  * @param {number} ask.aim - What the shop may cost. Foods come off until it does.
@@ -117,7 +119,7 @@ const JAR_LOYALTY = 2;   // the first seasonings are in most dishes, so with the
 function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, mostFlavours = Infinity, fewestFlavours = 3, loyalty }) {
   const foods = listed.filter(({ steps }) => steps.length > 0), solve = solverFor(foods, goal), weight = weightsFor(goal), per = foods.map(partsOf);
   // How much each one matters by its place on the list, next to the others of its sort
-  const place = foods.map((food) => { const sort = foods.filter((other) => isFlavour(other) === isFlavour(food)); return 1 - 0.75 * sort.indexOf(food) / Math.max(1, sort.length - 1); });
+  const place = foods.map((food) => { const sort = foods.filter((other) => isFlavour(other) === isFlavour(food)); return food.idle ? IDLE : 1 - 0.75 * sort.indexOf(food) / Math.max(1, sort.length - 1); });
   const isIn = (state, flavours = false) => foods.filter((food, i) => state.levels[i] >= 0 && !food.staple && isFlavour(food) === flavours);
   const isFree = ({ steps: [first] }) => first.cost === 0;
   const missOf = (total) => KINDS.reduce((sum, kind, k) => {

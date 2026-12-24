@@ -15,6 +15,7 @@ const { macrosOf } = require('./nutrition-facts');
 const { markAsked } = require('./asked-for');
 const { notAllowed } = require('./food-needs');
 const { withoutClaims } = require('./claims');
+const { madeUp } = require('./stock');
 
 const ROLES = ['protein', 'carbs', 'veg', 'fruit', 'dairy', 'fat', 'flavour'];
 // When the AI has another word for it: by the part of the shop it's in, as in utils/search-terms.js
@@ -59,12 +60,13 @@ function atHomeIn(pantry) {
  * @returns {{ menu: { name: string, taste: string[] }[][], foods: { key: string, role: string, amount: number, days: number[], usual: object|null, atHome: boolean, asked?: true }[] }}
  *   menu: each day's dishes, with the foods on the list that give them their taste. amount: for the whole plan, in g or ml as it's
  *   bought. usual: see usualPack(). asked: they asked for it, so it stays. Those are first. The flavours are last, in the order that
- *   gives the dishes their taste soonest.
+ *   gives the dishes their taste soonest. idle: no dish on the menu has it.
  */
 function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
   const every = Array.from({ length: days }, (_, i) => i + 1), isAtHome = atHomeIn(pantry), foods = new Map();
   for (const row of Array.isArray(answer?.foods) ? answer.foods : []) {
-    const key = typeof row?.key === 'string' ? row.key.trim() : '', amount = number(row?.amount);
+    const named = typeof row?.key === 'string' ? row.key.trim() : '', listed = number(row?.amount), stock = madeUp(named, listed);
+    const key = stock?.key || named, amount = stock?.amount || listed; // stock is always the liquid, see utils/stock.js
     if (!key || !(amount > 0) || isFromTheTap(key) || NOT_LISTED.test(key) || (limits && notAllowed(key, limits))) continue;
     const { same, kind } = termsFor(key), asked = every.filter((day) => Array.isArray(row.days) && row.days.map(Number).includes(day)), on = asked.length > 0 ? asked : every;
     const known = foods.get(same);
@@ -77,7 +79,8 @@ function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
   const named = every.map((day) => (Array.isArray(answer?.menu?.[day - 1]) ? answer.menu[day - 1] : []).map(dishFrom).filter(({ name }) => typeof name === 'string' && name.trim()).map(({ name, taste }) => ({ name: withoutClaims(name) || name, taste })).slice(0, meals));
   const { menu, foods: all } = withTastes(named, [...foods.values()], { isAtHome, limits }), marked = markAsked(all, cuisine), isFlavour = ({ role }) => role === 'flavour';
   const { order } = orderOfTastes(menu), turn = ({ key, asked }) => (asked ? -1 : order.includes(key) ? order.indexOf(key) : order.length);
-  return { menu, foods: [...marked.filter((food) => !isFlavour(food)), ...marked.filter(isFlavour).sort((a, b) => turn(a) - turn(b))] };
+  const flavours = marked.filter(isFlavour).sort((a, b) => turn(a) - turn(b)).map((food) => (order.length > 0 && turn(food) === order.length ? { ...food, idle: true } : food));
+  return { menu, foods: [...marked.filter((food) => !isFlavour(food)), ...flavours] };
 }
 
 /** A dish on the menu, and what it gets its taste from. An AI can also send only its name. */
@@ -93,7 +96,7 @@ function withTastes(menu, listed, { isAtHome, limits }) {
   const foods = listed.map((food) => ({ ...food })), find = matcherFor(foods), added = new Map(), uses = new Map();
   const foodFor = (name) => {
     if (NOT_LISTED.test(name.trim()) || OLIVE_OIL.test(name)) return null; // those go without saying
-    const key = name.trim(), { same } = termsFor(key), known = find(key) || added.get(same);
+    const key = madeUp(name, 1)?.key || name.trim(), { same } = termsFor(key), known = find(key) || added.get(same);
     if (known || !isForTaste(key) || isFromTheTap(key) || (limits && notAllowed(key, limits)) || added.size >= MOST_ADDED) return known || null;
     added.set(same, { key: key.toLowerCase(), role: 'flavour', amount: 0, days: [], usual: null, atHome: isAtHome(key), asked: false });
     return added.get(same);

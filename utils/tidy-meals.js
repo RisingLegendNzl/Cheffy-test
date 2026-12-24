@@ -8,6 +8,7 @@
 'use strict';
 
 const { tidyName, isFromTheTap } = require('./search-terms');
+const { madeUp } = require('./stock');
 
 const SLOTS = [
   ['Breakfast', /^(?:b|breakfast|brunch|brekkie)\b/i],
@@ -37,7 +38,8 @@ function tidyItem(item) {
   if (!(amount > 0)) return null;
   const measure = MEASURES.find(([pattern]) => pattern.test(unit));
   if (measure) { amount *= measure[2]; unit = measure[1]; }
-  return { ...item, key: item.key.trim(), qty_value: amount, qty_unit: unit };
+  const stock = madeUp(item.key, amount, unit); // 5g of stock powder is 250ml of stock
+  return stock ? { ...item, key: stock.key, qty_value: stock.amount, qty_unit: stock.unit } : { ...item, key: item.key.trim(), qty_value: amount, qty_unit: unit };
 }
 
 // Not what a dish is called after

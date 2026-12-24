@@ -42,6 +42,8 @@ const gramsIn = (product) => product?.pack_grams || parsePackSize(sizeOf(product
 const SHELL = 0.11; // of an egg's weight
 const NOT_EGGS = /\b(?:whites?|yolks?|noodles?|mayo\w*|liquid|boiled|chocolate|easter|pasta|salad|scotch|replacer|custard|tarts?|powder)\b/i;
 const DRAINED = 0.6; // of a can of beans, when its label doesn't say
+// ml of stock from a gram of cubes or powder, and from one of the jelly in a stock pot: see utils/stock.js
+const MAKES = 50, POT = 18, TO_MAKE_STOCK = /\b(?:stock|broth|bouillon)s?\W+(?:ultra)?(?:cubes?|powders?|granules|pots?|concentrate|sachets?)\b/i;
 
 /**
  * Grams of one egg from a carton, or null for anything else.
@@ -56,9 +58,17 @@ export function eggWeight(product, grams = gramsIn(product)) {
   return each >= 30 && each <= 80 ? each : null;
 }
 
-/** Grams that can be used from a pack. food: what the plan calls it. */
+/** ml of stock from a gram of a product, or null when it isn't something to make stock with. food: what the plan calls it. */
+function stockFrom(product, food) {
+  if (!/\b(?:stock|broth|bouillon)\b/i.test(food || '') || TO_MAKE_STOCK.test(food) || !/\d\s*k?g\b/i.test(sizeOf(product))) return null;
+  return /\bpots?\b/i.test(product?.name || product?.product_name || '') ? POT : MAKES;
+}
+
+/** Grams that can be used from a pack, or ml of stock. food: what the plan calls it. */
 export function usableGrams(product, grams, food) {
   if (eggWeight(product, grams)) return grams * (1 - SHELL);
+  const makes = stockFrom(product, food);
+  if (makes) return grams * makes;
   const { serving = '', servings = 0 } = product.label || {}, canned = /\b(?:canned|tinned|drained)\b/i.test(food || '');
   const held = servings * Number(/(\d+(?:\.\d+)?)\s*g\b/i.exec(serving)?.[1] || 0);
   if ((canned || /\bdrained\b/i.test(serving)) && held >= 0.4 * grams && held <= 0.85 * grams) return held;
@@ -160,4 +170,16 @@ export function unitName(product, count) {
 export function describeUnits(units, product) {
   const size = sizeOf(product);
   return size && !isSingle(product) ? `${units} × ${size}` : `${units} ${unitName(product, units)}`;
+}
+
+const LEAST_LEFT = 10; // less than that isn't worth saying
+
+/**
+ * What the shopping list says about an amount: "1,250g dry", with "250g" left over. Of stock cubes it also says how much goes in.
+ * @param {object} row - { food: what the plan calls it, needed, left, unit, state: 'dry' or '', product }
+ */
+export function describeNeed({ food, needed, left, unit, state = '', product }) {
+  const amount = (value, measure = unit) => `${Math.round(value).toLocaleString('en-NZ')}${measure}`, makes = stockFrom(product, food);
+  if (makes) return { need: needed > 0 ? `${amount(needed)}, made with ${amount(Math.ceil(needed / makes), 'g')}` : '', left: left / makes >= LEAST_LEFT ? amount(left / makes, 'g') : '' };
+  return { need: needed > 0 ? `${amount(needed)}${state && ` ${state}`}` : '', left: left >= LEAST_LEFT ? amount(left) : '' };
 }

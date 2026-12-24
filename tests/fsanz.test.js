@@ -33,9 +33,9 @@ test('every food on the list is used the way FSANZ gives it', async () => {
 test('the energy is what FSANZ counts for the protein, fat, carbs and fibre', () => {
   for (const [name, { id, kj, protein, fat, carbs, fibre }] of Object.entries(foods)) {
     const tart = /^(?:Lemon|Lime),/.test(name); // half of their energy is acid
-    const sum = 17 * protein + 37 * fat + 16.5 * carbs + 8 * fibre;
+    const rest = 17 * protein + 37 * fat + 8 * fibre, least = rest + 16 * carbs, most = rest + 17 * carbs; // sugar is 16, and starch 17
     // Fruit and some vegetables also have acids and sugar alcohols, which count and aren't in here
-    assert.ok(sum <= kj + 8 && sum >= kj * (tart ? 0.5 : carbs + fibre > 0.5 ? 0.74 : 0.98) - 5, `${name}: ${kj} kJ, and ${sum.toFixed(0)} from what's in it`);
+    assert.ok(least <= kj + 8 && most >= kj * (tart ? 0.5 : carbs + fibre > 0.5 ? 0.74 : 0.98) - 5, `${name}: ${kj} kJ, and ${least.toFixed(0)} to ${most.toFixed(0)} from what's in it`);
     assert.match(id, /^F\d{6}$/, name);
   }
 });
@@ -51,6 +51,20 @@ test('food that is sold without a label is on the list, under its everyday name'
     lemon: 'F005174', limes: 'F005199', pineapple: 'F006702', peaches: 'F006573', nectarines: 'F006021', plums: 'F006832', mandarins: 'F005293', raspberries: 'F007619', rockmelon: 'F005519', 'gold kiwifruit': 'F004815', 'granny smith apples': 'F000095', 'red grapes': 'F004259', rhubarb: 'F007628', 'lemon juice': null, 'canned peaches': null,
     'fresh basil': 'F000396', 'fresh parsley': 'F006321', 'flat leaf parsley': 'F006321', 'fresh coriander': 'F003192', 'fresh mint': 'F005700', 'fresh thyme': 'F010466', 'fresh rosemary': 'F007716', chives: 'F002907', 'fresh oregano': 'F010452', 'fresh sage leaves': 'F010439', oregano: 'F006281', 'diced pork': 'F006883', 'diced lamb': 'F004931', 'yellow capsicum': 'F010259', 'baby potatoes': 'F007308', 'broad beans': 'F000419', 'dried basil': null, 'dried parsley': null,
     pistachios: 'F006113', 'pine nuts': 'F006112', hazelnuts: 'F006098', 'sesame seeds': 'F008214', pepitas: 'F008212', 'pumpkin seeds': 'F008212', 'chia seeds': 'F008209', olives: 'F006198', 'kalamata olives': 'F006198', 'peanut butter': null, 'sesame oil': null,
+  })) {
+    const found = await lookupIngredientNutrition(name, quiet), got = found.notes?.match(/\((F\d{6})\)$/)?.[1] ?? null;
+    if (got !== id) wrong.push(`${name}: ${found.notes || found.status}, not ${id}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+test('so are the sauces, pastes and stock that dishes get their taste from', async () => {
+  const { lookupIngredientNutrition } = require('../api/nutrition-search'), wrong = [];
+  for (const [name, id] of Object.entries({
+    'coconut cream': 'F002982', 'coconut milk': 'F002991', 'light coconut milk': 'F002990', 'canned coconut milk': 'F002991', 'oyster sauce': 'F008026', 'hoisin sauce': 'F008008', 'fish sauce': 'F008004', 'worcestershire sauce': 'F008094', 'plum sauce': 'F008054', 'cranberry sauce': 'F008000',
+    'barbecue sauce': 'F007987', 'bbq sauce': 'F007987', tabasco: 'F008077', 'tabasco sauce': 'F008077', 'tomato salsa': 'F008056', 'basil pesto': 'F008029', pesto: 'F008029', 'mango chutney': 'F002953', 'tomato relish': 'F002953', chutney: 'F002953', 'tamarind paste': 'F009081', 'shrimp paste': 'F006476', 'taco seasoning': 'F009072',
+    'green curry paste': 'F006469', 'thai green curry paste': 'F006469', 'tikka masala paste': 'F006471', 'tikka masala curry paste': 'F006471', 'korma paste': 'F006471', 'madras curry paste': 'F006471', 'chicken stock cubes': 'F008933', 'vegetable stock powder': 'F008933', 'stock cubes': 'F008933',
+    // It has no numbers for these, and another food's aren't used for them
+    'thai red curry paste': null, 'red curry paste': null, 'massaman curry paste': null, 'sweet chilli sauce': null, gochujang: null, harissa: null, sumac: null, 'za\'atar': null, 'chicken stock': null, 'coconut yoghurt': null,
   })) {
     const found = await lookupIngredientNutrition(name, quiet), got = found.notes?.match(/\((F\d{6})\)$/)?.[1] ?? null;
     if (got !== id) wrong.push(`${name}: ${found.notes || found.status}, not ${id}`);
