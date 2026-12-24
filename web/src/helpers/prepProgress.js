@@ -8,7 +8,7 @@ export const EMPTY_PREP = {
   recipes: null, // { done, total }
 };
 
-export const PREP_EVENTS = ['day:planned', 'shopping:list', 'ingredient:searching', 'ingredient:priced', 'ingredient:label', 'recipe:written'];
+export const PREP_EVENTS = ['day:planned', 'shopping:list', 'shopping:chosen', 'ingredient:searching', 'ingredient:priced', 'ingredient:label', 'recipe:written'];
 
 /** The progress after one more message from the server. */
 export function applyPrepEvent(prep, type, data) {
@@ -18,6 +18,8 @@ export function applyPrepEvent(prep, type, data) {
       return { ...prep, days: { ...prep.days, [data.day]: data.meals || [] } };
     case 'shopping:list':
       return { ...prep, items: Object.fromEntries((data.items || []).map(({ key, name }) => [key, { name, status: 'waiting' }])) };
+    case 'shopping:chosen': // what's left of the list once the prices are known
+      return { ...prep, items: Object.fromEntries((data.items || []).map(({ key, name, cost, found, atHome }) => [key, { name, status: found || atHome ? 'found' : 'missing', cost: cost || null }])) };
     case 'ingredient:searching':
       return setItem(data.key, { status: 'finding' });
     case 'ingredient:priced': {

@@ -69,7 +69,7 @@ const App = () => {
         activityLevel: 'moderate', goal: 'cut_moderate', 
         days: 7, store: 'Woolworths', eatingOccasions: '3', 
         costPriority: 'Best Value', mealVariety: 'Balanced Variety', 
-        cuisine: '', bodyFat: '', measurementUnits: 'metric'
+        cuisine: '', pantry: '', bodyFat: '', measurementUnits: 'metric'
     });
     
     const [nutritionalTargets, setNutritionalTargets] = useState({ 
@@ -342,6 +342,7 @@ const App = () => {
                     uniqueIngredients={logic.uniqueIngredients}
                     mealPlan={logic.mealPlan}
                     totalCost={logic.totalCost}
+                    budget={logic.budget}
                     categorizedResults={logic.categorizedResults}
                     hasInvalidMeals={logic.hasInvalidMeals}
                     

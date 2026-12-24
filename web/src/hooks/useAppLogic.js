@@ -105,6 +105,7 @@ const profileOf = (form, targets) => ({
     store: form.store,
     costPriority: form.costPriority,
     mealVariety: form.mealVariety,
+    pantry: form.pantry || '',
     measurementUnits: form.measurementUnits || 'metric',
     nutritionalTargets: {
         calories: targets.calories,
@@ -149,6 +150,7 @@ const useAppLogic = ({
     // --- State ---
     const [results, setResults] = useState({});
     const [uniqueIngredients, setUniqueIngredients] = useState([]);
+    const [budget, setBudget] = useState(null); // what the plan's shopping was for: see helpers/budget.js
     const [mealPlan, setMealPlan] = useState([]);
     const [totalCost, setTotalCost] = useState(0);
     const [loading, setLoading] = useState(false);
@@ -241,6 +243,7 @@ const useAppLogic = ({
                     setMealPlan(recovered.mealPlan || []);
                     setResults(recovered.results || {});
                     setUniqueIngredients(recovered.uniqueIngredients || []);
+                    setBudget(recovered.budget || null);
                     recalculateTotalCost(recovered.results || {});
                     if (recovered.macroDebug) setMacroDebug(recovered.macroDebug);
 
@@ -252,6 +255,7 @@ const useAppLogic = ({
                         mealPlan: recovered.mealPlan || [],
                         results: recovered.results || {},
                         uniqueIngredients: recovered.uniqueIngredients || [],
+                        budget: recovered.budget || null,
                         formData: formData,
                         nutritionalTargets: nutritionalTargets
                     });
@@ -305,6 +309,7 @@ const useAppLogic = ({
                     setMealPlan(recovered.mealPlan || []);
                     setResults(recovered.results || {});
                     setUniqueIngredients(recovered.uniqueIngredients || []);
+                    setBudget(recovered.budget || null);
                     recalculateTotalCost(recovered.results || {});
                     if (recovered.macroDebug) setMacroDebug(recovered.macroDebug);
 
@@ -415,6 +420,7 @@ const useAppLogic = ({
         mealPlan: mealPlan || [],
         results: results || {},
         uniqueIngredients: uniqueIngredients || [],
+        budget,
         formData: formData || {},
         nutritionalTargets: nutritionalTargets || {},
         showToast: showToast || (() => {}),
@@ -423,6 +429,7 @@ const useAppLogic = ({
         setMealPlan: setMealPlan || (() => {}),
         setResults: setResults || (() => {}),
         setUniqueIngredients: setUniqueIngredients || (() => {}),
+        setBudget,
         recalculateTotalCost: recalculateTotalCost || (() => {}),
         setFormData: setFormData || (() => {}),
         setNutritionalTargets: setNutritionalTargets || (() => {}),
@@ -460,6 +467,7 @@ const useAppLogic = ({
                     store: data.store || 'Woolworths',
                     costPriority: data.costPriority || 'Best Value',
                     mealVariety: data.mealVariety || 'Balanced Variety',
+                    pantry: data.pantry || '',
                     measurementUnits: data.measurementUnits || 'metric', // Load measurement units
                 };
                 setFormData(form);
@@ -629,6 +637,7 @@ const useAppLogic = ({
             setMealPlan([]);
             setResults({});
             setUniqueIngredients([]);
+            setBudget(null);
             setTotalCost(0);
             setEatenMeals({});
             setSelectedDay(1);
@@ -726,6 +735,7 @@ const useAppLogic = ({
         }
         setResults({});
         setUniqueIngredients([]);
+        setBudget(null);
         setMealPlan([]);
         setTotalCost(0);
         setEatenMeals({});
@@ -892,6 +902,7 @@ const useAppLogic = ({
                                 setMealPlan(eventData.mealPlan || []);
                                 setResults(eventData.results || {});
                                 setUniqueIngredients(eventData.uniqueIngredients || []);
+                                setBudget(eventData.budget || null);
                                 recalculateTotalCost(eventData.results || {});
                                 
                                 if (eventData.macroDebug) {
@@ -917,6 +928,7 @@ const useAppLogic = ({
                                     mealPlan: eventData.mealPlan || [],
                                     results: eventData.results || {},
                                     uniqueIngredients: eventData.uniqueIngredients || [],
+                                    budget: eventData.budget || null,
                                     formData: formData,
                                     nutritionalTargets: nutritionalTargets
                                 });
@@ -962,6 +974,7 @@ const useAppLogic = ({
                             setMealPlan(recovered.mealPlan || []);
                             setResults(recovered.results || {});
                             setUniqueIngredients(recovered.uniqueIngredients || []);
+                            setBudget(recovered.budget || null);
                             recalculateTotalCost(recovered.results || {});
                             if (recovered.macroDebug) setMacroDebug(recovered.macroDebug);
 
@@ -981,6 +994,7 @@ const useAppLogic = ({
                                 mealPlan: recovered.mealPlan || [],
                                 results: recovered.results || {},
                                 uniqueIngredients: recovered.uniqueIngredients || [],
+                                budget: recovered.budget || null,
                                 formData: formData,
                                 nutritionalTargets: nutritionalTargets
                             });
@@ -1015,10 +1029,10 @@ const useAppLogic = ({
         if (!isChanged.current) return undefined;
         const timer = setTimeout(() => {
             isChanged.current = false;
-            keepChanges({ mealPlan, results, uniqueIngredients });
+            keepChanges({ mealPlan, results, uniqueIngredients, budget });
         }, 300);
         return () => clearTimeout(timer);
-    }, [mealPlan, results, uniqueIngredients]);
+    }, [mealPlan, results, uniqueIngredients, budget]);
 
     /**
      * Looks up a product's nutrition label. It's kept with the product, so a saved plan has it too.
@@ -1284,7 +1298,7 @@ const useAppLogic = ({
                 activityLevel: 'moderate', goal: 'cut_moderate', 
                 days: 7, store: 'Woolworths', eatingOccasions: '3', 
                 costPriority: 'Best Value', mealVariety: 'Balanced Variety', 
-                cuisine: '', bodyFat: '', measurementUnits: 'metric'
+                cuisine: '', pantry: '', bodyFat: '', measurementUnits: 'metric'
             });
             setNutritionalTargets({ calories: 0, protein: 0, fat: 0, carbs: 0 });
             
@@ -1340,6 +1354,7 @@ const useAppLogic = ({
         // State
         results,
         uniqueIngredients,
+        budget,
         mealPlan,
         totalCost,
         loading,

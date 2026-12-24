@@ -66,14 +66,23 @@ export function usableGrams(product, grams, food) {
   return grams;
 }
 
-/** Packs or pieces that cover the amount needed. g and ml are treated as equal. 1 when the weight isn't known. */
-function enoughOf(result, product) {
+/** How much of a product the plan needs, and how much one pack or piece has. holds is null when the weight isn't known. */
+function amountsOf(result, product) {
   const pack = gramsIn(product), each = result?.eggGrams && eggWeight(product, pack);
   // Eggs are counted: 12 small ones will do where the plan went by 12 large ones
   const needed = (result?.totalGramsRequired || 0) * (each ? each / result.eggGrams : 1);
-  // What a piece weighs is an estimate, so up to a quarter of one short is near enough
-  return pack ? Math.max(1, Math.ceil(Math.round(needed) / usableGrams(product, pack, result?.originalIngredient) - (isSingle(product) ? 0.25 : 0.01))) : 1;
+  return { needed, holds: pack && usableGrams(product, pack, result?.originalIngredient) };
 }
+
+/** Packs or pieces that cover the amount needed. g and ml are treated as equal. 1 when the weight isn't known. */
+function enoughOf(result, product) {
+  const { needed, holds } = amountsOf(result, product);
+  // What a piece weighs is an estimate, so up to a quarter of one short is near enough
+  return holds ? Math.max(1, Math.ceil(Math.round(needed) / holds - (isSingle(product) ? 0.25 : 0.01))) : 1;
+}
+
+/** True when the price at the till depends on what it weighs. */
+const isByWeight = (product) => Boolean(product?.by_weight) || /^approx|\d\s*k?g\s*(?:-|–|to)\s*\d/i.test(sizeOf(product).trim());
 
 /** Packs or pieces to buy: the shopper's own choice if they set one, otherwise enough, or as many as a deal takes when that's cheaper. */
 export function getUnitsToBuy(result, product) {
@@ -93,15 +102,18 @@ export function chosenProduct(result) {
  * Deals count by themselves, as soon as there's enough for them. "Any 2 for $7" also counts across products: `any` is the same
  * for all that belong to it.
  * @param {object} results - The plan's foods
- * @returns {{ lines: object, total: number, saved: number }} lines, by the food's key: { product, units, enough, cost, saved, applied,
- *   counted, others }. enough: units that cover what's needed. saved: what the deal takes off. applied: whether there are enough
- *   for the deal. counted: how many there are, and others: which other foods those are from.
+ * @returns {{ lines: object, total: number, saved: number, eaten: number, guessed: number }} lines, by the food's key: { product,
+ *   units, enough, cost, saved, applied, counted, others, left, isGuess, atHome }. enough: units that cover what's needed. saved:
+ *   what the deal takes off. applied: whether there are enough for the deal. counted: how many there are, and others: which other
+ *   foods those are from. left: how much of the packs the plan doesn't use. isGuess: the price is an estimate.
+ *   eaten: what the part of the packs costs that the plan uses. guessed: how much of the total is an estimate.
  */
 export function priceList(results) {
   const lines = {}, deals = {};
   for (const [key, result] of Object.entries(results || {})) {
-    const product = chosenProduct(result), units = product ? getUnitsToBuy(result, product) : 0;
-    lines[key] = { product, units, enough: product ? enoughOf(result, product) : 0, applied: false, counted: units, others: [] };
+    // The shop didn't say what it costs: then it's what that usually is
+    const found = chosenProduct(result), product = found || result?.estimate || null, units = product ? getUnitsToBuy(result, product) : 0;
+    lines[key] = { product, units, enough: product ? enoughOf(result, product) : 0, applied: false, counted: units, others: [], isGuess: Boolean(product) && (!found || isByWeight(found)), atHome: Boolean(result?.atHome) };
     const deal = product?.deal && (product.deal.any || product.url);
     if (deal) (deals[deal] = deals[deal] || []).push(key);
   }
@@ -112,14 +124,18 @@ export function priceList(results) {
     const counted = count((key) => lines[key].units);
     for (const key of keys) Object.assign(lines[key], { counted, applied: counted >= buy, others: keys.filter((other) => other !== key) });
   }
-  let total = 0, saved = 0;
-  for (const line of Object.values(lines)) {
-    line.cost = line.product ? costOf(line.product, line.units, line.counted) : null;
+  let total = 0, saved = 0, eaten = 0, guessed = 0;
+  for (const [key, line] of Object.entries(lines)) {
+    line.cost = line.product ? costOf(line.product, line.units, line.counted) : line.atHome ? 0 : null;
+    const { needed, holds } = line.product ? amountsOf(results[key], line.product) : {};
+    line.left = holds ? Math.max(0, Math.round(line.units * holds - needed)) : null;
+    eaten += (line.cost || 0) * (holds ? Math.min(1, needed / (line.units * holds)) : 1);
+    guessed += line.isGuess ? line.cost || 0 : 0;
     line.saved = line.cost === null ? 0 : Math.max(0, Math.round((priceOf(line.product) * line.units - line.cost) * 100) / 100);
     total += line.cost || 0;
     saved += line.saved;
   }
-  return { lines, total, saved };
+  return { lines, total, saved, eaten, guessed };
 }
 
 /** "$3" or "$2.50", the way a shelf label has it */

@@ -19,7 +19,7 @@ function needs(given) {
 // ── Saving ──
 
 /** A plan the way it's saved. It's the one on screen, so it's the open one from the start. */
-export function planToSave({ planName, mealPlan, results, uniqueIngredients, formData, nutritionalTargets }) {
+export function planToSave({ planName, mealPlan, results, uniqueIngredients, budget, formData, nutritionalTargets }) {
     if (!mealPlan || mealPlan.length === 0) throw new Error('Cannot save empty meal plan');
     // Through JSON, because Firestore turns down a plan with an undefined value in it
     return JSON.parse(JSON.stringify({
@@ -29,6 +29,7 @@ export function planToSave({ planName, mealPlan, results, uniqueIngredients, for
         mealPlan,
         results: results || {},
         uniqueIngredients: uniqueIngredients || [],
+        budget: budget || null,
         formData: formData || {},
         nutritionalTargets: nutritionalTargets || {},
         createdAt: new Date().toISOString(),

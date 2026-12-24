@@ -134,6 +134,7 @@ export function cachePlan(planData, meta = {}) {
         mealPlan: planData.mealPlan,
         results: planData.results || {},
         uniqueIngredients: planData.uniqueIngredients || [],
+        budget: planData.budget || null,
     };
 
     const ok1 = writeStorage(localStorage, KEYS.PLAN_DATA, payload);
@@ -166,9 +167,9 @@ export function cachePlan(planData, meta = {}) {
  *
  * @returns {boolean} false when no plan is cached, or there's no room
  */
-export function keepChanges({ mealPlan, results, uniqueIngredients }) {
+export function keepChanges({ mealPlan, results, uniqueIngredients, budget = null }) {
     if (!mealPlan?.length || !getCachedMeta()) return false;
-    return writeStorage(localStorage, KEYS.PLAN_DATA, { mealPlan, results, uniqueIngredients });
+    return writeStorage(localStorage, KEYS.PLAN_DATA, { mealPlan, results, uniqueIngredients, budget });
 }
 
 /**
@@ -187,6 +188,7 @@ export function getCachedPlan() {
         mealPlan: planData.mealPlan,
         results: planData.results || {},
         uniqueIngredients: planData.uniqueIngredients || [],
+        budget: planData.budget || null,
         formData: readStorage(localStorage, KEYS.FORM_DATA, null),
         nutritionalTargets: readStorage(localStorage, KEYS.TARGETS, null),
         meta: readStorage(localStorage, KEYS.PLAN_META, {}),

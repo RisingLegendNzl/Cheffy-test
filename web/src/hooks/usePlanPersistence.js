@@ -40,6 +40,7 @@ const usePlanPersistence = ({
     mealPlan,
     results,
     uniqueIngredients,
+    budget,
     formData,
     nutritionalTargets,
     showToast,
@@ -48,6 +49,7 @@ const usePlanPersistence = ({
     setMealPlan,
     setResults,
     setUniqueIngredients,
+    setBudget,
     recalculateTotalCost,
     setFormData,
     setNutritionalTargets,
@@ -148,7 +150,7 @@ const usePlanPersistence = ({
             return null;
         }
 
-        const plan = planService.planToSave({ planName, mealPlan, results, uniqueIngredients, formData, nutritionalTargets });
+        const plan = planService.planToSave({ planName, mealPlan, results, uniqueIngredients, budget, formData, nutritionalTargets });
         const { planId, name, createdAt, days } = plan, open = idsOfOpen(now.current.savedPlans);
         const isKept = await keepPlan(userId, plan) && setWaiting(userId, plan);
         const add = () => {
@@ -166,7 +168,7 @@ const usePlanPersistence = ({
         if (!await sendPlan(plan, { open, isKept })) return null;
         add();
         return plan;
-    }, [userId, db, mealPlan, results, uniqueIngredients, formData, nutritionalTargets, say, changeList, sendPlan]);
+    }, [userId, db, mealPlan, results, uniqueIngredients, budget, formData, nutritionalTargets, say, changeList, sendPlan]);
 
     /** Plans that didn't make it to the account last time. */
     const sendWaiting = useCallback(async () => {
@@ -196,10 +198,11 @@ const usePlanPersistence = ({
         if (setMealPlan && plan.mealPlan) setMealPlan(plan.mealPlan);
         if (setResults && plan.results) setResults(plan.results);
         if (setUniqueIngredients && plan.uniqueIngredients) setUniqueIngredients(plan.uniqueIngredients);
+        if (setBudget) setBudget(plan.budget || null); // plans from before 24 December 2026 have none
         if (withForm && setFormData && plan.formData && Object.keys(plan.formData).length > 0) setFormData((prev) => ({ ...prev, ...plan.formData }));
         if (setNutritionalTargets && plan.nutritionalTargets?.calories) setNutritionalTargets(plan.nutritionalTargets);
         if (recalculateTotalCost && plan.results) recalculateTotalCost(plan.results);
-    }, [setSelectedDay, setMealPlan, setResults, setUniqueIngredients, setFormData, setNutritionalTargets, recalculateTotalCost]);
+    }, [setSelectedDay, setMealPlan, setResults, setUniqueIngredients, setBudget, setFormData, setNutritionalTargets, recalculateTotalCost]);
 
     /** From this device, or else from the account. */
     const fetchPlan = useCallback(async (planId) => {

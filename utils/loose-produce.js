@@ -109,7 +109,7 @@ function piecesIn(size) {
  * @param {boolean} plain - The product is the ingredient itself. A 5 pack of banana bread isn't 5 bananas.
  * @returns {{ price: number, size: string, pack_grams: number, unit_price_per_100: number }|null}
  *   Null for an ordinary pack. pack_grams is an estimate for anything sold by the piece, and halfway for a pack that
- *   can weigh more or less.
+ *   can weigh more or less. by_weight: the till has the last word on the price.
  */
 function looseTerms(product, ingredient, plain) {
   const price = Number(product.current_price), size = String(product.product_size || '').trim();
@@ -118,14 +118,14 @@ function looseTerms(product, ingredient, plain) {
   const perKilo = /^per\s*(\d+(?:\.\d+)?)?\s*(kg|g)$/i.exec(size);
   if (perKilo) {
     const step = perKilo[1] ? Number(perKilo[1]) * (/^kg$/i.test(perKilo[2]) ? 1000 : 1) : 100;
-    return { price: Math.round(price * step / 10) / 100, size: `${step}g`, pack_grams: step, unit_price_per_100: price / 10 };
+    return { price: Math.round(price * step / 10) / 100, size: `${step}g`, pack_grams: step, unit_price_per_100: price / 10, by_weight: true };
   }
 
   const range = /^(\d+(?:\.\d+)?)\s*(kg|g)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*(kg|g)$/i.exec(size);
   if (range) {
     const grams = (value, unit) => Number(value) * (/^kg$/i.test(unit) ? 1000 : 1);
     const least = grams(range[1], range[2]), most = grams(range[3], range[4]), usual = (least + most) / 2;
-    if (most > least) return { price: Math.round(price * usual / most * 100) / 100, size, pack_grams: usual, unit_price_per_100: price / most * 100 };
+    if (most > least) return { price: Math.round(price * usual / most * 100) / 100, size, pack_grams: usual, unit_price_per_100: price / most * 100, by_weight: true };
   }
 
   const item = plain ? produceFor(ingredient) : null;
@@ -133,7 +133,7 @@ function looseTerms(product, ingredient, plain) {
   const pieces = item?.each && weighs > 0 && weighs <= 2.5 * item.each ? 1 : piecesIn(size);
   if (!item?.each || pieces === 0) return null;
   const grams = Math.round(pieces * gramsEach(item, product.product_name));
-  return { price, size: pieces === 1 ? 'each' : size, pack_grams: grams, unit_price_per_100: price / grams * 100 };
+  return { price, size: pieces === 1 ? 'each' : size, pack_grams: grams, unit_price_per_100: price / grams * 100, ...(one && { by_weight: true }) };
 }
 
 // Has the word in its name, but isn't something to eat, or not the fruit or veg itself

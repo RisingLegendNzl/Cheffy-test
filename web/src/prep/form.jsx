@@ -19,8 +19,8 @@ export const Field = ({ label, optional = false, error, hint, side, children }) 
   );
 };
 
-export const Select = ({ label, name, value, onChange, options, error }) => (
-  <Field label={label} error={error}>
+export const Select = ({ label, name, value, onChange, options, error, hint }) => (
+  <Field label={label} error={error} hint={hint}>
     {(box) => (
       <span className="ps-select">
         <select {...box} name={name} value={value} onChange={onChange}>

@@ -1,6 +1,7 @@
 // web/src/components/wizard/ReviewStep.jsx
 import React from 'react';
 import MacroPreviewCard from './MacroPreviewCard';
+import { budgetFor } from '../../helpers/budget';
 
 // Human-readable label maps
 const ACTIVITY_LABELS = {
@@ -36,6 +37,9 @@ const formatWeight = (weightKg, units) => {
   }
   return `${weightKg} kg`;
 };
+
+/** "Low, $80 to $100", for as many days as the plan has */
+const budgetText = ({ costPriority, days }) => { const { tier, from, to } = budgetFor(costPriority, Number(days) || 7); return `${tier}, $${from} to $${to}`; };
 
 const Facts = ({ title, rows }) => (
   <section>
@@ -74,7 +78,8 @@ const ReviewStep = ({ formData, measurementUnits = 'metric' }) => (
         ['Length', `${formData.days} day${formData.days > 1 ? 's' : ''}`],
         ['Meals per day', formData.eatingOccasions],
         ['Store', formData.store],
-        ['Budget', formData.costPriority],
+        ['Budget', budgetText(formData)],
+        ...(formData.pantry?.trim() ? [['At home', formData.pantry.trim()]] : []),
         ['Variety', formData.mealVariety],
       ]}
     />

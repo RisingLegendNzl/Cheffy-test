@@ -571,6 +571,14 @@ button.ps-cook-step.is-done .ps-cook-num { background: var(--ps-basil); color: #
 .ps-fact + .ps-fact { border-top: 1px solid var(--ps-hair); }
 .ps-fact dt { color: var(--ps-muted); font-weight: 600; }
 .ps-fact dd { margin: 0; font-weight: 800; text-align: right; }
+.ps-budget .ps-fact { align-items: flex-start; padding: 12px 0; min-height: 0; }
+.ps-budget dt small { display: block; margin-top: 3px; font-size: 13px; line-height: 18px; font-weight: 500; }
+.ps-budget dd { flex: none; max-width: 48%; }
+.ps-budget .is-text { display: block; }
+.ps-budget .is-text dd { max-width: none; margin-top: 3px; text-align: left; font-weight: 600; line-height: 21px; }
+.ps-budget-more summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 16px; font-size: 15px; cursor: pointer; }
+.ps-budget-more summary span { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.ps-budget-more[open] summary { border-bottom: 1px solid var(--ps-hair); }
 
 /* ── Popping in ── */
 .ps-in { animation: ps-in .28s ease-out backwards; }

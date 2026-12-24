@@ -86,6 +86,7 @@ const MainApp = ({
     uniqueIngredients,
     mealPlan,
     totalCost,
+    budget,
     categorizedResults,
     hasInvalidMeals,
     
@@ -305,6 +306,8 @@ const handleEditProfileClean = useCallback(() => {
                 ingredients={uniqueIngredients}
                 results={results}
                 totalCost={totalCost}
+                budget={budget}
+                mealPlan={mealPlan}
                 storeName={formData?.store || 'Woolworths'}
                 categorizedResults={categorizedResults}
                 onSelectSubstitute={handleSubstituteSelection}
@@ -318,6 +321,8 @@ const handleEditProfileClean = useCallback(() => {
         results, 
         uniqueIngredients, 
         totalCost, 
+        budget,
+        mealPlan,
         formData?.store, 
         categorizedResults, 
         handleSubstituteSelection, 
@@ -407,6 +412,7 @@ const handleEditProfileClean = useCallback(() => {
                                         nutritionalTargets={nutritionalTargets}
                                         mealPlan={mealPlan}
                                         results={results}
+                                        budget={budget}
                                         onEditProfile={() => setIsMenuOpen(true)}
                                         onSeeMeals={() => handleTabChange('meals')}
                                         onReadLabel={handleReadLabel}
@@ -431,7 +437,7 @@ const handleEditProfileClean = useCallback(() => {
                         <SuccessModal
                 isVisible={showSuccessModal}
                 title="Your Plan is Ready!"
-                message={`${Number(mealPlan?.length || formData.days) === 1 ? 'A day' : `${mealPlan?.length || formData.days} days`} of meals, weighed out for your goal.`}
+                message={`${Number(mealPlan?.length || formData.days) === 1 ? 'A day' : `${mealPlan?.length || formData.days} days`} of meals, weighed out for your goal.${budget ? ` The shopping comes to about $${Math.round(totalCost)}. Your ${budget.tier} budget is $${budget.from} to $${budget.to}.` : ''}`}
                 stats={planStats}
                 onViewPlan={async (planName) => {
                     // Save the plan using the user-provided name, then navigate

@@ -1,6 +1,7 @@
 // web/src/components/wizard/MealPreferencesStep.jsx
 import React from 'react';
-import { Select } from '../../prep/form';
+import { Field, Select } from '../../prep/form';
+import { budgetHint, budgetOptions } from '../../helpers/budget';
 import DayPicker from './DayPicker';
 
 const MealPreferencesStep = ({ formData, onChange }) => (
@@ -35,12 +36,13 @@ const MealPreferencesStep = ({ formData, onChange }) => (
       name="costPriority"
       value={formData.costPriority}
       onChange={onChange}
-      options={[
-        { value: 'Extreme Budget', label: 'Extreme budget' },
-        { value: 'Best Value', label: 'Best value' },
-        { value: 'Quality Focus', label: 'Quality focus' },
-      ]}
+      options={budgetOptions}
+      hint={budgetHint(formData.costPriority, formData.days)}
     />
+
+    <Field label="Already at home" optional hint="Cheffy cooks with these and leaves them off the shopping list.">
+      {(box) => <input {...box} type="text" name="pantry" value={formData.pantry || ''} onChange={onChange} placeholder="Olive oil, soy sauce, rice" maxLength={300} autoComplete="off" />}
+    </Field>
 
     <Select
       label="Meal variety"

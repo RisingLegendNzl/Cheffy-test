@@ -1,6 +1,6 @@
 // web/src/components/PlanLoading.jsx
 // The screen shown while a plan is being made. Cheffy lifts on the scale, the dial counts what's done,
-// and each meal's tubs fill up with a price as the server finds them (see helpers/prepProgress.js).
+// and the tubs fill up with a price as the server finds them: first the shop, then each meal's (see helpers/prepProgress.js).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheffyScale } from '../prep/scale';
@@ -9,9 +9,9 @@ import { shortName } from '../prep/food';
 import { formatIngredientName } from '../helpers/humanize';
 import { EMPTY_PREP } from '../helpers/prepProgress';
 
-const STEPS = [['targets', 'Targets'], ['planning', 'Meals'], ['market', 'Shopping'], ['recipes', 'Recipes']];
+const STEPS = [['targets', 'Targets'], ['market', 'Shopping'], ['planning', 'Meals'], ['recipes', 'Recipes']];
 const STEP_ORDER = [...STEPS.map(([key]) => key), 'complete'];
-const TUBS_PER_MEAL = 4;
+const TUBS_PER_MEAL = 4, TUBS_IN_SHOP = 12;
 const HOLD_MS = 2600;   // a day stays up at least this long before the screen moves on
 const BROWSE_MS = 5000; // how long each day shows once everything is found
 
@@ -50,8 +50,8 @@ function useShownDay(prep, total) {
   return { day: picked ?? shown, pick: setPicked };
 }
 
-const MealShelf = ({ meal, items }) => {
-  const shownItems = meal.items.slice(0, TUBS_PER_MEAL), more = meal.items.length - shownItems.length;
+const MealShelf = ({ meal, items, most = TUBS_PER_MEAL }) => {
+  const shownItems = meal.items.slice(0, most), more = meal.items.length - shownItems.length;
   return (
     <section className="ps-meal-shelf">
       <div className="ps-row" style={{ alignItems: 'flex-end' }}>
@@ -93,7 +93,7 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
 
   const items = Object.values(prep.items);
   const found = items.filter((item) => item.status === 'found').length;
-  const isReading = items.every((item) => /found|missing/.test(item.status)) && items.some((item) => !item.checked);
+  const isPriced = items.every((item) => /found|missing/.test(item.status));
   const spent = items.reduce((sum, item) => sum + (item.cost || 0), 0);
   const plannedDays = Object.keys(prep.days).length;
   const step = STEP_ORDER.indexOf(activeStepKey);
@@ -109,7 +109,7 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
       small: kcal > 0 ? `Planned for ${kcal.toLocaleString()} kcal and ${protein}g protein` : 'Choosing your meals',
     },
     market: items.length > 0
-      ? { share: found / items.length, big: `${found} of ${items.length}`, unit: 'found', small: isReading ? 'Reading the nutrition labels' : spent > 0 ? `About ${money(spent)} so far at ${store}` : `Checking prices at ${store}` }
+      ? { share: found / items.length, big: `${found} of ${items.length}`, unit: 'found', small: isPriced ? 'Choosing what fits your budget' : spent > 0 ? `About ${money(spent)} so far at ${store}` : `Checking prices at ${store}` }
       : { share: 0, big: 'Shopping', small: 'Writing your shopping list' },
     recipes: prep.recipes
       ? { share: prep.recipes.done / prep.recipes.total, big: `${prep.recipes.done} of ${prep.recipes.total}`, unit: 'recipes', small: 'Writing the steps for each meal' }
@@ -145,6 +145,7 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
         <>
           {meals
             ? meals.map((meal, i) => <MealShelf key={`${day}-${i}`} meal={meal} items={prep.items} />)
+            : items.length > 0 ? <MealShelf most={TUBS_IN_SHOP} items={prep.items} meal={{ name: 'Your shopping', items: Object.entries(prep.items).map(([key, { name }]) => ({ key, name })) }} />
             : mealSlots(formData?.eatingOccasions).map((slot) => <EmptyShelf key={slot} slot={slot} />)}
 
           {totalDays > 1 && (

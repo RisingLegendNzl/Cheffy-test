@@ -4,6 +4,7 @@
 
 import React, { useState, useMemo } from 'react';
 import ProductDetailModal from './ProductDetailModal';
+import { BudgetSummary } from './BudgetSummary';
 import { dayRange, lastSpecials, shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
 import { chosenProduct, describeDeal, describeUnits, dollars, isSingle, priceList, priceOf } from '../helpers/packs';
@@ -42,11 +43,11 @@ const Item = ({ product, onOpen }) => (
     <button type="button" className="ps-item-open" onClick={onOpen}>
       <span>
         <span className="ps-item-name">{product.name}</span>
-        {product.need && <span className="ps-item-need">Need {product.need}</span>}
+        {product.need && <span className="ps-item-need">Need {product.need}{product.left && `, ${product.left} left over`}</span>}
       </span>
       {product.size ? <span className="ps-item-packs">{product.size}</span> : <span />}
       <span style={{ textAlign: 'right' }}>
-        {product.price !== null ? <Ticket>{money(product.price)}</Ticket> : <span className="ps-tag is-quiet">{product.units ? 'No price' : 'Not found'}</span>}
+        {product.atHome ? <span className="ps-tag is-quiet">At home</span> : product.price !== null ? <Ticket>{product.isGuess && 'Est. '}{money(product.price)}</Ticket> : <span className="ps-tag is-quiet">{product.units ? 'No price' : 'Not found'}</span>}
       </span>
       {(product.offSpecial > 0 || product.deal) && (
         <span className="ps-item-deals">
@@ -64,6 +65,8 @@ const ShoppingListWithDetails = ({
   ingredients = [],
   results = {},
   totalCost = 0,
+  budget = null,
+  mealPlan = [],
   storeName = 'Woolworths',
   onShowToast = () => {},
   onSelectSubstitute,
@@ -94,10 +97,10 @@ const ShoppingListWithDetails = ({
   const products = useMemo(() => ingredients.map((item, idx) => {
     const normalizedKey = item.normalizedKey || item.originalIngredient?.toLowerCase().trim();
     const result = results[normalizedKey] || {};
-    const { product: selectedProduct = null, units = 0, cost = null, saved = 0, applied = false } = lines[normalizedKey] || {};
+    const { product: selectedProduct = null, units = 0, cost = null, saved = 0, applied = false, left = 0, isGuess = false, atHome = false } = lines[normalizedKey] || {};
     const price = priceOf(selectedProduct);
 
-    const grams = Math.round(result.totalGramsRequired || 0);
+    const grams = Math.round(result.totalGramsRequired || 0), measure = result.requested_unit || result.targetSize?.unit || 'g';
 
     return {
       id: `${normalizedKey}-${idx}`,
@@ -112,7 +115,10 @@ const ShoppingListWithDetails = ({
       units,
       loose: isSingle(selectedProduct),
       size: selectedProduct ? describeUnits(units, selectedProduct) : '',
-      need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${result.requested_unit || result.targetSize?.unit || 'g'}` : '',
+      need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${measure}` : '',
+      left: left >= 10 ? `${left.toLocaleString('en-NZ')}${measure}` : '',
+      isGuess, // sold by weight, or the store gave no price
+      atHome,
       aisle: aisleOf(item.category),
       priceFrom: selectedProduct?.checked_at, // foods found earlier this week have the price from then
     };
@@ -147,7 +153,7 @@ const ShoppingListWithDetails = ({
 
   const handleCopyList = async () => {
     try {
-      const text = products.map(p => `${p.name} - ${p.price !== null ? `$${p.price.toFixed(2)}` : 'N/A'}${p.size ? ` (${p.size}${p.applied ? `, ${p.deal.price}` : ''})` : ''}`).join('\n');
+      const text = products.map(p => `${p.name} - ${p.atHome ? 'at home' : p.price !== null ? `${p.isGuess ? 'est. ' : ''}$${p.price.toFixed(2)}` : 'N/A'}${p.size ? ` (${p.size}${p.applied ? `, ${p.deal.price}` : ''})` : ''}`).join('\n');
       await navigator.clipboard.writeText(
         `${actualStoreName} Shopping List\nTotal: $${totalCost.toFixed(2)}\n${'─'.repeat(30)}\n${text}`
       );
@@ -187,6 +193,8 @@ const ShoppingListWithDetails = ({
         </div>
       </section>
       {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}{Math.min(...priceDays) < newSpecials && `. New specials started on ${shortDay(newSpecials)}, so prices and deals may have changed.`}</p>}
+
+      <BudgetSummary budget={budget} results={results} mealPlan={mealPlan} isShut />
 
       {aisles.map(({ name, items }, i) => {
         const shut = toggled[name] ?? SHUT_AT_FIRST.has(name);
