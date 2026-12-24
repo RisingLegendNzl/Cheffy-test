@@ -514,6 +514,16 @@ function validateChefRecipeShape(parsed) {
 // 9. EXPORTS
 // ============================================================
 
+/** The model chosen in the app's settings, or the usual one, and another to back it up. */
+function modelsFor(preferred, log) {
+    if (!preferred || typeof preferred !== 'string') return [PRIMARY_MODEL, FALLBACK_MODEL];
+    if (!Object.keys(SUPPORTED_MODELS).includes(preferred)) {
+        log(`Ignoring unknown preferredModel: "${preferred}". Using default: ${PRIMARY_MODEL}`, 'WARN', 'MODEL_SELECT');
+        return [PRIMARY_MODEL, FALLBACK_MODEL];
+    }
+    return [preferred, preferred === PRIMARY_MODEL ? FALLBACK_MODEL : PRIMARY_MODEL];
+}
+
 module.exports = {
     // --- Core functions (use together for fine-grained control) ---
     buildLLMRequest,
@@ -529,6 +539,7 @@ module.exports = {
     validateChefRecipeShape,
 
     // --- Config (readable by consumers for logging / diagnostics) ---
+    modelsFor,
     PRIMARY_MODEL,
     FALLBACK_MODEL,
     SUPPORTED_MODELS,

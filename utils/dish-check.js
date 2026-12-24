@@ -71,6 +71,21 @@ function notUsed(instructions, items) {
   }).map(({ key }) => key);
 }
 
+// Words that go for many foods, so they don't point to one
+const COMMON = new Set('ground smoked quick instant sweet yellow black steak fillet strip stock sauce powder paste oil seed nut bean cheese milk cream juice leaf leaves spray rice pasta noodle bread flour vinegar meat fish pepper head clove bunch portion loin leg'.split(' ').map(stem));
+/**
+ * The words of a food that's gone from a dish, as far as they give it away: "kangaroo", or "breast" when it's thigh now. The ones
+ * notInIt() knows aren't here.
+ * @param {string} food - What was replaced
+ * @param {object[]} items - What the dish has now
+ */
+function wordsLeftOf(food, items) {
+  const now = new Set(items.flatMap(({ key }) => stems(key.replace(/_/g, ' '))));
+  return stems(food.replace(/_/g, ' ')).filter((word) => !SAYS_LITTLE.has(word) && !COMMON.has(word) && !now.has(word) && !SAID.some(({ own }) => own.test(word)));
+}
+/** The words that a text has. */
+const saidIn = (text, words) => { const said = new Set(stems(String(text || ''))); return words.filter((word) => said.has(word)); };
+
 const NOT_NAMED = /^(?:(?:sea|black|white|ground|cracked) )*(?:salt|pepper)$|\boil$/i;
 
 /** "Rolled Oats, Yoghurt and Bananas": for when nobody has a better name. */
@@ -91,4 +106,4 @@ function recipeProblems({ name, description, instructions }, meal) {
   ];
 }
 
-module.exports = { notInIt, notUsed, plainName, recipeProblems, DISH_WORDS: SAID };
+module.exports = { notInIt, notUsed, plainName, recipeProblems, wordsLeftOf, saidIn, DISH_WORDS: SAID };

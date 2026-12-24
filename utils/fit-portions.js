@@ -31,6 +31,7 @@ const PLATE = [
   [/almonds?\b|walnut|cashew|peanut|pistachio|pecan|macadamia|hazelnut|\bnuts?\b|seeds?\b|pepita|linseed|granola/, [5, 40]],
   [/avocado/, [25, 120]],
   [/chickpea|kidney bean|black bean|cannellini|butter bean|bean mix|baked beans|lentil/, [40, 200]],
+  [/cauliflower rice/, [60, 300]],
   [/\brice\b|pasta|penne|spaghetti|noodle|quinoa|couscous|oats?\b|muesli|barley|bulgur|polenta/, [25, 110]], // dry: cooked weights are allowed for below
   [/bread|toast|wrap|tortilla|bun\b|roll\b|bagel|muffin/, [30, 140]],
   [/bacon|ham\b|salami|smoked salmon|prosciutto/, [20, 90]],

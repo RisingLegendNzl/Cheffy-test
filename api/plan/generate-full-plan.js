@@ -14,29 +14,23 @@
 const crypto = require('crypto');
 const { createClient } = require('@vercel/kv');
 
-const { validateChefRecipeShape, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS } = require('../../utils/llm-provider.js');
+const { modelsFor } = require('../../utils/llm-provider.js');
 const { askAI } = require('../../utils/ask-ai');
 const { budgetFor, shopSizeFor } = require('../../utils/budget');
-const { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
+const { weekPrompt, swapPrompt, mealPlanPrompt, mealsFor } = require('../../utils/plan-prompts');
 const { tidyWeek, withStaples, matcherFor } = require('../../utils/week-list');
 const { fillShop, foodsPerDay, stepsWith, stepFor, whyNot } = require('../../utils/plan-shop');
-const { needsIn, notAllowed, checkProduct } = require('../../utils/food-needs');
-const { notInIt, plainName, recipeProblems } = require('../../utils/dish-check');
-const { waterIn, withoutWashedMeat } = require('../../utils/recipe-steps');
+const { needsIn } = require('../../utils/food-needs');
+const { recipeWriter } = require('../../utils/recipe-writer');
 const { offersFor, chosenSwaps } = require('../../utils/swaps');
 const { fitWeek, billFor, goesWith } = require('../../utils/fit-week');
 const { notListed, askedButNot } = require('../../utils/asked-for');
 const { tidyMeals } = require('../../utils/tidy-meals');
 const { gramsOf } = require('../../utils/portion-day');
-const { chooseFrom, NOT_FOUND_URL } = require('../../utils/find-product');
-const { inTurns } = require('../../utils/in-turns');
+const { buyFood, forApp } = require('../../utils/buy-food');
 const { openShop } = require('../../utils/shop');
-const { productIdIn } = require('../../utils/shop-api');
-const { weightsOf } = require('../../utils/nutrition-facts');
-const { factsFor } = require('../../utils/product-facts');
-const { eggWeight } = require('../../utils/pack-weight');
-const { parseSize } = require('../../utils/product-checker');
-const { termsFor } = require('../../utils/search-terms');
+const { weightsOf, itemForApp } = require('../../utils/nutrition-facts');
+const { normalizeStateHintForItem } = require('../../utils/state-hint');
 
 // ============================================================================
 // SETTINGS
@@ -52,17 +46,9 @@ const LAST_RECIPE_AT = 215 * SECOND;
 const LIST_AI = { timeoutMs: 70 * SECOND, backupAfterMs: 25 * SECOND };
 const SWAPS_AI = { timeoutMs: 30 * SECOND, backupAfterMs: 12 * SECOND };
 const MEALS_AI = { timeoutMs: 75 * SECOND, backupAfterMs: 25 * SECOND };
-const RECIPE_AI = { timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
-
-const RECIPES_AT_ONCE = 20;
 const ENOUGH_FOODS = 0.6;     // of the ones asked for, for a list to be used
 const MOST_MADE_UP = 0.25;    // of a day's items that aren't in the shop, for its meals to be used
 const ROOM_FOR_BETTER = 1.5;  // dollars that have to be left before better products are looked at
-
-const NO_RECIPE = {
-    description: "Meal description could not be generated.",
-    instructions: ["Cooking instructions could not be generated for this meal. Please rely on standard cooking methods for the ingredients listed."]
-};
 
 // --- Vercel KV Client ---
 const kv = createClient({
@@ -278,81 +264,6 @@ function createLogger(run_id, responseStream = null) {
 // STEPS
 // ============================================================================
 
-// Fills in how an amount is weighed when the AI left it out or made something up
-function normalizeStateHintForItem(item, log) {
-  const key = (item.key || '').toLowerCase();
-  let hint = (item.stateHint || '').toLowerCase().trim();
-
-  // If hint is invalid, drop it to force defaulting
-  const validHints = ['dry', 'raw', 'cooked', 'as_pack'];
-  if (!validHints.includes(hint)) {
-    if (hint) {
-      log(`Invalid stateHint '${hint}' for '${item.key}'. Clearing hint to force default/fallback.`, 'WARN', 'STATE_HINT');
-    }
-    hint = '';
-  }
-
-  // If the hint is still empty, apply defaults based on key:
-  if (!hint) {
-    // Grain / pasta default: DRY
-    const isGrain =
-      key.includes('oat') ||
-      key.includes('rice') ||
-      key.includes('pasta') ||
-      key.includes('noodle') ||
-      key.includes('quinoa') ||
-      key.includes('couscous') ||
-      key.includes('barley') ||
-      key.includes('bulgur') ||
-      key.includes('polenta') ||
-      key.includes('buckwheat') ||
-      key.includes('millet');
-
-    if (isGrain) {
-      hint = 'dry';
-    }
-
-    // Meat / fish default: RAW
-    const isMeatOrFish =
-      key.includes('chicken') ||
-      key.includes('beef') ||
-      key.includes('pork') ||
-      key.includes('lamb') ||
-      key.includes('fish') ||
-      key.includes('salmon') ||
-      key.includes('tuna') ||
-      key.includes('mince');
-
-    if (!hint && isMeatOrFish) {
-      hint = 'raw';
-    }
-
-    // Dairy / bread / packaged default: AS_PACK
-    const isPackaged =
-      key.includes('milk') ||
-      key.includes('yogurt') ||
-      key.includes('yoghurt') ||
-      key.includes('bread') ||
-      key.includes('cheese') ||
-      key.includes('wrap') ||
-      key.includes('tortilla');
-
-    if (!hint && isPackaged) {
-      hint = 'as_pack';
-    }
-
-    // Final fallback: leave empty, transforms will still handle it
-    if (!hint && log) {
-      log(`No stateHint for '${item.key}', leaving undefined (will use transforms fallback).`, 'WARN', 'STATE_HINT');
-    }
-  }
-
-  // Mutate item in place so downstream code uses normalized stateHint
-  item.stateHint = hint;
-
-  return item;
-}
-
 /** What one main meal and one snack should come to. Three meals share the day equally, and snacks are smaller. */
 function targetsPerMeal(targets, occasions) {
     const [main, snack] = occasions >= 5 ? [0.25, 0.125] : occasions === 4 ? [0.28, 0.16] : [1 / 3, 0];
@@ -476,126 +387,14 @@ function listFoods(dayPlans, facts) {
     return [...foods.values()].map(food => ({ ...food, dayRefs: [...food.dayRefs] }));
 }
 
-/** The number a shop has for a product, which its label is asked for with. The searches of before only have it in the link. */
-const idAt = (store, shop, product) => product && (product.product_id || (shop && productIdIn(store, product.url)));
-
-/**
- * Puts a food from the shop on the list and reads its label.
- * @param {object} food - From fillShop() in utils/plan-shop.js
- * @param {() => boolean} options.isOver - True once there's no time left for labels
- * @param {object} options.limits - What they can't have, from needsIn() in utils/food-needs.js
- */
-async function buyFood(food, { store, shop, log, sendEvent, isOver, limits }) {
-    const { key, name, found, search, product, table, atHome, amount, unit, usual, days, error } = food;
-    const about = { originalIngredient: name, normalizedKey: key, category: search?.category || termsFor(name).category, stateHint: table.state === 'dry' ? 'dry' : 'as_pack' };
-    let result = { ...about, allProducts: [], currentSelectionURL: NOT_FOUND_URL, source: atHome ? 'home' : error ? 'error' : 'failed', ...(error && { error }) };
-    if (found) result = chooseFrom(found, { ...search, requested_total_g: amount, requested_unit: unit, totalGramsRequired: amount }, { store, log, pick: product });
-    if (result._matchTrace) sendEvent('ingredient:match_trace', { key: name, trace: result._matchTrace });
-
-    const { facts, label, missed } = await factsFor(product, { food: name, id: idAt(store, shop, product), table, shop, day: days[0], isOver, log });
-    if (label !== undefined) product.label = label; // null for a product without one
-    const { traces } = checkProduct({}, label, limits);
-    if (traces.length > 0) product.traces = traces; // of what they're allergic to: ['peanuts']
-    sendEvent('ingredient:label', { key, source: facts.source });
-    return {
-        result, product, facts, missed,
-        eggGrams: product && eggWeight(product, product.pack_grams || parseSize(product.size)?.value),
-        ...(atHome && { atHome }),
-        ...(!product && !atHome && usual && { estimate: usual }), // what it usually costs, for the app to say so
-    };
-}
-
-/**
- * What the app shows and saves for a food. The searches and rules behind it are in the match trace.
- * @param {object} food - From listFoods, with the final amount
- * @param {object} table - Cheffy's own numbers for it, for products without a label
- */
-function forApp({ result, product, missed, eggGrams, atHome, estimate }, food, table, store) {
-    const { originalIngredient, normalizedKey, stateHint, category, allProducts, currentSelectionURL, source, error } = result;
-    return {
-        originalIngredient, normalizedKey, dayRefs: food.dayRefs, stateHint, category,
-        requested_unit: food.requested_unit, requested_total_g: food.requested_total_g, totalGramsRequired: food.requested_total_g,
-        source, ...(error ? { error } : {}),
-        allProducts, currentSelectionURL,
-        price: product?.price || 0,
-        url: product?.url || NOT_FOUND_URL,
-        store,
-        packSize: product?.size || 'N/A',
-        unitPrice: product?.unit_price_per_100 || 0,
-        productName: product?.name || originalIngredient,
-        facts: table,
-        ...(eggGrams && { eggGrams }), // what one of the eggs weighs that the plan goes by
-        ...(missed && { labelMissed: true }), // the app says so, and can still read it: see web/src/components/MissingLabels.jsx
-        ...(atHome && { atHome }), // nothing to buy
-        ...(estimate && { estimate }), // { price, size, pack_grams }: what it usually costs, when the shop didn't say
-    };
-}
-
-function checkRecipe(answer) {
-    validateChefRecipeShape(answer);
-    if (!answer.instructions.every(step => typeof step === 'string')) throw new Error('steps that aren\'t text');
-}
-
-/** Gives a function that writes the recipe for a meal, and puts it on the meal. A meal without one still counts. */
-function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpAt }) {
-    const turn = inTurns(RECIPES_AT_ONCE);
-    /** What a recipe adds that they can't have. One that does is never used, not even as the best there is. */
-    const offLimits = ({ name, description, instructions }, meal) => {
-        const text = [name, description, ...instructions].join(' ');
-        return [...notInIt(text, meal.items, { isSteps: true }).filter(word => notAllowed(word, limits)), ...limits.avoid.filter(({ pattern }) => pattern.test(text)).map(({ said }) => said)];
-    };
-    let done = 0;
-    return (meal) => turn(async () => {
-        const missing = notInIt(meal.name, meal.items);
-        let recipe = NO_RECIPE, best = null; // the one with the fewest problems, better than none if that's all there is
-        if (Date.now() < giveUpAt) {
-            recipe = await askAI({
-                models, payload: recipePrompt(meal, missing, formData), task: 'chefRecipe', label: `Recipe for "${meal.name}"`, log, ...RECIPE_AI,
-                check: (answer) => {
-                    checkRecipe(answer);
-                    const banned = limits.any ? offLimits(answer, meal) : [];
-                    if (banned.length > 0) throw new Error(`it has ${banned.join(', ')}, which they can't have`);
-                    const problems = recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal);
-                    if (problems.length === 0) return;
-                    if (!best || problems.length < best.problems.length) best = { answer, problems };
-                    throw new Error(problems.join('; '));
-                },
-            }).catch((error) => {
-                if (best) { log(`The recipe for "${meal.name}" is used as it is: ${best.problems.join('; ')}`, 'WARN', 'LLM_CHEF'); return best.answer; }
-                log(`No recipe for "${meal.name}": ${error.message}`, 'CRITICAL', 'LLM_CHEF');
-                return NO_RECIPE;
-            });
-        } else log(`No time left for the recipe for "${meal.name}"`, 'WARN', 'LLM_CHEF');
-        if (missing.length > 0) {
-            const name = typeof recipe.name === 'string' ? recipe.name.trim() : '', next = name && notInIt(name, meal.items).length === 0 ? name : plainName(meal.items);
-            log(`"${meal.name}" has no ${missing.join(' or ')}, so it's called "${next}"`, 'INFO', 'LLM_CHEF');
-            meal.name = next;
-        }
-        meal.description = recipe.description;
-        meal.instructions = withoutWashedMeat(recipe.instructions); // when both models said to, it still isn't
-        const water = waterIn(recipe);
-        if (water > 0) meal.water = water; // in ml. It's in the recipe, but nobody shops for it.
-        done += 1;
-        sendEvent('recipe:written', { done, total });
-    });
-}
-
 /** Rounded numbers, and items the way the app reads them. */
 function finishDay({ dayNumber, meals, totals, validation }) {
-    const round = (value) => Math.round(value || 0), weight = (value) => Math.round(value * 10) / 10;
+    const round = (value) => Math.round(value || 0);
     return {
         dayNumber,
         meals: meals.map(meal => ({
             ...meal,
-            // food, amount, measure and bought are for adding up the nutrition: see web/src/helpers/nutrition.js
-            items: meal.items.map((item) => {
-                const { eaten, bought, measure } = weightsOf(item);
-                return {
-                    key: item.key, qty: item.qty_value, unit: item.qty_unit, stateHint: item.stateHint,
-                    food: item.normalizedKey, amount: weight(eaten), measure, ...(bought !== eaten && { bought: weight(bought) }),
-                    ...(item.unitGrams && { each: item.unitGrams }), // eggs from another carton weigh something else
-                };
-            }),
+            items: meal.items.map(itemForApp),
             subtotal_kcal: round(meal.subtotal_kcal),
             subtotal_protein: round(meal.subtotal_protein),
             subtotal_fat: round(meal.subtotal_fat),
@@ -617,16 +416,6 @@ function summaryOf(dayPlans) {
         avgCaloriesPerDay: Math.round(total('calories') / days),
         avgProteinPerDay: Math.round(total('protein') / days),
     };
-}
-
-/** The model chosen in the app's settings, or the usual one, and another to back it up. */
-function modelsFor(preferred, log) {
-    if (!preferred || typeof preferred !== 'string') return [PRIMARY_MODEL, FALLBACK_MODEL];
-    if (!Object.keys(SUPPORTED_MODELS).includes(preferred)) {
-        log(`Ignoring unknown preferredModel: "${preferred}". Using default: ${PRIMARY_MODEL}`, 'WARN', 'MODEL_SELECT');
-        return [PRIMARY_MODEL, FALLBACK_MODEL];
-    }
-    return [preferred, preferred === PRIMARY_MODEL ? FALLBACK_MODEL : PRIMARY_MODEL];
 }
 
 // ============================================================================

@@ -65,19 +65,23 @@ function cook(prompt) {
 }
 
 /**
- * Sets up the shop and the AI. more: { list, swaps, cook, rename, recipe, labels } to have another answer for one of them, and
- * extra: more products, written like the ones in SHELVES.
+ * Sets up the shop and the AI. more: { list, swaps, cook, rename, recipe, coach, labels } to have another answer for one of them,
+ * and extra: more products, written like the ones in SHELVES.
  */
 function openKitchen({ extra = [], ...more } = {}) {
   const added = onShelf(extra, 1001), shelves = () => [...SHELVES, ...added]; // a test can put more on SHELVES itself
-  const kitchen = { asked: [], list: LIST, swaps: [], cook, rename: () => 'Renamed Bowl', recipe: (usual) => usual, labels: async ({ product }) => ({ data: shelves().find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
+  const kitchen = { asked: [], list: LIST, swaps: [], cook, rename: () => 'Renamed Bowl', recipe: (usual) => usual, coach: (usual) => usual, labels: async ({ product }) => ({ data: shelves().find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
   answer.stored.clear();
   answer.ai = (prompt) => {
     kitchen.asked.push(prompt);
     if (/"instructions"/.test(prompt)) {
       const [, name] = /recipe for "(.*?)" \(/.exec(prompt), foods = [...prompt.split('Ingredients:\n')[1].matchAll(/^- (.+)$/gm)].map(([, food]) => food).join(', ');
       const usual = { name: /That name doesn't fit/.test(prompt) ? kitchen.rename(name) : name, description: 'Nice', instructions: [`Cook ${foods} in 400ml water.`, 'Serve it.', 'Eat it.'], water: 400 };
-      return kitchen.recipe(usual);
+      return kitchen.recipe(usual, prompt);
+    }
+    if (/"ideas"/.test(prompt)) { // what can take a food's place
+      const ideas = [...(prompt.split('The ideas:\n')[1] || '').matchAll(/^(\d+)\. (.+)$/gm)].map(([, idea, name]) => ({ idea: Number(idea), name }));
+      return kitchen.coach({ does: 'The main part', ideas: ideas.map(({ idea, name }) => ({ idea, fit: 'close', changes: `Like ${name}`, how: '' })), more: [] }, prompt);
     }
     if (/"menu"/.test(prompt)) return { menu: EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list };
     if (/"swaps"/.test(prompt)) return { swaps: typeof kitchen.swaps === 'function' ? kitchen.swaps(prompt) : kitchen.swaps };
@@ -108,4 +112,4 @@ async function makePlan(formData = {}, nutritionalTargets = {}) {
   return { ...done.data, events, logs: events.filter(({ name }) => name === 'log_message').map(({ data }) => data) };
 }
 
-module.exports = { openKitchen, makePlan, LIST, SHELVES };
+module.exports = { openKitchen, makePlan, cook, LIST, SHELVES };

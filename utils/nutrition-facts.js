@@ -125,6 +125,16 @@ function weightsOf(item) {
   return { eaten: value, bought: toAsSold(item, value, quiet).grams_as_sold, measure: unit };
 }
 
+/** An item the way the app has it. food, amount, measure and bought are for adding up the nutrition: see web/src/helpers/nutrition.js */
+function itemForApp(item) {
+  const { eaten, bought, measure } = weightsOf(item), weight = (value) => Math.round(value * 10) / 10;
+  return {
+    key: item.key, qty: item.qty_value, unit: item.qty_unit, stateHint: item.stateHint,
+    food: item.normalizedKey, amount: weight(eaten), measure, ...(bought !== eaten && { bought: weight(bought) }),
+    ...(item.unitGrams && { each: item.unitGrams }), // eggs from another carton weigh something else
+  };
+}
+
 /** How much of an item there is, in what its facts are per 100 of. */
 function amountOf(item, facts) {
   const { eaten, bought, measure } = weightsOf(item), amount = facts.state === 'cooked' ? eaten : bought;
@@ -139,4 +149,4 @@ function macrosOf(item, facts) {
   return { p: facts.protein * grams / 100, f: facts.fat * grams / 100, c: facts.carbs * grams / 100, kcal: facts.kcal * grams / 100, grams };
 }
 
-module.exports = { tableFacts, readFacts, labelForApp, weightsOf, macrosOf };
+module.exports = { tableFacts, readFacts, labelForApp, weightsOf, itemForApp, macrosOf };

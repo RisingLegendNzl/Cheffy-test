@@ -331,6 +331,8 @@ async function fetchPriceData(store, query, page = 1, log = console.log) {
 // GET  ?store=&query=&page=  searches a store
 // GET  ?connections=1        how the stores' new APIs are doing, for Settings (utils/shop.js)
 // POST ?connect=Coles        tries one of them
+// POST ?swap=options         what can take an ingredient's place, and ?swap=make does it (utils/make-swap.js). They're here because
+//                            Vercel's free plan has room for twelve functions, and there are twelve.
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -338,6 +340,20 @@ module.exports = async (req, res) => {
 
     if (req.method === 'OPTIONS') {
         return res.status(200).send();
+    }
+
+    if (req.query?.swap) {
+        res.setHeader('Cache-Control', 'no-store');
+        if (req.method !== 'POST') return res.status(405).json({ message: 'Ask with POST.' });
+        const swapLog = (message, level = 'INFO', tag = 'SWAP') => { console.log(`[${level}] [${tag}] ${message}`); };
+        try {
+            const { swapOptions, makeSwap } = require('../utils/make-swap'); // not at the top: it needs fetchPriceData from here
+            return res.status(200).json(await (req.query.swap === 'make' ? makeSwap : swapOptions)(req.body || {}, { log: swapLog }));
+        } catch (error) {
+            if (error.isForUser) return res.status(error.status).json({ message: error.message });
+            swapLog(`${error.message} ${error.stack?.slice(0, 400)}`, 'ERROR');
+            return res.status(500).json({ message: "That didn't work, so nothing was changed. Please try again." });
+        }
     }
 
     if (req.query?.connections || req.query?.connect) {

@@ -106,6 +106,18 @@ const CHEF = `You are an expert chef who writes short, clear recipes for home co
 Answer with one line of JSON and nothing else:
 {"name":"...","description":"...","instructions":["...","..."],"water":160}`;
 
+const SWAP_COACH = `You are an expert chef. Someone wants one ingredient out of the dishes they've planned, and asks what can take its place. You judge a list of ideas for exactly these dishes.
+
+- First think of what the ingredient does there: is it the main protein, does it hold the dish together, make it creamy, or give it salt, sourness, sweetness, crunch or bulk? "does": that, in at most 8 plain words.
+- "fit": "close" when they'd hardly notice, "different" when it's good but another dish, and "no" when it ruins the dish: it falls apart, stays raw, splits the sauce or clashes with the rest. Be strict.
+- "changes": what changes in the taste and the texture, in at most 10 plain words: "Softer and milder, and it takes on the sauce".
+- "how": what to do differently while cooking, in at most 12 plain words, or "" when it's the same: "Press it dry and fry it golden first".
+- "more": only when you're asked for more ideas. Each is one food with the name it has in an ordinary supermarket here, never two together. "instead": how many grams of it do what 100g of the old one does.
+- Say nothing about health or nutrition. That isn't the question.
+
+Answer with one line of JSON and nothing else:
+{"does":"...","ideas":[{"idea":1,"fit":"close","changes":"...","how":"..."}],"more":[{"name":"...","fit":"different","changes":"...","how":"...","instead":100}]}`;
+
 const payload = (system, question, temperature) => ({
   contents: [{ parts: [{ text: question }] }],
   systemInstruction: { parts: [{ text: system }] },
@@ -209,4 +221,46 @@ function recipePrompt(meal, missing = [], formData = {}) {
   return payload(CHEF, `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
 }
 
-module.exports = { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn };
+/** An item of a plan the app has, the way describeItem() reads it. */
+const told = ({ key, qty, unit, stateHint }) => describeItem({ key, qty_value: qty, qty_unit: unit, stateHint });
+
+/**
+ * Asks how well foods can take another one's place.
+ * @param {object} ask
+ * @param {string} ask.food - The one that has to go
+ * @param {object[]} ask.meals - The dishes it's in, with their items the way the app has them
+ * @param {string[]} ask.ideas
+ * @param {number} ask.more - How many other ideas are welcome
+ * @param {object} ask.needs - What they can't eat: { diet, allergies, avoid }
+ */
+function swapCoachPrompt({ food, meals, ideas, more, needs }) {
+  return payload(SWAP_COACH, [
+    `The ingredient: ${food}.`,
+    `The dishes:\n${meals.map(({ name, type, items, instructions }, i) => `${i + 1}. "${name}" (${type}): ${items.map(told).join(', ')}.${i === 0 && instructions?.length ? ` Steps: ${instructions.join(' ')}` : ''}`).join('\n')}`,
+    describeNeeds(needsIn(needs)),
+    ideas.length > 0 && `The ideas:\n${ideas.map((name, i) => `${i + 1}. ${name}`).join('\n')}`,
+    more > 0 ? `Give up to ${more} more ideas${ideas.length > 0 ? ' that aren\'t in the list' : ''}, only ones that work well.` : 'No more ideas are needed.',
+  ].filter(Boolean).join('\n'), 0.3);
+}
+
+/**
+ * Asks for a recipe again after one of its foods was replaced.
+ * @param {object} meal - With its new items, the way the app has them, and the steps it had
+ * @param {{ from: string, to: string, how?: string }} swap - how: what's known about cooking with the new one
+ * @param {string[]} [missing] - What the name says that isn't in it anymore
+ * @param {string[]} [problems] - What was wrong with the last try
+ */
+function swapRecipePrompt(meal, { from, to, how }, { missing = [], problems = [], needs } = {}) {
+  const cannot = describeNeeds(needsIn(needs));
+  return payload(CHEF, [
+    `Write the recipe for "${meal.name}" (${meal.type}, 1 serving) again, now with ${to} instead of ${from}.`,
+    `Keep the dish and its steps as far as they still fit. Change what's different with ${to}: the cutting, the times, the order, and how to tell it's done.${how ? ` ${how}.` : ''} Don't mention ${from}, or that it was replaced.`,
+    missing.length > 0 && `That name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one that's close to it.`,
+    cannot && `${cannot} So don't mention any of that, not even as an option.`,
+    problems.length > 0 && `Your last try couldn't be used: ${problems.join('; ')}.`,
+    `The steps it had:\n${(meal.instructions || []).map((step, i) => `${i + 1}. ${step}`).join('\n')}`,
+    `Ingredients:\n${meal.items.map((item) => `- ${told(item)}`).join('\n')}`,
+  ].filter(Boolean).join('\n'), 0.3);
+}
+
+module.exports = { swapCoachPrompt, swapRecipePrompt, weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn };

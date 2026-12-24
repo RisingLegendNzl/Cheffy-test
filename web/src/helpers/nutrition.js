@@ -94,23 +94,29 @@ export function addUp(items, results) {
   return { rows: [...rows.values()].map(({ by, ...row }) => ({ ...row, from: by.size })).sort((a, b) => place(a) - place(b)), parts, foods: foods.size };
 }
 
+/** A meal with what its items come to. The same meal when that isn't known, or didn't change. */
+export function mealAddedUp(meal, results) {
+  const sum = addUp(meal?.items, results);
+  if (!sum) return meal;
+  const total = (kind) => Math.round(sum.parts.reduce((all, part) => all + part[kind], 0));
+  const next = { ...meal, subtotal_kcal: total('kcal'), subtotal_protein: total('protein'), subtotal_fat: total('fat'), subtotal_carbs: total('carbs') };
+  return ['subtotal_kcal', 'subtotal_protein', 'subtotal_fat', 'subtotal_carbs'].every((kind) => next[kind] === meal[kind]) ? meal : next;
+}
+
+/** A day with these meals, and what they come to together. */
+export function dayWith(day, meals) {
+  const sumOf = (kind) => meals.reduce((all, meal) => all + (meal?.[kind] || 0), 0);
+  return { ...day, meals, totals: { ...day.totals, calories: sumOf('subtotal_kcal'), protein: sumOf('subtotal_protein'), fat: sumOf('subtotal_fat'), carbs: sumOf('subtotal_carbs') } };
+}
+
 /** A day's meals after another product was picked for a food. The portions stay as they are. */
 export function withNewNutrition(mealPlan, results, food) {
   let meals = 0;
   const plan = (mealPlan || []).map((day) => {
-    let changed = false;
-    const dayMeals = (day?.meals || []).map((meal) => {
-      const sum = meal?.items?.some((item) => item?.food === food) && addUp(meal.items, results);
-      if (!sum) return meal;
-      const total = (kind) => Math.round(sum.parts.reduce((all, part) => all + part[kind], 0));
-      const next = { ...meal, subtotal_kcal: total('kcal'), subtotal_protein: total('protein'), subtotal_fat: total('fat'), subtotal_carbs: total('carbs') };
-      if (['subtotal_kcal', 'subtotal_protein', 'subtotal_fat', 'subtotal_carbs'].every((kind) => next[kind] === meal[kind])) return meal;
-      changed = true; meals += 1;
-      return next;
-    });
-    if (!changed) return day;
-    const sumOf = (kind) => dayMeals.reduce((all, meal) => all + (meal?.[kind] || 0), 0);
-    return { ...day, meals: dayMeals, totals: { ...day.totals, calories: sumOf('subtotal_kcal'), protein: sumOf('subtotal_protein'), fat: sumOf('subtotal_fat'), carbs: sumOf('subtotal_carbs') } };
+    const before = day?.meals || [], after = before.map((meal) => (meal?.items?.some((item) => item?.food === food) ? mealAddedUp(meal, results) : meal));
+    const changed = after.filter((meal, i) => meal !== before[i]).length;
+    meals += changed;
+    return changed > 0 ? dayWith(day, after) : day;
   });
   return { plan, meals };
 }
