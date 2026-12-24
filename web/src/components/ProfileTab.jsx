@@ -8,6 +8,7 @@ import { CheffyScale } from '../prep/scale';
 import { Shelves, Tape, Ticket, Tub } from '../prep/pieces';
 import { PlanNutrition } from './Nutrition';
 import { MissingLabels } from './MissingLabels';
+import { PlanFocus } from './PlanFocus';
 
 // formData stores kg whichever units the user picked
 const formatWeight = (weightKg, units) => {
@@ -21,7 +22,7 @@ const MACROS = [
   { key: 'carbs', label: 'Carbs', drawing: 'rice', kcal: 4 },
 ];
 
-const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, onEditProfile, onSeeMeals, onReadLabel }) => {
+const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, about, onEditProfile, onSeeMeals, onReadLabel }) => {
   const planDays = mealPlan?.length || 0;
   const hasPlan = planDays > 0;
   const calories = Math.round(nutritionalTargets?.calories || 0);
@@ -77,6 +78,7 @@ const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, onEditPro
       <MissingLabels results={results} onReadLabel={onReadLabel} />
 
       <PlanNutrition mealPlan={mealPlan} results={results} targets={nutritionalTargets} />
+      <PlanFocus about={about} mealPlan={mealPlan} results={results} />
 
       <section className="ps-aisle">
         <h2 className="ps-aisle-tab"><Tape size={18} turn={1}>About you</Tape></h2>

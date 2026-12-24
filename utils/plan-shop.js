@@ -99,8 +99,8 @@ async function closestTo(food, { foods, days, size, mealKcal, ownKey, limits, is
   for (const option of close) { const there = onList(option.name); if (there) return { food: there.food, option, isNew: false }; }
   for (const option of close.slice(0, TRIES)) {
     if (isLate()) return null;
-    const table = await tableFacts(option.name), amount = amountInstead(food, option, table), { role, days: on, asked } = food;
-    const next = { role, days: on, ...(asked && { asked }), name: option.name, key: ownKey(option.name), table, usual: null, atHome: false, ...needsOf({ key: option.name, role, amount, asked }, { facts: table, days, mealKcal, perDay: size.perDay }), amount };
+    const table = await tableFacts(option.name), amount = amountInstead(food, option, table), { role, days: on, asked, focus } = food;
+    const next = { role, days: on, ...(asked && { asked }), ...(focus && { focus }), name: option.name, key: ownKey(option.name), table, usual: null, atHome: false, ...needsOf({ key: option.name, role, amount, asked }, { facts: table, days, mealKcal, perDay: size.perDay }), amount };
     const [search] = addSearchTerms([{ originalIngredient: next.name, normalizedKey: next.key, requested_total_g: next.want, requested_unit: next.unit, stateHint: table.state === 'dry' ? 'dry' : 'as_pack', dayRefs: [1] }], store);
     await findFood(next, search, about);
     if (next.steps.length > 0) return { food: next, option, isNew: true };
@@ -115,7 +115,7 @@ function withoutTwins(foods) {
     const url = food.steps[0]?.product?.url, first = url && known.get(url);
     if (!first) { if (url) known.set(url, food); return true; }
     first.want = Math.min(first.most, first.want + food.want);
-    first.asked = first.asked || food.asked;
+    if (food.asked && (!first.asked || first.focus)) Object.assign(first, { asked: true, focus: food.focus });
     first.days = [...new Set([...first.days, ...food.days])].sort((a, b) => a - b);
     return false;
   });
@@ -135,7 +135,8 @@ function withoutTwins(foods) {
  *   foods: { key, name, role, unit, days, table, per, amount: planned for all days, there: how much is bought, product, products,
  *     cost, steps, ... }
  *   needed: the least the calories and macros take. Null when these foods can't reach them (reached: false).
- *   leftOut: important foods that cost too much. notThere: foods the shop doesn't have. asked: what they asked for and gets.
+ *   leftOut: important foods that cost too much. notThere: foods the shop doesn't have. asked: what they asked for and gets, without
+ *     what only the focus of their menu asks for (utils/focus.js).
  *   noNumbers: foods nobody has the nutrition of, not the label and not Cheffy's table. They're only used when they were asked for.
  *   standIns: [{ food, instead, changes }] foods the shop doesn't have, with what's in the plan for them.
  *   unsure: [{ food, say }] foods no product was found for that's sure to be without something they can't have.
@@ -171,7 +172,7 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
     if (isNew) foods = foods.map((one) => (one === food ? instead : one));
     else {
       foods = foods.filter((one) => one !== food);
-      Object.assign(instead, { days: [...new Set([...instead.days, ...food.days])].sort((a, b) => a - b), want: Math.min(instead.most, instead.want + amountInstead(food, option, instead.table)), ...(food.asked && { asked: true }) });
+      Object.assign(instead, { days: [...new Set([...instead.days, ...food.days])].sort((a, b) => a - b), want: Math.min(instead.most, instead.want + amountInstead(food, option, instead.table)), ...(food.asked && !instead.asked && { asked: true, focus: food.focus }) });
     }
     instead.insteadOf = instead.insteadOf || food.name;
     standIns.push({ food: food.name, instead: instead.name, changes: option.like });
@@ -231,7 +232,7 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
     leftOut: choices.filter(({ key, steps }, place) => place < mostFoods && steps.length > 0 && !inShop.has(key)).map(({ name }) => name),
     notThere: isShut ? [] : without.map(({ name }) => name).filter((name) => !inPlace.some(({ food }) => food === name)),
     standIns: inPlace,
-    asked: kept.filter((food) => food.asked).map(({ name, insteadOf }) => insteadOf || name),
+    asked: kept.filter((food) => food.asked && !food.focus).map(({ name, insteadOf }) => insteadOf || name),
     noNumbers: noNumbers.filter((food) => !food.asked).map(({ name }) => name),
     unsure: foods.filter(({ ruledOut }) => ruledOut).map(({ name, ruledOut }) => ({ food: name, say: ruledOut.say })),
   };

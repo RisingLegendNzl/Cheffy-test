@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Field } from '../../prep/form';
 import { needsSaid } from '../../helpers/needs';
+import { focusSaid } from '../../helpers/focus';
 
 const INSPIRATION_EXAMPLES = [
   'Mediterranean — grilled halloumi, lemon herb chicken, falafel bowls',
@@ -21,7 +22,7 @@ const IDEAS = [
   { label: 'Clean and lean', value: 'Clean high-protein — grilled salmon, chicken stir-fry, fresh bowls' },
 ];
 
-const MealInspirationStep = ({ formData, onChange, onSetNeeds }) => {
+const MealInspirationStep = ({ formData, onChange, onSetNeeds, onSetFocus }) => {
   const [example] = useState(() => INSPIRATION_EXAMPLES[Math.floor(Math.random() * INSPIRATION_EXAMPLES.length)]);
   const setCuisine = (value) => onChange({ target: { name: 'cuisine', value } });
   const hasValue = Boolean(formData.cuisine && formData.cuisine.trim());
@@ -37,6 +38,13 @@ const MealInspirationStep = ({ formData, onChange, onSetNeeds }) => {
         <div className="ps-note" role="status">
           You mention {said}. Set that under Diet &amp; Allergies, and Cheffy checks every food and label for it.
           <div><button type="button" className="ps-btn is-plain" onClick={onSetNeeds}>Set it there</button></div>
+        </div>
+      )}
+
+      {focusSaid(formData.cuisine, formData) && (
+        <div className="ps-note" role="status">
+          There's a libido-focused menu for that, under Preferences.
+          <div><button type="button" className="ps-btn is-plain" onClick={onSetFocus}>Choose it there</button></div>
         </div>
       )}
 

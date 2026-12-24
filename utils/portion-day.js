@@ -26,7 +26,7 @@ const rounded = ({ p, f, c, kcal }) => ({ calories: Math.round(kcal), protein: M
  * @param {object} options
  * @param {Map<string, object>} options.facts - What each food comes to, by its normalised name
  * @param {object} options.targets - The day's { calories, protein, fat, carbs }
- * @param {{ main: object, snack: object }} options.perMeal - The same for one main meal and one snack
+ * @param {{ main: object, snack: object, dinner?: object }} options.perMeal - The same for one main meal and one snack, and for a lighter dinner
  * @param {(item: object) => number} [options.mostOf] - The most there is of an item, in its own unit
  * @returns {{ dayNumber: number, meals: object[], totals: object, validation: object, debug: object }}
  */
@@ -35,7 +35,7 @@ function portionDay(dayNumber, chosen, { facts, targets, perMeal, log, mostOf })
   const macros = (item) => macrosOf(item, factsOf(item));
 
   // Each meal's share of the day, for however many meals there turned out to be
-  const targetFor = (meal) => (isSnack(meal) && perMeal.snack.calories > 0 ? perMeal.snack : perMeal.main);
+  const targetFor = (meal) => (isSnack(meal) && perMeal.snack.calories > 0 ? perMeal.snack : perMeal.dinner && /dinner/i.test(meal.type || '') ? perMeal.dinner : perMeal.main);
   const share = targets.calories / chosen.reduce((sum, meal) => sum + targetFor(meal).calories, 0);
   const meals = fitPortions({ meals: chosen, targets, mealCalories: (meal) => targetFor(meal).calories * share, macrosOf: macros, gramsOf, mostOf });
 

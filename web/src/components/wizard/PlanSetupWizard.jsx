@@ -190,7 +190,7 @@ const PlanSetupWizard = ({
         );
       case 'inspiration':
         return (
-          <MealInspirationStep formData={formData} onChange={handleFieldChange} onSetNeeds={() => goToStep(WIZARD_STEPS.findIndex(({ id }) => id === 'needs'))} />
+          <MealInspirationStep formData={formData} onChange={handleFieldChange} onSetNeeds={() => goToStep(WIZARD_STEPS.findIndex(({ id }) => id === 'needs'))} onSetFocus={() => goToStep(WIZARD_STEPS.findIndex(({ id }) => id === 'preferences'))} />
         );
       case 'review':
         return <ReviewStep formData={formData} measurementUnits={measurementUnits} />;

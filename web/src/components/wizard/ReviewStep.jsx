@@ -3,6 +3,7 @@ import React from 'react';
 import MacroPreviewCard from './MacroPreviewCard';
 import { budgetFor } from '../../helpers/budget';
 import { ALLERGIES, DIETS } from '../../helpers/needs';
+import { focusName, isAdult } from '../../helpers/focus';
 
 // Human-readable label maps
 const ACTIVITY_LABELS = {
@@ -90,6 +91,7 @@ const ReviewStep = ({ formData, measurementUnits = 'metric' }) => (
         ['Budget', budgetText(formData)],
         ...(formData.pantry?.trim() ? [['At home', formData.pantry.trim()]] : []),
         ['Variety', formData.mealVariety],
+        ...(isAdult(formData) && focusName(formData) ? [['Menu focus', focusName(formData).replace(/^./, (letter) => letter.toUpperCase())]] : []),
       ]}
     />
     {formData.cuisine && formData.cuisine.trim() && (

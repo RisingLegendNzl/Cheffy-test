@@ -436,6 +436,7 @@ const handleEditProfileClean = useCallback(() => {
                                         nutritionalTargets={nutritionalTargets}
                                         mealPlan={mealPlan}
                                         results={results}
+                                        about={about}
                                         onEditProfile={() => setIsMenuOpen(true)}
                                         onSeeMeals={() => handleTabChange('meals')}
                                         onReadLabel={handleReadLabel}

@@ -2,7 +2,7 @@
  * utils/recipe-writer.js
  * =======================
  * Has an AI write the recipe for a meal, and checks it: every food in it is in the meal and the other way around, the water is
- * measured, no raw meat is washed, and there's nothing in it that someone can't have.
+ * measured, no raw meat is washed, and there's nothing in it that someone can't have, and no promise about their health.
  */
 
 'use strict';
@@ -13,6 +13,7 @@ const { recipePrompt, swapRecipePrompt } = require('./plan-prompts');
 const { notInIt, plainName, recipeProblems, wordsLeftOf, saidIn } = require('./dish-check');
 const { waterIn, withoutWashedMeat } = require('./recipe-steps');
 const { needsIn, notAllowed } = require('./food-needs');
+const { withoutClaims } = require('./claims');
 const { inTurns } = require('./in-turns');
 
 const SECOND = 1000;
@@ -35,6 +36,12 @@ function offLimits({ name, description, instructions }, items, limits) {
     const text = [name, description, ...instructions].join(' ');
     return [...notInIt(text, items, { isSteps: true }).filter(word => notAllowed(word, limits)), ...limits.avoid.filter(({ pattern }) => pattern.test(text)).map(({ said }) => said)];
 }
+
+/** The words of a recipe without promises about anybody's health. */
+const honest = ({ description, instructions }) => {
+    const steps = withoutWashedMeat(instructions).map(step => withoutClaims(step, { isText: true })).filter(Boolean); // when both models said to wash it, it still isn't
+    return { description: withoutClaims(description, { isText: true }), instructions: steps.length > 0 ? steps : NO_RECIPE.instructions };
+};
 
 /** Gives a function that writes the recipe for a meal, and puts it on the meal. A meal without one still counts. */
 function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpAt }) {
@@ -62,12 +69,11 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
             });
         } else log(`No time left for the recipe for "${meal.name}"`, 'WARN', 'LLM_CHEF');
         if (missing.length > 0) {
-            const name = typeof recipe.name === 'string' ? recipe.name.trim() : '', next = name && notInIt(name, meal.items).length === 0 ? name : plainName(meal.items);
+            const name = typeof recipe.name === 'string' ? withoutClaims(recipe.name) : '', next = name && notInIt(name, meal.items).length === 0 ? name : plainName(meal.items);
             log(`"${meal.name}" has no ${missing.join(' or ')}, so it's called "${next}"`, 'INFO', 'LLM_CHEF');
             meal.name = next;
         }
-        meal.description = recipe.description;
-        meal.instructions = withoutWashedMeat(recipe.instructions); // when both models said to, it still isn't
+        Object.assign(meal, honest(recipe));
         const water = waterIn(recipe);
         if (water > 0) meal.water = water; // in ml. It's in the recipe, but nobody shops for it.
         done += 1;
@@ -105,7 +111,7 @@ async function rewriteRecipe(meal, { from, to, how, needs, models, log }) {
         }).catch((error) => { log(`No recipe for "${meal.name}" with ${to}: ${error.message}`, 'WARN', 'LLM_CHEF'); return null; });
         if (recipe) {
             const water = waterIn(recipe);
-            return { name: missing.length > 0 ? recipe.name.trim() : meal.name, description: recipe.description, instructions: withoutWashedMeat(recipe.instructions), ...(water > 0 && { water }) };
+            return { name: (missing.length > 0 && withoutClaims(recipe.name)) || meal.name, ...honest(recipe), ...(water > 0 && { water }) };
         }
     }
     return null;

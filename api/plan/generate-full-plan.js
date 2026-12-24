@@ -18,9 +18,12 @@ const { modelsFor } = require('../../utils/llm-provider.js');
 const { askAI } = require('../../utils/ask-ai');
 const { budgetFor, shopSizeFor } = require('../../utils/budget');
 const { weekPrompt, swapPrompt, mealPlanPrompt, mealsFor } = require('../../utils/plan-prompts');
-const { tidyWeek, withStaples, matcherFor } = require('../../utils/week-list');
+const { tidyWeek, withStaples, matcherFor, atHomeIn } = require('../../utils/week-list');
 const { fillShop, foodsPerDay, stepsWith, stepFor, whyNot } = require('../../utils/plan-shop');
 const { needsIn } = require('../../utils/food-needs');
+const { focusIn, withFocus } = require('../../utils/focus');
+const { withoutClaims } = require('../../utils/claims');
+const { plainName } = require('../../utils/dish-check');
 const { recipeWriter } = require('../../utils/recipe-writer');
 const { offersFor, chosenSwaps } = require('../../utils/swaps');
 const { fitWeek, billFor, goesWith } = require('../../utils/fit-week');
@@ -264,17 +267,19 @@ function createLogger(run_id, responseStream = null) {
 // STEPS
 // ============================================================================
 
-/** What one main meal and one snack should come to. Three meals share the day equally, and snacks are smaller. */
-function targetsPerMeal(targets, occasions) {
+const LIGHTER = 0.25; // of a dinner, which breakfast and lunch get
+
+/** What one main meal and one snack should come to. Three meals share the day equally, and snacks are smaller. isLight: so is dinner */
+function targetsPerMeal(targets, occasions, { isLight = false } = {}) {
     const [main, snack] = occasions >= 5 ? [0.25, 0.125] : occasions === 4 ? [0.28, 0.16] : [1 / 3, 0];
     const part = (share) => Object.fromEntries(['calories', 'protein', 'fat', 'carbs'].map(kind => [kind, targets[kind] * share]));
-    return { main: part(main), snack: part(snack) };
+    return isLight ? { main: part(main * (1 + LIGHTER / 2)), snack: part(snack), dinner: part(main * (1 - LIGHTER)) } : { main: part(main), snack: part(snack) };
 }
 
 const failed = (message) => Object.assign(new Error(message), { code: "PLAN_INVALID" });
 
 /** Asks for the dishes and the shopping list for all days together, and puts the answer in order. */
-async function writeList({ days, formData, targets, size, limits, models, log }) {
+async function writeList({ days, formData, targets, size, limits, focus, models, log }) {
     const meals = mealsFor(parseInt(formData.eatingOccasions, 10)).length, tidy = (answer) => tidyWeek(answer, { days, meals, pantry: formData.pantry, cuisine: formData.cuisine, limits });
     let short = null; // a list that's too short, better than none if that's all there is
     const answer = await askAI({
@@ -290,7 +295,7 @@ async function writeList({ days, formData, targets, size, limits, models, log })
         log(`The shopping list couldn't be written: ${error.message}`, 'CRITICAL', 'LLM');
         throw failed("The AI couldn't write the shopping list. Please try again in a minute.");
     });
-    return withStaples(tidy(answer), { days, pantry: formData.pantry, limits });
+    return withStaples(withFocus(tidy(answer), { focus, limits, formData, days, isAtHome: atHomeIn(formData.pantry) }), { days, pantry: formData.pantry, limits });
 }
 
 /** A meal with only what's in the shop, each food once. Counts the items in all, and the ones the AI made up. */
@@ -348,7 +353,11 @@ async function chooseMeals(day, { days, formData, targets, perMeal, foods, findF
     const { meals, names, forgotten } = usable(answer);
     forgotten.forEach(food => putIn(meals, food));
     if (names.length > 0) log(`Day ${day}: left out what isn't in the shop: ${names.join(', ')}`, 'WARN', 'LLM');
-    meals.forEach(meal => meal.items.forEach(item => normalizeStateHintForItem(item, log)));
+    for (const meal of meals) {
+        meal.items.forEach(item => normalizeStateHintForItem(item, log));
+        const name = withoutClaims(meal.name); // "Heart-Healthy Salmon Bowl" is a salmon bowl
+        if (name !== meal.name) meal.name = name.includes(' ') ? name : plainName(meal.items);
+    }
     return meals;
 }
 
@@ -485,8 +494,9 @@ module.exports = async (request, response) => {
 
         const days = Math.min(7, Math.max(1, parseInt(formData.days, 10) || 7));
         const models = modelsFor(preferredModel, log);
-        const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3);
         const limits = needsIn(formData); // what they can't have
+        const focus = focusIn(formData); // what the menu is about, if anything
+        const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3, focus);
         const budget = budgetFor(formData.costPriority, days), size = shopSizeFor(formData.costPriority, { variety: formData.mealVariety, days });
         log(`Planning ${days} days on the ${budget.tier} budget ($${budget.from} to $${budget.to}) with ${models.join(', then ')}. Run ${run_id}`, 'INFO', 'SYSTEM');
 
@@ -497,7 +507,7 @@ module.exports = async (request, response) => {
 
         // 1. One shop for all days
         const { menu, filled } = await phase('market', `Writing your shopping list for ${store}...`, async () => {
-            const { menu: dishes, foods: listed } = await writeList({ days, formData, targets, size, limits, models, log });
+            const { menu: dishes, foods: listed } = await writeList({ days, formData, targets, size, limits, focus, models, log });
             giveUpAt = Math.min(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME);
             return { menu: dishes, filled: await fillShop({ listed, days, size, targets, mealKcal: perMeal.main.calories, store, shop, ready, isLate, log, sendEvent, limits }) };
         });
@@ -582,6 +592,7 @@ module.exports = async (request, response) => {
                     diet: limits.diet, allergies: limits.allergies, avoid: limits.avoid.map(({ said }) => said), without: limits.kinds.map(({ id }) => id),
                     notUsed: askedButNot(formData.cuisine, finalFoods.map(({ normalizedKey }) => ({ key: foods.get(normalizedKey).name })), limits), unsure: filled.unsure,
                 } : null,
+                focus: focus.any ? { id: focus.id, parts: focus.parts } : null, // see web/src/helpers/focus.js
             },
             macroDebug: { days: dayPlans.map(day => day.debug), summary: summaryOf(dayPlans) }
         }));

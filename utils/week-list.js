@@ -13,6 +13,7 @@ const { plateFor } = require('./fit-portions');
 const { macrosOf } = require('./nutrition-facts');
 const { markAsked } = require('./asked-for');
 const { notAllowed } = require('./food-needs');
+const { withoutClaims } = require('./claims');
 
 const ROLES = ['protein', 'carbs', 'veg', 'fruit', 'dairy', 'fat', 'flavour'];
 // When the AI has another word for it: by the part of the shop it's in, as in utils/search-terms.js
@@ -65,7 +66,7 @@ function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
       known.days = every.filter((day) => known.days.includes(day) || on.includes(day));
     } else foods.set(same, { key, role: ROLES.includes(row.role) ? row.role : USUAL_ROLE[kind] || 'flavour', amount, days: on, usual: usualPack(row), atHome: isAtHome(key), asked: row.asked === true });
   }
-  const menu = every.map((day) => (Array.isArray(answer?.menu?.[day - 1]) ? answer.menu[day - 1] : []).filter((name) => typeof name === 'string' && name.trim()).slice(0, meals));
+  const menu = every.map((day) => (Array.isArray(answer?.menu?.[day - 1]) ? answer.menu[day - 1] : []).filter((name) => typeof name === 'string' && name.trim()).map((name) => withoutClaims(name) || name).slice(0, meals));
   return { menu, foods: markAsked([...foods.values()], cuisine) };
 }
 

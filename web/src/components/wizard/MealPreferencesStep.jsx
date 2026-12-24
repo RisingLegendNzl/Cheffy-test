@@ -2,7 +2,26 @@
 import React from 'react';
 import { Field, Select } from '../../prep/form';
 import { budgetHint, budgetOptions } from '../../helpers/budget';
+import { FOCUS_OPTIONS, FOCUS_PARTS, MOST_PARTS, flipPart, focusHint, isAdult } from '../../helpers/focus';
 import DayPicker from './DayPicker';
+
+/** What the menu is about, for adults. Their own mix has up to three things. */
+const Focus = ({ formData: { focus = '', focusParts = [] }, onChange }) => (
+  <>
+    <Select label="Libido-focused menu" name="focus" value={focus} onChange={onChange} options={FOCUS_OPTIONS} hint={focusHint(focus, focusParts).map((text) => <span key={text} className="ps-hint-part">{text}</span>)} />
+    {focus === 'own' && (
+      <div role="group" aria-labelledby="focus-parts">
+        <p className="ps-legend" id="focus-parts">Your mix <span className="ps-field-optional">({focusParts.length} of {MOST_PARTS})</span></p>
+        <div className="ps-choices" style={{ justifyContent: 'flex-start' }}>
+          {FOCUS_PARTS.map(({ id, label }) => {
+            const isOn = focusParts.includes(id);
+            return <button key={id} type="button" className="ps-choice" aria-pressed={isOn} disabled={!isOn && focusParts.length >= MOST_PARTS} onClick={() => onChange({ target: { name: 'focusParts', value: flipPart(focusParts, id) } })}>{label}</button>;
+          })}
+        </div>
+      </div>
+    )}
+  </>
+);
 
 const MealPreferencesStep = ({ formData, onChange }) => (
   <div className="ps-form">
@@ -55,6 +74,8 @@ const MealPreferencesStep = ({ formData, onChange }) => (
         { value: 'Low Repetition', label: 'Rarely repeat a meal' },
       ]}
     />
+
+    {isAdult(formData) && <Focus formData={formData} onChange={onChange} />}
   </div>
 );
 

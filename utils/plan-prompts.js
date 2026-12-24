@@ -11,6 +11,8 @@
 const { describeItem } = require('./amounts');
 const { budgetFor, shopSizeFor } = require('./budget');
 const { needsIn, describeNeeds } = require('./food-needs');
+const { focusIn, describeFocus } = require('./focus');
+const { withoutPrivate } = require('./claims');
 
 const MEALS = {
   3: ['Breakfast', 'Lunch', 'Dinner'],
@@ -146,14 +148,15 @@ const seasonOn = (date) => { const month = date.getUTCMonth(); return `${MONTHS[
  * @param {{ days: number, formData: object, targets: object, now?: Date }} ask - targets: a day's { calories, protein, fat, carbs }
  */
 function weekPrompt({ days, formData, targets, now = new Date() }) {
-  const { store, costPriority, mealVariety, cuisine, pantry } = formData, { from } = budgetFor(costPriority, days);
+  const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), { from } = budgetFor(costPriority, days);
   const { wished, flavours, aim } = shopSizeFor(costPriority, { variety: mealVariety, days });
   const all = Object.fromEntries(Object.entries(targets).map(([kind, value]) => [kind, value * days]));
   return payload(SHOPPER, [
     `${days === 1 ? '1 day' : `${days} days`}, with these meals: ${mealsFor(parseInt(formData.eatingOccasions, 10)).join(', ')}.`,
     `Each day: ${amounts(targets)}.${days > 1 ? ` All ${days} days: ${amounts(all)}.` : ''}`,
     describeNeeds(needsIn(formData)),
-    cuisine?.trim() && `They ask for: ${cuisine.trim()}`,
+    cuisine && `They ask for: ${cuisine}`,
+    describeFocus(focusIn(formData), { limits: needsIn(formData), formData, days }),
     pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits. Put that on the list too, with "home":true.`,
     `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. The whole shop should come to about $${Math.round(aim || from)}.`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
@@ -195,24 +198,25 @@ function onTheList({ key, amount, unit, good }) {
  * @param {number} ask.days
  * @param {object} ask.formData
  * @param {object} ask.targets - The day's { calories, protein, fat, carbs }
- * @param {{ main: object, snack: object }} ask.perMeal - The same for one main meal and one snack
+ * @param {{ main: object, snack: object, dinner?: object }} ask.perMeal - The same for one main meal and one snack, and for a lighter dinner
  * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit, asked, good }]. good: see goodFor() in utils/nutrients.js
  * @param {string[]} [ask.dishes] - What the menu has for the day
  */
 function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes = [] }) {
-  const { mealVariety, cuisine } = formData, meals = mealsFor(parseInt(formData.eatingOccasions, 10));
+  const { mealVariety } = formData, cuisine = withoutPrivate(formData.cuisine), meals = mealsFor(parseInt(formData.eatingOccasions, 10));
   const flavours = foods.filter(({ role }) => role === 'flavour'), main = foods.filter((food) => !flavours.includes(food)), asked = foods.filter((food) => food.asked);
   return payload(MEAL_PLANNER, [
     `Meals: ${meals.join(', ')}.`,
     `The day: ${amounts(targets)}.`,
-    `Each main meal: about ${amounts(perMeal.main)}.`,
+    `Each main meal: about ${amounts(perMeal.main)}.${perMeal.dinner ? ` Dinner is lighter: about ${amounts(perMeal.dinner)}.` : ''}`,
     meals.includes('Snack') && `Each snack: about ${amounts(perMeal.snack)}.`,
     `The foods for the day:\n${main.map(onTheList).join('\n')}`,
     flavours.length > 0 && `For flavour, as much as a dish needs: ${flavours.map(({ key }) => key).join(', ')}.`,
     asked.length > 0 && `They asked for ${asked.map(({ key }) => key).join(', ')}, so each of those has to be in a meal today, in a proper portion.`,
     describeNeeds(needsIn(formData)),
+    describeFocus(focusIn(formData), { limits: needsIn(formData), formData, days, isDay: true }),
     dishes.length > 0 && `The dishes they chose: ${dishes.map((dish, i) => `${meals[i]}: ${dish}`).join('; ')}. Keep to these as far as the foods allow, and change what they don't.`,
-    cuisine?.trim() && `They feel like eating: ${cuisine.trim()}`,
+    cuisine && `They feel like eating: ${cuisine}`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
     `For: ${aboutThem(formData)}.`,
     days > 1 && `This is day ${day} of ${days}.`,
