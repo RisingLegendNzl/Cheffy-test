@@ -96,7 +96,8 @@ const PLACE = 20;        // dollars a place on the list is worth, between the fi
 const JARS = 2;          // seasonings that are bought at least, however many there are at home
 const PROPER = 0.75, ON_THE_SIDE = 0.3; // of a portion, for a dish that's about a food and for one that has it on the side
 // What a food is worth to the dishes on the menu, where 1 is a whole dish
-const A_SIDE = 0.3;      // what a dish loses without its vegetable, or something on top
+const A_SIDE = 0.2;      // what a dish loses without its vegetable, or something on top
+const ITS_SIDE = 0.4;    // when that's in its name
 const A_TASTE = 0.08;    // without one of its seasonings
 const ITS_NAME = 0.2;    // when that's in its name
 const LAST_TASTE = 0.3;  // and when it has too few of those left
@@ -124,7 +125,7 @@ const JAR_LOYALTY = 2;   // the first seasonings are in most dishes, so with the
  * @param {number} ask.fewestFlavours   the first to go, and what's left is a pile of plain food. There's no limit to what's at home, and
  *   what's there counts for the fewest, but not for all of them: dried herbs don't make up for garlic and lemon.
  * @param {number} ask.loyalty - How much a food's place on the list counts next to its price
- * @param {{ id?: string, kind?: string, needs: { key: string, makesIt: boolean }[], tastes?: string[], named?: string[], fewest?: number, weight: number, isSpare?: boolean }[]} [ask.dishes]
+ * @param {{ id?: string, kind?: string, needs: { key: string, makesIt: boolean, isNamed?: boolean }[], tastes?: string[], named?: string[], fewest?: number, weight: number, isSpare?: boolean }[]} [ask.dishes]
  *   What each dish on the menu can't do without, and what it's seasoned with: fewest of those at least, and the named ones are in its
  *   name. makesIt: see utils/mend-menu.js. Salmon with potatoes isn't a dish anymore without the salmon, so one dish goes as a whole
  *   before three of them lose something. id: the same for a dish that's there twice. kind: only a breakfast can take a breakfast's
@@ -150,7 +151,7 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, mostFla
 
   // Each dish as places in foods, for what the shop is worth to the menu
   const at = (key) => foods.findIndex((food) => food.key === key);
-  const menu = dishes.map(({ id, kind = 'main', needs, tastes = [], named = [], fewest = 1, weight: counts, isSpare = false }, n) => ({ id: id ?? n, kind, counts, isSpare, fewest, parts: needs.map(({ key, makesIt }) => ({ i: at(key), makesIt })), tastes: tastes.map(at).filter((i) => i >= 0), named: named.map(at).filter((i) => i >= 0) }));
+  const menu = dishes.map(({ id, kind = 'main', needs, tastes = [], named = [], fewest = 1, weight: counts, isSpare = false }, n) => ({ id: id ?? n, kind, counts, isSpare, fewest, parts: needs.map(({ key, ...part }) => ({ i: at(key), ...part })), tastes: tastes.map(at).filter((i) => i >= 0), named: named.map(at).filter((i) => i >= 0) }));
   const inDishes = new Set(menu.flatMap(({ parts, tastes }) => [...parts.map(({ i }) => i), ...tastes]));
   const goesAlong = foods.map((food, i) => (inDishes.has(i) || isFlavour(food) ? 0 : A_PART * (food.days?.length || 0)));
   const wholeWith = (levels) => menu.filter(({ parts }) => parts.every(({ i, makesIt }) => !makesIt || (i >= 0 && levels[i] >= 0)));
@@ -163,9 +164,9 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, mostFla
   /** What a dish is worth with this in the shop: 1 with enough of what it's about, its vegetables and its taste. */
   const worthOf = ({ parts, tastes, named, fewest }, levels, enough) => {
     const full = Math.min(1, ...parts.filter(({ i, makesIt }) => makesIt && enough[i] > 0).map(({ i }) => capOf(i, levels[i]) / enough[i]));
-    const sides = parts.filter(({ i, makesIt }) => !makesIt && (i < 0 || levels[i] < 0)).length, left = tastes.filter((i) => levels[i] >= 0).length;
+    const sides = parts.filter(({ i, makesIt }) => !makesIt && (i < 0 || levels[i] < 0)).reduce((sum, { isNamed }) => sum + (isNamed ? ITS_SIDE : A_SIDE), 0), left = tastes.filter((i) => levels[i] >= 0).length;
     const bland = A_TASTE * (tastes.length - left) + ITS_NAME * named.filter((i) => levels[i] < 0).length + LAST_TASTE * Math.max(0, Math.min(fewest, tastes.length) - left);
-    return full * (1 - Math.min(0.5, A_SIDE * sides)) * (1 - Math.min(0.9, bland));
+    return full * (1 - Math.min(0.6, sides)) * (1 - Math.min(0.9, bland));
   };
   /** What a shop is worth to the menu. A dish that can't be made has a spare in its place, or one of another day, and that's worth less every time. */
   const valueOf = (levels) => {
@@ -180,7 +181,7 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, mostFla
         if (!dish.isSpare) { one.times += 1; sum += dish.counts * one.worth; }
       }
       for (const counts of gone) {
-        const best = [...pool.values()].filter(({ times }) => times < most).reduce((a, b) => (b.worth * again ** b.times > (a ? a.worth * again ** a.times : 0) ? b : a), null);
+        const best = [...pool.values()].filter(({ times }) => times < most || (kind !== 'main' && most > 1)).reduce((a, b) => (b.worth * again ** b.times > (a ? a.worth * again ** a.times : 0) ? b : a), null);
         if (!best) break;
         sum += counts * best.worth * again ** best.times; best.times += 1;
       }

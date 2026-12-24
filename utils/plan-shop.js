@@ -198,57 +198,71 @@ async function fillShop({ listed, menu = [], spares = [], days, size, targets, m
   const choices = withoutTwins(foods.filter((food) => isCounted(food) || food.asked), became), goal = { kcal: targets.calories * days, p: targets.protein * days, f: targets.fat * days, c: targets.carbs * days, veg: VEG * days, fruit: FRUIT * days };
   const { aim, limit, mostFoods, fewestFoods, leanFoods, mostFlavours, fewestFlavours, leanFlavours, loyalty, aDish, forDishes } = size;
   const nowIs = (name) => { let now = name; for (let i = 0; became.has(now) && i < became.size; i += 1) now = became.get(now); return now; };
-  const roles = new Map(listed.map(({ key, role }) => [key, role])), keyFor = (name) => choices.find((food) => food.name === nowIs(name))?.key;
+  const named = new Map([...listed.map(({ key, role }) => [key, role]), ...foods.map(({ name, role }) => [name, role])]), keyFor = (name) => choices.find((food) => food.name === nowIs(name))?.key;
   const partsOf = ({ name: dish, needs = [], taste = [] }, slot) => ({
     id: dish, kind: kindAt(SLOTS.indexOf(slot)),
-    needs: needs.map((name, i) => ({ key: keyFor(name), makesIt: makesIt(roles.get(name), i) })),
+    needs: needs.map((name, i) => ({ key: keyFor(name), makesIt: makesIt(named.get(name), i), isNamed: isNamedAfter(dish, name) })),
     tastes: taste.map(keyFor), named: taste.filter((name) => isNamedAfter(dish, name)).map(keyFor), fewest: fewestFor(slot, levelOf(levels, slot)),
   });
-  const dishes = [...menu.flatMap((day) => day.map((dish, at) => ({ ...partsOf(dish, SLOTS[at] || SLOTS.at(-1)), weight: COUNTS[at] || COUNTS.at(-1) }))),
-    ...spares.map((dish) => ({ ...partsOf(dish, dish.meal || 'Dinner'), weight: 1, isSpare: true }))].filter(({ needs }) => needs.length > 0);
-  const choose = (more) => chooseFoods({ foods: choices, goal, aim, mostFoods, fewestFoods, mostFlavours, fewestFlavours, loyalty, dishes, repeats: size.repeats, limit: forDishes, from: size.from, aDish, ...more }), tooDear = dishes.length > 0 ? forDishes : limit;
-  const chooseAll = () => {
+  const choose = (more) => chooseFoods({ foods: choices, goal, aim, mostFoods, fewestFoods, mostFlavours, fewestFlavours, loyalty, repeats: size.repeats, limit: forDishes, from: size.from, aDish, ...more });
+  const chooseAll = (more) => {
     // Too dear: then with fewer foods, and if need be with less regard for which ones matter most
-    let best = choose({});
+    const most = more.dishes.length > 0 ? forDishes : limit;
+    let best = choose(more);
     for (const share of [1, 0.5, 0]) {
-      if (best.cost <= tooDear) break;
-      const leaner = choose({ aim: tooDear, fewestFoods: leanFoods, fewestFlavours: leanFlavours, loyalty: loyalty * share });
+      if (best.cost <= most) break;
+      const leaner = choose({ ...more, aim: most, fewestFoods: leanFoods, fewestFlavours: leanFlavours, loyalty: loyalty * share });
       if (leaner.cost < best.cost) best = leaner;
     }
     return best;
   };
-  let chosen = chooseAll();
   // The products that were picked have to be without what they can't have. When one isn't, the next one's turn comes, and that
   // can make another food the better choice.
-  for (const checked = new Set(); limits.any;) {
-    const picked = chosen.foods.map(({ key, product }) => ({ product: product || { name: '', url: NOT_FOUND_URL }, food: choices.find((food) => food.key === key) }))
-      .filter(({ food, product }) => !food.atHome && !checked.has(`${food.key} ${product.url}`));
-    if (picked.length === 0) break;
-    const answers = await Promise.all(picked.map(({ food, product }) => whyNot(product, food, { limits, store, shop, isLate, log })));
-    picked.forEach(({ food, product }, i) => {
-      checked.add(`${food.key} ${product.url}`);
-      if (!answers[i]) return;
-      food.turnedDown = (food.turnedDown || 0) + 1;
-      const rest = food.found?.products.filter(({ url }) => url !== product.url) || [];
-      food.found = food.found && { ...food.found, products: rest };
-      food.steps = food.turnedDown < MOST_LABELS && product.url !== NOT_FOUND_URL ? priceSteps(rest, food.name, food.most) : [];
-      if (food.steps.length === 0) food.ruledOut = answers[i];
-      log(`"${product.name || food.name}" can't be used for ${food.name}: ${answers[i].say}`, 'INFO', 'NEEDS');
-    });
-    if (!answers.some(Boolean)) break;
-    chosen = chooseAll();
+  const checked = new Set();
+  const settleOn = async (more) => {
+    for (;;) {
+      const chosen = chooseAll(more), picked = limits.any ? chosen.foods.map(({ key, product }) => ({ product: product || { name: '', url: NOT_FOUND_URL }, food: choices.find((food) => food.key === key) }))
+        .filter(({ food, product }) => !food.atHome && !checked.has(`${food.key} ${product.url}`)) : [];
+      const answers = await Promise.all(picked.map(({ food, product }) => whyNot(product, food, { limits, store, shop, isLate, log })));
+      picked.forEach(({ food, product }, i) => {
+        checked.add(`${food.key} ${product.url}`);
+        if (!answers[i]) return;
+        food.turnedDown = (food.turnedDown || 0) + 1;
+        const rest = food.found?.products.filter(({ url }) => url !== product.url) || [];
+        food.found = food.found && { ...food.found, products: rest };
+        food.steps = food.turnedDown < MOST_LABELS && product.url !== NOT_FOUND_URL ? priceSteps(rest, food.name, food.most) : [];
+        if (food.steps.length === 0) food.ruledOut = answers[i];
+        log(`"${product.name || food.name}" can't be used for ${food.name}: ${answers[i].say}`, 'INFO', 'NEEDS');
+      });
+      if (!answers.some(Boolean)) return chosen;
+    }
+  };
+  /** The shop for a menu, and the menu that can be made from it. on: the days each food is for */
+  const shopFor = async (dishes, { others = [], among = choices, on }) => {
+    const chosen = await settleOn({ foods: among, dishes: [...dishes.flatMap((day) => day.map((dish, at) => ({ ...partsOf(dish, SLOTS[at] || SLOTS.at(-1)), weight: COUNTS[at] || COUNTS.at(-1) }))),
+      ...others.map((dish) => ({ ...partsOf(dish, dish.meal || 'Dinner'), weight: 1, isSpare: true }))].filter(({ needs }) => needs.length > 0) });
+    const there = new Set(chosen.foods.map(({ key }) => choices.find((food) => food.key === key).name));
+    return { chosen, mended: mendMenu({ menu: dishes, spares: others, listed: on, nameFor: (name) => (there.has(nowIs(name)) ? nowIs(name) : null), most: size.repeats }) };
+  };
+  const plain = menu.map((day) => day.map((dish) => ({ needs: [], ...dish }))), asListed = [...named].map(([key, role]) => ({ key, role, days: (listed.find((food) => food.key === key) || foods.find((food) => food.name === key)).days }));
+  let { chosen, mended } = await shopFor(plain, { others: spares, on: asListed }), { changes } = mended;
+  if (changes.length > 0) {
+    // A dish that lost what it's made of has made room for another one. So once more, for enough of what that needs.
+    const { days: on } = mended, isIn = new Set(chosen.foods.map(({ key }) => key));
+    ({ chosen, mended } = await shopFor(mended.menu, { among: choices.filter(({ key }) => isIn.has(key)), on: [...on].map(([key, days]) => ({ key, role: named.get(key), days })) }));
+    changes = [...changes, ...mended.changes];
   }
-  const least = choose({ foods: choices.map((food) => ({ ...food, asked: false, staple: food.staple && food.role === 'flavour' })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, fewestFlavours: 0, loyalty: 0, dishes: [] });
+  const least = choose({ foods: choices.map((food) => ({ ...food, asked: false, staple: food.staple && food.role === 'flavour' })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, fewestFlavours: 0, loyalty: 0 });
 
   const inShop = new Map(chosen.foods.map((food) => [food.key, food]));
   const kept = choices.filter(({ key }) => inShop.has(key)).map((food) => {
     const { amount, cost, product, units } = inShop.get(food.key), { upTo } = stepFor(food.steps, amount);
-    return { ...food, amount, cost, product, units, there: Math.min(food.most, upTo), products: food.found?.products || [], steps: product ? stepsWith(product, food) : food.steps };
+    return {
+      ...food, amount, cost, product, units, there: Math.min(food.most, upTo), products: food.found?.products || [], steps: product ? stepsWith(product, food) : food.steps,
+      days: mended.days.get(food.name) || food.days, needed: mended.needed.get(food.name) || [], // the days go along with the dishes
+    };
   });
-  // A dish that lost what it's made of makes room for another one, and the days of its foods go along
-  const mended = mendMenu({ menu: menu.map((day) => day.map((dish) => ({ needs: [], ...dish }))), spares, listed, nameFor: (name) => kept.find((food) => food.name === nowIs(name))?.name ?? null, most: size.repeats });
-  for (const food of kept) Object.assign(food, { days: mended.days.get(food.name) || food.days, needed: mended.needed.get(food.name) || [] });
-  for (const { day, from, to } of mended.changes) log(`Day ${day}: "${from}" can't be made from this shop, so it's ${to ? `"${to}"` : 'for the AI to think of another one'}`, 'INFO', 'BUDGET');
+  for (const { day, from, to } of changes) log(`Day ${day}: "${from}" can't be made from this shop, so it's ${to ? `"${to}"` : 'for the AI to think of another one'}`, 'INFO', 'BUDGET');
   const inPlace = standIns.filter(({ instead }) => kept.some(({ name }) => name === instead));
   sendEvent('shopping:chosen', { items: kept.map(({ key, name, cost, product, atHome }) => ({ key, name, cost, found: Boolean(product), ...(atHome && { atHome }) })) });
   log(`The shop: ${kept.length} of ${foods.length} foods for $${chosen.cost.toFixed(2)}. The least these targets take is $${least.cost.toFixed(2)}.${chosen.met ? '' : " The foods can't quite reach the targets."}`, 'INFO', 'BUDGET', {

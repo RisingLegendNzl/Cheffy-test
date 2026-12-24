@@ -14,7 +14,7 @@ const MAKES_IT = new Set(['protein', 'carbs', 'flavour']);
  */
 const makesIt = (role, at) => at === 0 || MAKES_IT.has(role);
 
-const REPEATS = [3, 2]; // how many times a breakfast, and a lunch or a dinner, can be in a plan
+const REPEATS = [3, 2]; // how many times a breakfast, and a lunch or a dinner, can be in a plan. A breakfast that may come back at all can do so once more when there's nothing else.
 // What counts against a dish that could take another one's place
 const AGAIN = 1;        // it's in the plan already, for every time that it is
 const SAME_FOOD = 1.5;  // another meal that day has the same main food
@@ -56,11 +56,12 @@ function mendMenu({ menu, spares = [], listed, nameFor, most: [breakfasts, mains
     return uses * AGAIN + (others.some(({ needs }) => needs[0] === dish.needs[0]) ? SAME_FOOD : 0) + (isOn(d - 1) || isOn(d + 1) ? NEXT_DAY : 0) + (meant !== null && meant !== at ? OTHER_MEAL : 0);
   };
   const changes = [];
+  const often = (kind) => (kind === 'main' ? mains : breakfasts > 1 ? Infinity : 1);
   next.forEach((dishes, d) => dishes.forEach((dish, at) => {
     if (dish) return;
-    const kind = kindAt(at), { made, isGone } = looked[d][at], often = kind === 'main' ? mains : breakfasts;
+    const kind = kindAt(at), { made, isGone } = looked[d][at];
     // With its main food still there it can be made another way, so only a new dish is better than that
-    const fine = [...pool.values()].filter((one) => one.kind === kind && one.uses < (isGone ? often : 1) && !next[d].some((other) => other?.name === one.dish.name));
+    const fine = [...pool.values()].filter((one) => one.kind === kind && one.uses < (isGone ? often(kind) : 1) && !next[d].some((other) => other?.name === one.dish.name));
     const [best] = fine.sort((a, b) => against(a, d, at) - against(b, d, at));
     if (best) best.uses += 1;
     next[d][at] = best ? best.dish : isGone ? NOTHING : made;

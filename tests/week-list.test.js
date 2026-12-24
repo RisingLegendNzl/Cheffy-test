@@ -60,7 +60,7 @@ test('a flavouring is there in the amount the list says', async () => {
   assert.deepEqual([garlic.want, garlic.most, soy.want, soy.most], [40, 40, 60, 60]);
 });
 test('it knows what does not keep', async () => {
-  for (const [key, role, fresh] of [['chicken thigh', 'protein', true], ['low fat milk', 'dairy', true], ['baby spinach', 'veg', true], ['bananas', 'fruit', true], ['wholemeal bread', 'carbs', true], ['rolled oats', 'carbs', false], ['frozen peas', 'veg', false], ['canned tuna', 'protein', false], ['eggs', 'protein', false], ['potatoes', 'carbs', false], ['carrots', 'veg', false], ['parmesan', 'dairy', false], ['peanut butter', 'fat', false]]) assert.equal((await about(key, role)).fresh, fresh, key);
+  for (const [key, role, fresh] of [['cooking cream', 'dairy', false], ['feta', 'dairy', false], ['cream cheese', 'dairy', true], ['chicken thigh', 'protein', true], ['low fat milk', 'dairy', true], ['baby spinach', 'veg', true], ['bananas', 'fruit', true], ['wholemeal bread', 'carbs', true], ['rolled oats', 'carbs', false], ['frozen peas', 'veg', false], ['canned tuna', 'protein', false], ['eggs', 'protein', false], ['potatoes', 'carbs', false], ['carrots', 'veg', false], ['parmesan', 'dairy', false], ['peanut butter', 'fat', false]]) assert.equal((await about(key, role)).fresh, fresh, key);
 });
 
 // ── What a day's meals call the foods ──

@@ -79,6 +79,11 @@ test('a breakfast only makes room for another breakfast, and a snack for a snack
   const mended = mendMenu({ menu, spares: [ROAST], listed: [...listed, food('almonds', 'fat')], nameFor: without('salmon fillets') });
   assert.deepEqual(namesOf(mended.menu)[1], ['Porridge', 'Chicken Rice', 'Chickpea Curry', 'Almonds and Apple']);
 });
+test('the same breakfast once more is better than none, unless they never want one twice', () => {
+  const toast = dish('Toast', ['bread']), gone = dish('Salmon Toast', ['salmon fillets']), menu = [[OATS], [toast], [OATS], [toast], [OATS], [toast], [gone]], ask = { menu, listed: [...listed, food('bread', 'carbs')], nameFor: without('salmon fillets') };
+  assert.equal(mendMenu({ ...ask, most: [3, 2] }).menu[6][0].name, 'Porridge');
+  assert.equal(mendMenu({ ...ask, most: [1, 1] }).menu[6][0].name, '');
+});
 test('two dishes with the same main food aren\'t on one day if that can be helped', () => {
   const ask = { menu: [[OATS, RICE, SALMON]], listed, nameFor: without('salmon fillets'), spares: [dish('Paprika Chicken', ['chicken thighs']), CURRY] };
   assert.equal(mendMenu(ask).menu[0][2].name, 'Chickpea Curry');

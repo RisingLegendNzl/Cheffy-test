@@ -24,7 +24,7 @@ const USUAL_ROLE = { meat: 'protein', seafood: 'protein', deli: 'protein', healt
 const NOT_LISTED = /^(?:(?:sea|table|cooking|rock|black|white|ground|cracked|fresh) )*(?:salt|pepper|salt (?:and|&) pepper)$/i;
 const IN_ML = /\b(?:oils?|milk|juice|stock|broth|vinegar|cream|soy sauce|fish sauce|mirin)\b(?! (?:powder|cheese|cubes?|crackers?))/i;
 // Fresh, but good for weeks
-const KEEPS = /\b(?:eggs?|carrots?|potato(?:es)?|onions?|garlic|ginger|pumpkin|cabbages?|beetroots?|apples?|oranges?|lemons?|limes?|butter|margarine|parmesan|cheddar|tasty|halloumi|haloumi)\b/i;
+const KEEPS = /\b(?:eggs?|carrots?|potato(?:es)?|onions?|garlic|ginger|pumpkin|cabbages?|beetroots?|apples?|oranges?|lemons?|limes?|butter|margarine|parmesan|cheddar|tasty|halloumi|haloumi|fett?a|cream(?! cheese))\b/i;
 const FRESH = new Set(['meat', 'seafood', 'deli', 'dairy', 'bakery', 'veg', 'fruit']);
 
 const number = (value) => (typeof value === 'number' ? value : Number(String(value ?? '').replace(/[^0-9.]/g, ''))) || 0;

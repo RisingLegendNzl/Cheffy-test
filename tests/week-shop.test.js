@@ -189,7 +189,8 @@ test('when money is short there are fewer different breakfasts, not worse ones',
   // One breakfast can come back on the other days, so the bread of another one goes before the rice of a dinner
   const breakfast = (...needs) => ({ ...dish(...needs), kind: 'breakfast', weight: 0.7 }), dishes = [breakfast('oats', 'milk', 'banana'), breakfast('bread', 'peanutbutter', 'apple'), breakfast('yoghurt', 'almonds', 'banana'), dish('tuna', 'pasta', 'tomato'), dish('beans', 'rice', 'spinach')];
   const shop = choose({ aim: 42, dishes, fewestFoods: 6 });
-  assert.deepEqual(dishes.map((one) => isWhole(shop, one)), [true, false, false, true, true], names(shop).join(', '));
+  assert.ok(isWhole(shop, dishes[0]), names(shop).join(', '));
+  for (const { needs } of dishes.slice(3)) for (const { key, makesIt: isIt } of needs) assert.ok(!isIt || names(shop).includes(key), key);
   assert.ok(!names(shop).includes('bread'));
 });
 test('there is a proper portion for every dish that is about a food', () => {
@@ -209,6 +210,11 @@ test('a seasoning is worth what it does: for how many dishes, and whether they h
 test('and one that a dish is named after is worth more', () => {
   const foods = listOf([...ALL, 'honey', 'capers', 'paprika']), kept = (more) => names(choose({ aim: 45, fewestFlavours: 1, dishes: [{ ...dish('rice'), tastes: ['soysauce', 'paprika', 'capers'], fewest: 1, ...more }] }, foods));
   assert.deepEqual([{}, { named: ['capers'] }].map((more) => kept(more).includes('capers')), [false, true]);
+});
+test('so is a vegetable: the mushrooms of a mushroom pasta matter more than the spinach that comes with it', () => {
+  const pasta = (isNamed) => ({ ...dish('pasta', 'tomato'), needs: [{ key: 'pasta', makesIt: true }, { key: 'tomato', makesIt: false, ...(isNamed && { isNamed }) }] }), others = [dish('tuna', 'rice'), dish('beans', 'potato')];
+  const has = (isNamed) => names(choose({ aim: 0, limit: 60, aDish: 9, fewestFoods: 6, dishes: [pasta(isNamed), ...others] })).includes('tomato');
+  assert.deepEqual([has(false), has(true)], [false, true]);
 });
 test('and below what the budget starts at, variety is worth more', () => {
   const dishes = [dish('tuna', 'pasta'), dish('beans', 'rice'), dish('yoghurt', 'potato', 'peas'), dish('eggs', 'bread', 'tomato'), dish('beans', 'potato')];
