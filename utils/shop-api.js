@@ -20,7 +20,7 @@ const TIMEOUT_MS = 15000;
 // Most answers are there in 1 to 2 seconds, and some take nearly 4. But about one call in four hangs for ten seconds or more,
 // and asking again nearly always helps (from a real plan on 24 December 2026). Each time counts towards the month.
 const LATE_MS = 4000, MOST_ASKS = 3;
-const APART_MS = 230;     // the free plan allows 5 calls a second
+const APART_MS = Math.ceil(1150 / (Number(process.env.SHOP_CALLS_PER_SECOND) || 5)); // the free plan allows 5 calls a second
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -1,52 +1,59 @@
 // --- Cheffy API: /api/plan/generate-full-plan.js ---
 // Makes a meal plan and streams its progress to the app.
 //
-// 1. An AI chooses the meals, all days at once (utils/plan-prompts.js, utils/ask-ai.js).
-// 2. Each food is looked for in its part of the shop (utils/find-product.js), as soon as its day has its meals. Once all
-//    the days do, it's known how much of it to buy. A product is picked and its nutrition label is read (utils/shop.js).
-// 3. As soon as a day's foods are in, code sets its portions to the day's calories, protein, fat and carbs
-//    (utils/portion-day.js), with the numbers on the labels, or Cheffy's own where there are none (utils/nutrition-facts.js).
-// 4. An AI writes that day's recipes, with the final amounts.
+// 1. An AI writes one shopping list for all days, more than is needed, and names the dishes (utils/plan-prompts.js,
+//    utils/ask-ai.js). Every food on it is looked for in its part of the shop (utils/find-product.js), and with what they cost
+//    today, code keeps the ones that reach the calories and macros for what the budget is for (utils/plan-shop.js).
+// 2. Each day gets its part of the shop, and an AI makes that day's meals from it, all days at once. Meanwhile the larger
+//    budgets get better products where an AI says that's worth the money (utils/swaps.js), and the nutrition labels are read.
+// 3. Code sets the portions of all days to their calories, protein, fat and carbs, and keeps the packs in mind
+//    (utils/fit-week.js). It goes by the numbers on the labels, or Cheffy's own where there are none (utils/nutrition-facts.js).
+// 4. An AI writes the recipes, with the final amounts.
 // 5. The plan goes to the app. Then a copy is put away for an hour, for when the connection dropped (api/plan/status.js).
 
 const crypto = require('crypto');
 const { createClient } = require('@vercel/kv');
 
-const { normalizeKey } = require('../../scripts/normalize.js');
 const { validateChefRecipeShape, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS } = require('../../utils/llm-provider.js');
 const { askAI } = require('../../utils/ask-ai');
-const { mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
+const { budgetFor, shopSizeFor } = require('../../utils/budget');
+const { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
+const { tidyWeek, matcherFor } = require('../../utils/week-list');
+const { fillShop, foodsPerDay, stepsWith, stepFor } = require('../../utils/plan-shop');
+const { offersFor, chosenSwaps } = require('../../utils/swaps');
+const { fitWeek, billFor } = require('../../utils/fit-week');
 const { tidyMeals } = require('../../utils/tidy-meals');
-const { portionDay, gramsOf } = require('../../utils/portion-day');
-const { addSearchTerms, termsFor } = require('../../utils/search-terms');
-const { lookFor, chooseFrom, certainChoice, NOT_FOUND_URL } = require('../../utils/find-product');
+const { gramsOf } = require('../../utils/portion-day');
+const { chooseFrom, NOT_FOUND_URL } = require('../../utils/find-product');
 const { inTurns } = require('../../utils/in-turns');
 const { openShop } = require('../../utils/shop');
 const { productIdIn } = require('../../utils/shop-api');
-const { tableFacts, weightsOf } = require('../../utils/nutrition-facts');
+const { weightsOf } = require('../../utils/nutrition-facts');
 const { factsFor } = require('../../utils/product-facts');
 const { eggWeight } = require('../../utils/pack-weight');
 const { parseSize } = require('../../utils/product-checker');
+const { termsFor } = require('../../utils/search-terms');
 
 // ============================================================================
 // SETTINGS
 // ============================================================================
 
 // Vercel stops a run after 300 seconds, plan or no plan. Nothing new starts late in a run, so it always gets to finish:
-// a food not looked for by then shows as not found, and a meal without a recipe says so. The recipes wait for the
-// shopping, so that stops first. It gets some time in any case, however long the meals took.
+// a food not looked for by then isn't on the list, and a meal without a recipe says so.
 const SECOND = 1000;
-const LAST_SEARCH_AT = 130 * SECOND, SHOPPING_TIME = 60 * SECOND, LATEST_SEARCH_AT = 180 * SECOND;
-const LABELS_AFTER = 15 * SECOND; // labels can still be read this long after the last search
+const SHOPPING_TIME = 45 * SECOND, LAST_SEARCH_AT = 120 * SECOND; // from when the list is there, and from the start
+const LAST_LABEL_AT = 200 * SECOND;
 const LAST_RECIPE_AT = 215 * SECOND;
 
-const PLENTY_OF_CALLS = 150; // a week's plan takes about 110. With fewer left, finding the foods goes before reading labels early.
-
-const MEALS_AI = { timeoutMs: 90 * SECOND, backupAfterMs: 25 * SECOND };
+const LIST_AI = { timeoutMs: 70 * SECOND, backupAfterMs: 25 * SECOND };
+const SWAPS_AI = { timeoutMs: 30 * SECOND, backupAfterMs: 12 * SECOND };
+const MEALS_AI = { timeoutMs: 75 * SECOND, backupAfterMs: 25 * SECOND };
 const RECIPE_AI = { timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
 
 const RECIPES_AT_ONCE = 20;
-const SEARCHES_AT_ONCE = 5; // without the new APIs. Those shops answer one search in about a second, but ten at once took over five each.
+const ENOUGH_FOODS = 0.6;     // of the ones asked for, for a list to be used
+const MOST_MADE_UP = 0.25;    // of a day's items that aren't in the shop, for its meals to be used
+const ROOM_FOR_BETTER = 1.5;  // dollars that have to be left before better products are looked at
 
 const NO_RECIPE = {
     description: "Meal description could not be generated.",
@@ -349,80 +356,89 @@ function targetsPerMeal(targets, occasions) {
     return { main: part(main), snack: part(snack) };
 }
 
-/** Asks for one day of meals and puts the answer in order. */
-async function chooseMeals(day, { days, formData, targets, perMeal, models, log }) {
+const failed = (message) => Object.assign(new Error(message), { code: "PLAN_INVALID" });
+
+/** Asks for the dishes and the shopping list for all days together, and puts the answer in order. */
+async function writeList({ days, formData, targets, size, models, log }) {
+    const meals = mealsFor(parseInt(formData.eatingOccasions, 10)).length, tidy = (answer) => tidyWeek(answer, { days, meals, pantry: formData.pantry });
+    let short = null; // a list that's too short, better than none if that's all there is
+    const answer = await askAI({
+        models, payload: weekPrompt({ days, formData, targets }), task: 'mealPlan', label: 'Shopping list', log, ...LIST_AI,
+        check: (reply) => {
+            const { foods } = tidy(reply), missing = ['protein', 'carbs', 'veg'].filter(role => !foods.some(food => food.role === role));
+            if (foods.length === 0) throw new Error('no foods in the answer');
+            if (foods.length < ENOUGH_FOODS * size.wished || missing.length > 0) { short = short || reply; throw new Error(`${foods.length} of ${size.wished} foods${missing.length > 0 ? `, and nothing for ${missing.join(' or ')}` : ''}`); }
+        },
+    }).catch((error) => {
+        if (short) return short;
+        log(`The shopping list couldn't be written: ${error.message}`, 'CRITICAL', 'LLM');
+        throw failed("The AI couldn't write the shopping list. Please try again in a minute.");
+    });
+    return tidy(answer);
+}
+
+/** A meal with only what's in the shop, each food once. Counts the items in all, and the ones the AI made up. */
+function fromShop(meal, findFood, count) {
+    const items = [];
+    for (const item of meal.items) {
+        const food = findFood(item.key), same = food && items.find(one => one.normalizedKey === food.normalizedKey && one.qty_unit === item.qty_unit && one.stateHint === item.stateHint);
+        count.all += 1;
+        if (!food) { count.madeUp += 1; count.names.push(item.key); }
+        else if (same) same.qty_value += item.qty_value;
+        else items.push({ ...item, normalizedKey: food.normalizedKey });
+    }
+    return { ...meal, items };
+}
+
+/**
+ * Asks for one day of meals and puts the answer in order.
+ * @param {object[]} options.foods - The day's part of the shop, from foodsPerDay(). findFood: from matcherFor(), for all of the shop
+ * @param {string[]} options.dishes - What the menu has for the day
+ */
+async function chooseMeals(day, { days, formData, targets, perMeal, foods, findFood, dishes, models, log }) {
     const wanted = mealsFor(parseInt(formData.eatingOccasions, 10)).length;
-    const usable = (answer) => tidyMeals(answer?.meals, gramsOf).slice(0, wanted);
+    const usable = (answer) => {
+        const count = { all: 0, madeUp: 0, names: [] };
+        const meals = tidyMeals(answer?.meals, gramsOf).slice(0, wanted).map(meal => fromShop(meal, findFood, count)).filter(({ items }) => items.length > 0);
+        return { meals, ...count };
+    };
     let short = null; // a day with a meal missing, better than none if that's all there is
     const answer = await askAI({
         models,
-        payload: mealPlanPrompt({ day, days, formData, targets, perMeal }),
+        payload: mealPlanPrompt({ day, days, formData, targets, perMeal, foods: foods.map(({ name, ...food }) => ({ ...food, key: name })), dishes }),
         task: 'mealPlan',
         label: `Meals for day ${day}`,
         log,
         ...MEALS_AI,
         check: (reply) => {
-            const count = usable(reply).length;
-            if (count === 0) throw new Error('no meals in the answer');
-            if (count < wanted) { short = short || reply; throw new Error(`${count} of ${wanted} meals`); }
+            const { meals, all, madeUp } = usable(reply);
+            if (meals.length === 0) throw new Error('no meals in the answer');
+            if (meals.length < wanted || madeUp > MOST_MADE_UP * all) { short = short || reply; throw new Error(`${meals.length} of ${wanted} meals, with ${madeUp} of ${all} foods that aren't in the shop`); }
         },
     }).catch((error) => {
         if (short) return short;
         log(`Day ${day} couldn't be planned: ${error.message}`, 'CRITICAL', 'LLM');
-        throw Object.assign(new Error(`The AI couldn't plan day ${day}. Please try again in a minute.`), { code: "PLAN_INVALID" });
+        throw failed(`The AI couldn't plan day ${day}. Please try again in a minute.`);
     });
 
-    const meals = usable(answer);
-    meals.forEach(meal => meal.items.forEach(item => {
-        normalizeStateHintForItem(item, log);
-        item.normalizedKey = normalizeKey(item.key);
-    }));
+    const { meals, names } = usable(answer);
+    if (names.length > 0) log(`Day ${day}: left out what isn't in the shop: ${names.join(', ')}`, 'WARN', 'LLM');
+    meals.forEach(meal => meal.items.forEach(item => normalizeStateHintForItem(item, log)));
     return meals;
 }
 
-// Cheffy looks for canned and dry lentils in the same way, but that's two things to buy: dry ones have three times the energy
-const isClose = (one, other) => one.state === other.state && Math.abs(one.kcal - other.kcal) <= 0.4 * Math.max(one.kcal, other.kcal);
-// An estimate doesn't say how much there is, and neither does a food without numbers
-const isAlike = (one, other) => isClose(one, other) || (one.state === other.state && [one, other].some(({ source }) => source !== 'table'));
-
-/**
- * Two days can have another word for the same food: "greek yoghurt" and "plain greek yoghurt". That's one line on the
- * shopping list, so both get the key of the first. In the meals they keep their own name.
- * @returns {(item: object, table: object) => string} The key for an item, with what Cheffy's own table says about it
- */
-function sharedKeys() {
-    const foods = new Map(), taken = new Set();
-    return ({ key: name, normalizedKey }, table) => {
-        const { same } = termsFor(name), known = foods.get(same) || [], food = known.find(one => isAlike(one.table, table));
-        if (!food) {
-            // Light cooking cream and cooking cream have the same normalised name, but not the same numbers
-            let key = normalizedKey;
-            for (let i = 2; taken.has(key); i += 1) key = `${normalizedKey}_${i}`;
-            taken.add(key);
-            foods.set(same, [...known, { key, table }]);
-            return key;
-        }
-        if (food.table.source !== 'table') food.table = table;
-        return food.key;
-    };
+/** Better products for some of the foods, where the AI says that's worth it and there's money for it. */
+async function findBetter(foods, { room, formData, models, log }) {
+    const offers = offersFor(foods);
+    if (room < ROOM_FOR_BETTER || offers.length === 0) return [];
+    const answer = await askAI({
+        models, payload: swapPrompt({ formData, room, foods: offers }), task: 'mealPlan', label: 'Better products', log, ...SWAPS_AI,
+        check: (reply) => { if (!Array.isArray(reply?.swaps)) throw new Error('no swaps in the answer'); },
+    }).catch((error) => { log(`The cheapest products stay: ${error.message}`, 'WARN', 'LLM'); return null; });
+    return chosenSwaps(answer, offers, room);
 }
 
-/**
- * Two foods can still turn out to be the very same product: ordinary and low fat cottage cheese. They get one line as well,
- * with the numbers of the first to come in.
- * @returns {(key: string, found: object) => { key: string, facts: object }} The line a food is on, with what shopForFood() found
- */
-function sharedLines() {
-    const lines = new Map();
-    return (key, { product, facts }) => {
-        const known = lines.get(product?.url) || [], line = known.find(one => one.facts.source === facts.source && isClose(one.facts, facts));
-        if (line) return line;
-        if (product) lines.set(product.url, [...known, { key, facts }]);
-        return { key, facts };
-    };
-}
-
-/** Every food in the plan once, with how much of it to buy and what the meals call it. */
+/** Every food in the plan once, with how much of it to buy. */
 function listFoods(dayPlans, facts) {
     const foods = new Map();
     for (const { dayNumber, meals } of dayPlans) {
@@ -433,15 +449,11 @@ function listFoods(dayPlans, facts) {
             if (food) {
                 food.requested_total_g += amount;
                 food.dayRefs.add(dayNumber);
-                food.names.push(item.key);
             } else {
                 foods.set(item.normalizedKey, {
-                    originalIngredient: item.key,
-                    names: [item.key],
                     normalizedKey: item.normalizedKey,
                     requested_total_g: amount,
                     requested_unit: measure, // 'g' or 'ml', shown next to the total in the app
-                    stateHint: item.stateHint,
                     dayRefs: new Set([dayNumber]),
                 });
             }
@@ -454,38 +466,26 @@ function listFoods(dayPlans, facts) {
 const idAt = (store, shop, product) => product && (product.product_id || (shop && productIdIn(store, product.url)));
 
 /**
- * Buys one food and reads its label. The app hears about each step.
- * @param {object} food - From addSearchTerms, with how much of it the plan needs
- * @param {object} options
- * @param {Promise} options.looking - From lookFor() in utils/find-product.js. It may have started a while ago.
- * @param {() => boolean} options.isOver - True once there's no time left for labels either
+ * Puts a food from the shop on the list and reads its label.
+ * @param {object} food - From fillShop() in utils/plan-shop.js
+ * @param {() => boolean} options.isOver - True once there's no time left for labels
  */
-async function shopForFood(food, { looking, store, shop, table, log, sendEvent, isOver }) {
-    const key = food.normalizedKey;
-    sendEvent('ingredient:searching', { key });
-    let result;
-    try {
-        result = chooseFrom(await looking, food, { store, log });
-    } catch (error) {
-        log(`Looking for "${food.originalIngredient}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
-        result = { ...food, source: 'error', error: error.message, allProducts: [], currentSelectionURL: NOT_FOUND_URL };
-    }
-    const product = result.allProducts.find(p => p.url === result.currentSelectionURL);
-    sendEvent('ingredient:priced', {
-        key,
-        found: Boolean(product),
-        price: product?.price ?? null,
-        size: product?.size ?? null,
-        pack_grams: product?.pack_grams ?? null,
-        deal: product?.deal ?? null,
-        needed: food.totalGramsRequired
-    });
-    if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });
+async function buyFood(food, { store, shop, log, sendEvent, isOver }) {
+    const { key, name, found, search, product, table, atHome, amount, unit, usual, days, error } = food;
+    const about = { originalIngredient: name, normalizedKey: key, category: search?.category || termsFor(name).category, stateHint: table.state === 'dry' ? 'dry' : 'as_pack' };
+    let result = { ...about, allProducts: [], currentSelectionURL: NOT_FOUND_URL, source: atHome ? 'home' : error ? 'error' : 'failed', ...(error && { error }) };
+    if (found) result = chooseFrom(found, { ...search, requested_total_g: amount, requested_unit: unit, totalGramsRequired: amount }, { store, log, pick: product });
+    if (result._matchTrace) sendEvent('ingredient:match_trace', { key: name, trace: result._matchTrace });
 
-    const { facts, label, missed } = await factsFor(product, { food: food.originalIngredient, id: idAt(store, shop, product), table, shop, day: food.dayRefs[0], isOver, log });
+    const { facts, label, missed } = await factsFor(product, { food: name, id: idAt(store, shop, product), table, shop, day: days[0], isOver, log });
     if (label !== undefined) product.label = label; // null for a product without one
     sendEvent('ingredient:label', { key, source: facts.source });
-    return { result, product, facts, missed, eggGrams: product && eggWeight(product, product.pack_grams || parseSize(product.size)?.value) };
+    return {
+        result, product, facts, missed,
+        eggGrams: product && eggWeight(product, product.pack_grams || parseSize(product.size)?.value),
+        ...(atHome && { atHome }),
+        ...(!product && !atHome && usual && { estimate: usual }), // what it usually costs, for the app to say so
+    };
 }
 
 /**
@@ -493,7 +493,7 @@ async function shopForFood(food, { looking, store, shop, table, log, sendEvent, 
  * @param {object} food - From listFoods, with the final amount
  * @param {object} table - Cheffy's own numbers for it, for products without a label
  */
-function forApp({ result, product, missed, eggGrams }, food, table, store) {
+function forApp({ result, product, missed, eggGrams, atHome, estimate }, food, table, store) {
     const { originalIngredient, normalizedKey, stateHint, category, allProducts, currentSelectionURL, source, error } = result;
     return {
         originalIngredient, normalizedKey, dayRefs: food.dayRefs, stateHint, category,
@@ -509,6 +509,8 @@ function forApp({ result, product, missed, eggGrams }, food, table, store) {
         facts: table,
         ...(eggGrams && { eggGrams }), // what one of the eggs weighs that the plan goes by
         ...(missed && { labelMissed: true }), // the app says so, and can still read it: see web/src/components/MissingLabels.jsx
+        ...(atHome && { atHome }), // nothing to buy
+        ...(estimate && { estimate }), // { price, size, pack_grams }: what it usually costs, when the shop didn't say
     };
 }
 
@@ -636,7 +638,7 @@ module.exports = async (request, response) => {
         return result;
     };
 
-    let shop = null, giveUpAt = startedAt + LATEST_SEARCH_AT; // no new searches after this. Set again once the meals are known.
+    let shop = null, giveUpAt = startedAt + LAST_SEARCH_AT; // no new searches after this. Set again once there's a list.
     try {
         const { formData, nutritionalTargets, preferredModel } = request.body || {};
         if (!formData || typeof formData !== 'object' || Object.keys(formData).length < 5) {
@@ -652,94 +654,91 @@ module.exports = async (request, response) => {
         const days = Math.min(7, Math.max(1, parseInt(formData.days, 10) || 7));
         const models = modelsFor(preferredModel, log);
         const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3);
-        log(`Planning ${days} days with ${models.join(', then ')}. Run ${run_id}`, 'INFO', 'SYSTEM');
+        const budget = budgetFor(formData.costPriority, days), size = shopSizeFor(formData.costPriority, { variety: formData.mealVariety, days });
+        log(`Planning ${days} days on the ${budget.tier} budget ($${budget.from} to $${budget.to}) with ${models.join(', then ')}. Run ${run_id}`, 'INFO', 'SYSTEM');
 
-        // The shop's categories are looked up while the meals are chosen, and so are the foods of each day that has its meals.
-        // Two days can have another word for the same food: penne and spaghetti are both pasta. The first to come in counts.
-        const isLate = () => Date.now() > giveUpAt, isOver = () => Date.now() > giveUpAt + LABELS_AFTER;
+        // The shop's categories are looked up while the list is written
+        const isLate = () => Date.now() > giveUpAt, isOver = () => Date.now() > startedAt + LAST_LABEL_AT;
         shop = openShop(store, { log, isOver });
-        const ready = shop?.start().catch(() => {}), before = { failures: 0, inTurn: inTurns(SEARCHES_AT_ONCE) }, looking = new Map();
-        // One day can take the AI twice as long as another. While that's going on, the labels are read that will be needed for sure.
-        const readAhead = ({ products }, food) => {
-            if (days === 1 || shop?.calls?.left < PLENTY_OF_CALLS) return null;
-            const product = certainChoice(products, food.totalGramsRequired, days, food.originalIngredient), id = idAt(store, shop, product);
-            return id && shop.label({ id, size: product.size }, food.dayRefs[0]);
-        };
-        const startLooking = (foods) => addSearchTerms(foods, store).filter(food => !looking.has(food.normalizedKey)).forEach((food) => {
-            const found = Promise.resolve(ready).then(() => lookFor(food, { store, log, shop, before, isLate }));
-            found.then((result) => readAhead(result, food)).catch(() => {}); // shopForFood() deals with it
-            looking.set(food.normalizedKey, { name: food.originalIngredient, search: food._searches[0], found });
+        const ready = shop?.start().catch(() => {});
+
+        // 1. One shop for all days
+        const { menu, filled } = await phase('market', `Writing your shopping list for ${store}...`, async () => {
+            const { menu: dishes, foods: listed } = await writeList({ days, formData, targets, size, models, log });
+            giveUpAt = Math.min(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME);
+            return { menu: dishes, filled: await fillShop({ listed, days, size, targets, mealKcal: perMeal.main.calories, store, shop, ready, isLate, log, sendEvent }) };
         });
 
-        // 1. Meals. The portions are only a first try, so that the shopping knows about how much is needed.
-        const facts = new Map(), tables = new Map(), keyFor = sharedKeys();
-        const portions = (dayNumber, chosen, logs) => portionDay(dayNumber, chosen, { facts, targets, perMeal, log: logs });
-        const chosenDays = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, () => Promise.all(
-            Array.from({ length: days }, async (_, i) => {
-                const chosen = await chooseMeals(i + 1, { days, formData, targets, perMeal, models, log });
-                for (const item of chosen.flatMap(meal => meal.items)) {
-                    const table = await tableFacts(item.key), key = keyFor(item, table);
-                    item.normalizedKey = key;
-                    // Real numbers go before an estimate, whichever name of the food they're for
-                    if (tables.has(key) && !(tables.get(key).source !== 'table' && table.source === 'table')) continue;
-                    tables.set(key, table);
-                    facts.set(key, table);
-                }
+        // 2 and 3. Meals from it, better products where there's money for them, and the portions
+        const foods = new Map(filled.foods.map(food => [food.key, food])), facts = new Map(filled.foods.map(({ key, table }) => [key, table])), bought = new Map();
+        const buy = async (food) => {
+            const buying = buyFood(food, { store, shop, log, sendEvent, isOver });
+            bought.set(food.key, buying);
+            facts.set(food.key, (await buying).facts);
+        };
+        const { dayPlans, better } = await phase('meals', `Choosing meals for ${days === 1 ? '1 day' : `${days} days`}...`, async () => {
+            const parts = foodsPerDay(filled.foods, { days, targets }), findFood = matcherFor(filled.foods.map(food => ({ ...food, normalizedKey: food.key, key: food.name })));
+            const shopping = (async () => {
+                const swaps = await findBetter(filled.foods, { room: size.top - filled.cost, formData, models, log });
+                for (const { key, product } of swaps) { const food = foods.get(key); Object.assign(food, { product, steps: stepsWith(product, food) }); }
+                await Promise.all(filled.foods.map(buy));
+                return swaps;
+            })();
+            const chosenDays = await Promise.all(parts.map(async (part, i) => {
+                const chosen = await chooseMeals(i + 1, { days, formData, targets, perMeal, foods: part, findFood, dishes: menu[i], models, log });
                 // Shown on the loading screen while the rest of the plan is made
                 sendEvent('day:planned', {
                     day: i + 1,
                     meals: chosen.map(({ type, name, items }) => ({ type, name, items: items.map(item => ({ key: item.normalizedKey, name: item.key })) }))
                 });
-                const day = { dayNumber: i + 1, chosen, meals: portions(i + 1, chosen, () => {}).meals };
-                startLooking(listFoods([day], facts));
-                return day;
-            })
-        ));
+                return { dayNumber: i + 1, chosen };
+            }));
+            const swaps = await shopping;
 
-        // 2 to 4. Shopping. A day gets its portions and recipes once all its foods are in.
-        // On the list a food is called what was looked for if one of the meals does that ("firm tofu" rather than "fried
-        // tofu"), and else what the first day called it.
-        const foods = addSearchTerms(listFoods(chosenDays, facts).map((food) => {
-            const { name, search } = looking.get(food.normalizedKey);
-            return { ...food, originalIngredient: food.names.find(one => one.toLowerCase() === search) || name };
-        }), store);
-        sendEvent('shopping:list', { items: foods.map(({ normalizedKey, originalIngredient }) => ({ key: normalizedKey, name: originalIngredient })) });
-        const writeRecipe = recipeWriter(chosenDays.reduce((sum, { meals }) => sum + meals.length, 0), { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
-        const recipes = [], bought = new Map(), lines = new Map(), lineFor = sharedLines();
-        const dayPlans = await phase('market', `Finding ${foods.length} foods at ${store}...`, async () => {
-            giveUpAt = Math.min(startedAt + LATEST_SEARCH_AT, Math.max(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME));
-            for (const food of foods) {
-                const key = food.normalizedKey;
-                bought.set(key, shopForFood(food, { looking: looking.get(key).found, store, shop, table: tables.get(key), log, sendEvent, isOver })
-                    .then((found) => {
-                        lines.set(key, lineFor(key, found));
-                        facts.set(key, lines.get(key).facts);
-                        return found;
-                    }));
-            }
-            const plans = await Promise.all(chosenDays.map(async ({ dayNumber, chosen }) => {
-                await Promise.all(chosen.flatMap(meal => meal.items).map(async (item) => {
+            const fit = async () => {
+                for (const item of chosenDays.flatMap(({ chosen }) => chosen).flatMap(meal => meal.items)) {
                     const { eggGrams } = await bought.get(item.normalizedKey);
                     if (eggGrams && /\begg/i.test(item.qty_unit)) item.unitGrams = eggGrams;
-                }));
-                const day = portions(dayNumber, chosen, log);
-                recipes.push(...day.meals.map(writeRecipe));
-                return day;
-            }));
+                }
+                const inShop = new Map(await Promise.all([...foods].map(async ([key, { name, role, unit, steps, amount }]) => [key, {
+                    key: name, role, unit, steps, there: stepFor(steps, amount).upTo, eggGrams: (await bought.get(key)).eggGrams,
+                }])));
+                const plans = fitWeek({ days: chosenDays, facts, targets, perMeal, foods: inShop, log });
+                return { plans, bill: billFor(plans, { facts, foods: inShop }) };
+            };
+            let { plans, bill } = await fit();
+            // Better products are the first to go when the meals took more than was planned
+            while (bill > budget.to && swaps.length > 0) {
+                const { key, instead } = swaps.pop(), food = foods.get(key);
+                log(`$${bill.toFixed(2)} is over the budget, so "${food.name}" goes back to "${instead.name}"`, 'INFO', 'BUDGET');
+                Object.assign(food, { product: instead, steps: stepsWith(instead, food) });
+                await buy(food);
+                ({ plans, bill } = await fit());
+            }
+            log(`The packs come to about $${bill.toFixed(2)} on the ${budget.tier} budget of $${budget.from} to $${budget.to}`, 'INFO', 'BUDGET');
             await shop?.leave();
-            return plans;
+            return { dayPlans: plans, better: swaps };
         });
-        await phase('writer', 'Writing the last recipes...', () => Promise.all(recipes));
+
+        // 4. Recipes
+        const writeRecipe = recipeWriter(dayPlans.reduce((sum, { meals }) => sum + meals.length, 0), { models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
+        await phase('writer', 'Writing the recipes...', () => Promise.all(dayPlans.flatMap(({ meals }) => meals.map(writeRecipe))));
 
         // 5. The plan
-        dayPlans.flatMap(({ meals }) => meals.flatMap(({ items }) => items)).forEach((item) => { item.normalizedKey = lines.get(item.normalizedKey).key; });
-        const finalFoods = listFoods(dayPlans, facts);
-        const ingredients = await Promise.all(finalFoods.map(async (food) => forApp(await bought.get(food.normalizedKey), food, tables.get(food.normalizedKey), store)));
+        const finalFoods = listFoods(dayPlans, facts), used = new Set(finalFoods.map(({ normalizedKey }) => normalizedKey));
+        const ingredients = await Promise.all(finalFoods.map(async (food) => forApp(await bought.get(food.normalizedKey), food, foods.get(food.normalizedKey).table, store)));
         const plan = await phase('finalize', 'Putting your plan together...', async () => ({
             message: `Successfully generated full ${days}-day plan.`,
             mealPlan: dayPlans.map(finishDay),
             results: Object.fromEntries(ingredients.map(item => [item.normalizedKey, item])),
             uniqueIngredients: ingredients.map(({ allProducts, facts: numbers, ...item }) => item), // the list itself. The products are in results.
+            // What the app's budget summary can't work out from the plan itself: see web/src/helpers/budget.js
+            budget: {
+                ...budget, targets,
+                needed: filled.needed, // the least the calories and macros take, in dollars. Null when these foods can't reach them.
+                better: better.filter(({ key }) => used.has(key)).map(({ name, product, instead, extra, why }) => ({ food: name, product: product.name, instead: instead.name, extra, why })),
+                leftOut: filled.leftOut, notThere: filled.notThere,
+            },
             macroDebug: { days: dayPlans.map(day => day.debug), summary: summaryOf(dayPlans) }
         }));
 

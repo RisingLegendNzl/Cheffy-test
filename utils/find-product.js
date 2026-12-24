@@ -175,11 +175,12 @@ async function lookFor(ingredient, { store, log, shop = null, before, isLate = (
 /**
  * Picks what to buy from what lookFor() found, for as much as the plan needs.
  * @param {object} ingredient - The same food, with the amount in totalGramsRequired
+ * @param {object} [options.pick] - The product, when that's been decided
  * @returns {object} The ingredient with allProducts, currentSelectionURL and source: 'discovery' or 'failed'
  */
-function chooseFrom({ products, via, trace, record, answers, outOfTime }, ingredient, { store, log }) {
+function chooseFrom({ products, via, trace, record, answers, outOfTime }, ingredient, { store, log, pick }) {
   const name = ingredient.originalIngredient;
-  const chosen = products.length > 0 ? chooseProduct(products, ingredient.totalGramsRequired, name) : null;
+  const chosen = pick || (products.length > 0 ? chooseProduct(products, ingredient.totalGramsRequired, name) : null);
   if (chosen) trace.setSelection(chosen, 'discovery', via);
   else trace.setFailed(answers > 0 ? 'Nothing found that matches' : outOfTime ? 'Ran out of time' : `${store}'s search didn't answer`);
   log(`[${name}] ${chosen ? `Buying "${chosen.name}" ${chosen.size} $${chosen.price}` : 'Not found'}`, chosen ? 'INFO' : 'WARN', 'MARKET_RUN');
@@ -193,19 +194,4 @@ function chooseFrom({ products, via, trace, record, answers, outOfTime }, ingred
   };
 }
 
-/**
- * What will be bought, when that's certain before all the meals are known: it's the best buy for one day's amount, and for as
- * much again on any of the other days.
- * @param {object[]} products - From lookFor()
- * @param {number} amount - How much the first day needs
- * @param {string} food - What the plan calls it
- * @returns {object|null}
- */
-function certainChoice(products, amount, days, food) {
-  if (products.length === 0) return null;
-  const first = chooseProduct(products, amount, food);
-  for (let times = 2; times <= days; times += 1) if (chooseProduct(products, amount * times, food) !== first) return null;
-  return first;
-}
-
-module.exports = { lookFor, chooseFrom, certainChoice, matchesIn, NOT_FOUND_URL, STRONG };
+module.exports = { lookFor, chooseFrom, matchesIn, NOT_FOUND_URL, STRONG };

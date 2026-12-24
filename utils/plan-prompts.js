@@ -1,13 +1,15 @@
 /**
  * utils/plan-prompts.js
  * ======================
- * What the AI is asked while a plan is made: the meals for one day, and the recipe for one meal.
- * Both are in Gemini's shape. utils/llm-provider.js translates it for OpenAI's models.
+ * What the AI is asked while a plan is made: the shopping list for all days, which foods are worth a better product, the
+ * meals for one day, and the recipe for one meal. All in Gemini's shape. utils/llm-provider.js translates it for OpenAI's
+ * models.
  */
 
 'use strict';
 
 const { isCounted } = require('./fit-portions');
+const { budgetFor, shopSizeFor } = require('./budget');
 
 const MEALS = {
   3: ['Breakfast', 'Lunch', 'Dinner'],
@@ -15,19 +17,49 @@ const MEALS = {
   5: ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Snack'],
 };
 
-// The choices in the setup form, spelled out
-const BUDGET = {
-  'Extreme Budget': 'as cheap as possible. Build on staples such as oats, rice, eggs, frozen vegetables, canned fish and beans',
-  'Best Value': 'good value. Ordinary supermarket foods',
-  'Quality Focus': 'quality first. Fresh fish, better cuts and fresh herbs are welcome',
+// How each budget in the setup form shops (utils/budget.js)
+const SHOPPING = {
+  'Extreme Budget': 'the lowest total at the checkout that still reaches every target. Home brands, budget ranges and big packs with a low price per kilo. Protein from the cheapest sources: eggs, lentils, canned beans, canned tuna, chicken thighs, tofu, milk and budget Greek yoghurt. Frozen vegetables, and whatever fruit and vegetables are cheap this season. No premium, specialty or convenience foods, and nothing dearer for its taste, looks or brand',
+  'Best Value': 'a sensible balance of cost, quality and nutrition. Cheap staples where a better one adds little, such as oats, rice, pasta, canned beans and frozen vegetables. Better proteins, dairy and fresh produce where they clearly add to the meals or the nutrition. Neither the cheapest nor the dearest as a rule',
+  'Quality Focus': 'the best food and nutrition for the money. Quality, variety and enjoying the meals come first, the price second. Fresh fish and seafood, good cuts of meat, good dairy and eggs, whole and lightly processed foods, and plenty of fresh fruit, vegetables and herbs. Plain staples where a better one makes no difference, and nothing that is only dearer for its brand',
 };
 const VARIETY = {
-  'High Repetition': 'easy to prep. Use few different foods, and use them in more than one meal',
-  'Balanced Variety': 'a normal mix of foods',
-  'Low Repetition': 'as varied as it can be. No main food twice in the day, and nothing too obvious',
+  'High Repetition': 'easy to prep. Few different foods, and dishes that come back on other days',
+  'Balanced Variety': 'a normal mix. A dish can come back once or twice',
+  'Low Repetition': 'as varied as these foods allow. No dish twice, and no main food twice in a day',
 };
+const said = (choices, choice, usual) => choices[choice] || choices[usual];
 
-const MEAL_PLANNER = `You are an expert dietitian who loves to cook. You choose one day of meals. An app then fine-tunes the portions, prices the foods at the store and writes the recipes.
+const SHOPPER = `You are an expert dietitian who loves to cook and knows what groceries cost. You plan what one person eats for a number of days, and write one shopping list for all of it. An app then looks up what each food costs at the store today, leaves out what doesn't fit the budget, from the end of your list first, and works out the exact amounts. Each day's recipes are written from what's left.
+
+THE MENU
+- "menu" has one list per day, with a dish for each meal asked for, in that order. A dish is named the way a cafe menu would, in 2 to 6 words: "Lemon Chicken with Herb Rice", "Berry Overnight Oats".
+- Think of the list first and make the dishes from it. A food that's bought for one dish is mostly wasted, so use every food in at least three meals, in different ways.
+
+THE LIST
+- "key": one food, in the words on its supermarket label: "chicken breast", "low fat milk", "canned chickpeas", "wholemeal bread". Never two foods in one line, never one food in two lines.
+- "role": what it's there for: "protein", "carbs", "veg", "fruit", "dairy", "fat" or "flavour". "flavour" is for what's only there for its taste, such as soy sauce, garlic and curry powder.
+- "amount": how many grams (ml for liquids) all the days together use, the way it's bought: rice, pasta and oats dry, meat and fish raw.
+- "days": the numbers of the days it's used on.
+- "pack" and "price": the usual pack at that store in grams or ml, and about what it costs in Australian dollars.
+- The order matters. First what the calories, protein, carbs and fat rest on, together with a few vegetables and fruits. Last what's nice to have.
+- The foods have to reach the targets without anything else: enough starchy foods for the carbs, no more meat, fish and dairy than the protein needs, and enough oil, nuts, nut butter, avocado, cheese or eggs for the fat. Plenty of fibre, and vegetables and fruit in different colours.
+- Leave out water, ice, salt and pepper. Nothing else is at home, unless they say so.
+
+Answer with one line of JSON and nothing else:
+{"menu":[["Berry Overnight Oats","..."]],"foods":[{"key":"rolled oats","role":"carbs","amount":700,"days":[1,2,4,6],"pack":750,"price":1.7}]}`;
+
+const SWAPPER = `You are an expert dietitian and a careful shopper. Someone's shopping is worked out with the cheapest product for every food. There's some money left, and you decide which foods are worth a better one.
+
+- Only choose a product that's clearly better for them or better to eat: more protein, more fibre, less sugar, salt or additives, a better cut, more of the food itself in it, fresher, free range, or a taste they'd notice.
+- Never pay for a brand name or a nicer pack. Where a better one adds little, keep the cheap one: rice, pasta, oats, flour, sugar, canned beans, frozen vegetables.
+- Put the swap that's worth the most first. An app makes them in that order until the money is spent, so there can be a few too many.
+- "food" and "option" are the numbers in the list. "why" says what they get for the money, in at most 8 plain words: "More protein per 100g", "Free range, with more flavour".
+
+Answer with one line of JSON and nothing else. No swaps at all is fine too:
+{"swaps":[{"food":3,"option":2,"why":"..."}]}`;
+
+const MEAL_PLANNER = `You are an expert dietitian who loves to cook. The shopping is done, and you make one day of meals from it. An app then fine-tunes the portions and writes the recipes.
 
 THE MEALS
 - Return exactly the meals asked for, in the order asked, with that word as "type".
@@ -35,14 +67,15 @@ THE MEALS
 - Each meal is a dish people really make at home, not a pile of foods that adds up.
 
 THE FOODS
-- 3 to 7 items in a main meal, 2 to 4 in a snack.
-- "key" is one food, in the words on its supermarket label: "chicken breast", "low fat milk", "canned chickpeas", "wholemeal bread". Never two foods in one item.
+- Use only the foods on the list for the day. There's nothing else in the kitchen. "key" is the food's name exactly as it's on the list.
+- 3 to 7 items in a main meal, 2 to 4 in a snack. A food can be in more than one meal, but only once in each.
 - Leave out water, ice, salt and pepper.
 
 THE AMOUNTS
+- The amounts on the list are for the whole day, and come to the day's targets. Share them out over the meals so that about all of each food is used.
 - "qty_value" and "qty_unit": foods in "g", liquids in "ml", eggs in "egg", sliced bread in "slice". Weigh everything else in "g", fruit, wraps and rolls too.
 - "stateHint" says how that amount is weighed: "dry" for rice, pasta, oats and other grains before cooking, "raw" for meat, fish, eggs, fruit and vegetables, "as_pack" for dairy, bread, canned and other packaged foods, and "cooked" only for something bought cooked.
-- Use portions one person would eat. They're adjusted a little afterwards, so what matters most is foods that can reach the targets: enough starchy foods, fruit or grains for the carbs, and no more meat, fish, dairy or protein powder than the protein needs.
+- Each portion is what one person would eat in one meal.
 
 Answer with one line of JSON and nothing else:
 {"meals":[{"type":"Breakfast","name":"...","items":[{"key":"rolled oats","qty_value":60,"qty_unit":"g","stateHint":"dry"}]}]}`;
@@ -64,35 +97,91 @@ const payload = (system, question, temperature) => ({
   generationConfig: { temperature, topK: 32, topP: 0.9, responseMimeType: 'application/json' },
 });
 
-const said = (choices, choice) => choices[choice] || choice;
 const amounts = ({ calories, protein, fat, carbs }) => `${Math.round(calories)} kcal, ${Math.round(protein)}g protein, ${Math.round(fat)}g fat, ${Math.round(carbs)}g carbs`;
+const dollars = (value) => `$${value.toFixed(2)}`;
+const aboutThem = ({ age, gender, weight, height, goal }) => `${gender}, ${age} years, ${height}cm, ${weight}kg, goal ${String(goal).replace(/_/g, ' ')}`;
 
 /** The meals a day has: "Breakfast", "Lunch", "Dinner" and up to two of "Snack". */
 const mealsFor = (occasions) => MEALS[occasions] || MEALS[3];
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "December, summer": in Australia, where the shops are. */
+const seasonOn = (date) => { const month = date.getUTCMonth(); return `${MONTHS[month]}, ${['summer', 'autumn', 'winter', 'spring'][Math.floor(((month + 1) % 12) / 3)]}`; };
+
 /**
+ * Asks for the dishes and the shopping list for all days together.
+ * @param {{ days: number, formData: object, targets: object, now?: Date }} ask - targets: a day's { calories, protein, fat, carbs }
+ */
+function weekPrompt({ days, formData, targets, now = new Date() }) {
+  const { store, costPriority, mealVariety, cuisine, pantry } = formData, { from } = budgetFor(costPriority, days);
+  const { wished, flavours, aim } = shopSizeFor(costPriority, { variety: mealVariety, days });
+  const all = Object.fromEntries(Object.entries(targets).map(([kind, value]) => [kind, value * days]));
+  return payload(SHOPPER, [
+    `${days === 1 ? '1 day' : `${days} days`}, with these meals: ${mealsFor(parseInt(formData.eatingOccasions, 10)).join(', ')}.`,
+    `Each day: ${amounts(targets)}.${days > 1 ? ` All ${days} days: ${amounts(all)}.` : ''}`,
+    cuisine?.trim() && `They feel like eating: ${cuisine.trim()}`,
+    pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits. Put that on the list too, with "home":true.`,
+    `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. The whole shop should come to about $${Math.round(aim || from)}.`,
+    `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
+    `The list: ${wished} foods, at most ${flavours} of them for flavour.`,
+    `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,
+  ].filter(Boolean).join('\n'), 0.6);
+}
+
+/**
+ * Asks which foods are worth a better product.
+ * @param {{ formData: object, room: number, foods: object[] }} ask - room: dollars there are for it. foods: [{ name, needed, now: the
+ *   product, cost, options: [{ product, extra: what it adds to the bill }] }]
+ */
+function swapPrompt({ formData, room, foods }) {
+  const named = ({ name, size }) => `${name}${name.includes(size) ? '' : ` ${size}`}`;
+  return payload(SWAPPER, [
+    `They want ${said(SHOPPING, formData.costPriority, 'Best Value')}.`,
+    `For: ${aboutThem(formData)}.`,
+    `Money left: about $${Math.round(room)}.`,
+    ...foods.flatMap(({ name, needed, now, cost, options }, i) => [
+      `${i + 1}. ${name}, ${needed}. Now: ${named(now)}, ${dollars(cost)}. Options:`,
+      ...options.map(({ product, extra }, j) => `   ${j + 1}. ${named(product)}: ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'more'}`),
+    ]),
+  ].join('\n'), 0.3);
+}
+
+const EGG = 50; // grams, as in utils/transforms.js
+const round = (amount) => (amount < 20 ? Math.max(1, Math.round(amount)) : amount < 200 ? Math.round(amount / 5) * 5 : Math.round(amount / 10) * 10);
+/** "rolled oats: 90g", "free range eggs: 3 eggs" */
+function onTheList({ key, amount, unit }) {
+  if (!/\beggs?\b(?! (?:whites?|yolks?|noodles?))/i.test(key)) return `- ${key}: ${round(amount)}${unit}`;
+  const eggs = Math.max(1, Math.round(amount / EGG));
+  return `- ${key}: ${eggs} ${eggs === 1 ? 'egg' : 'eggs'}`;
+}
+
+/**
+ * Asks for one day of meals.
  * @param {object} ask
  * @param {number} ask.day
  * @param {number} ask.days
  * @param {object} ask.formData
  * @param {object} ask.targets - The day's { calories, protein, fat, carbs }
  * @param {{ main: object, snack: object }} ask.perMeal - The same for one main meal and one snack
+ * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit }]
+ * @param {string[]} [ask.dishes] - What the menu has for the day
  */
-function mealPlanPrompt({ day, days, formData, targets, perMeal }) {
-  const { age, gender, weight, height, goal, store, costPriority, mealVariety, cuisine } = formData;
-  const meals = mealsFor(parseInt(formData.eatingOccasions, 10));
-  const lines = [
+function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes = [] }) {
+  const { mealVariety, cuisine } = formData, meals = mealsFor(parseInt(formData.eatingOccasions, 10));
+  const flavours = foods.filter(({ role }) => role === 'flavour'), main = foods.filter((food) => !flavours.includes(food));
+  return payload(MEAL_PLANNER, [
     `Meals: ${meals.join(', ')}.`,
     `The day: ${amounts(targets)}.`,
     `Each main meal: about ${amounts(perMeal.main)}.`,
     meals.includes('Snack') && `Each snack: about ${amounts(perMeal.snack)}.`,
+    `The foods for the day:\n${main.map(onTheList).join('\n')}`,
+    flavours.length > 0 && `For flavour, as much as a dish needs: ${flavours.map(({ key }) => key).join(', ')}.`,
+    dishes.length > 0 && `The dishes they chose: ${dishes.map((dish, i) => `${meals[i]}: ${dish}`).join('; ')}. Keep to these as far as the foods allow, and change what they don't.`,
     cuisine?.trim() && `They feel like eating: ${cuisine.trim()}`,
-    `Budget: ${said(BUDGET, costPriority || 'Best Value')}.`,
-    `Variety: ${said(VARIETY, mealVariety || 'Balanced Variety')}.`,
-    `For: ${gender}, ${age} years, ${height}cm, ${weight}kg, goal ${String(goal).replace(/_/g, ' ')}. Shops at ${store}.`,
-    days > 1 && `This is day ${day} of ${days}. The other days are chosen separately, so don't always go for the first dish that comes to mind.`,
-  ];
-  return payload(MEAL_PLANNER, lines.filter(Boolean).join('\n'), 0.6);
+    `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
+    `For: ${aboutThem(formData)}.`,
+    days > 1 && `This is day ${day} of ${days}.`,
+  ].filter(Boolean).join('\n'), 0.6);
 }
 
 /** "130g chicken thigh", "3 slices of wholemeal bread", "2 eggs" */
@@ -106,4 +195,4 @@ function recipePrompt(meal) {
   return payload(CHEF, `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
 }
 
-module.exports = { mealPlanPrompt, recipePrompt, mealsFor, describeItem };
+module.exports = { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn, describeItem };

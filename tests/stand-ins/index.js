@@ -29,6 +29,7 @@ const PACKAGES = {
 const load = Module._load;
 Module._load = function (name, ...rest) { return Object.hasOwn(PACKAGES, name) ? PACKAGES[name] : load.call(this, name, ...rest); };
 process.env.RAPIDAPI_KEY = 'test';
+process.env.SHOP_CALLS_PER_SECOND = '1000';
 process.env.UPSTASH_REDIS_REST_URL = 'http://storage.test';
 process.env.UPSTASH_REDIS_REST_TOKEN = 'test';
 

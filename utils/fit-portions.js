@@ -55,17 +55,26 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 /** True for what's counted rather than weighed: 2 eggs, 3 slices. */
 const isCounted = (unit) => !/^(?:g|ml|kg|l|grams?|millilit(?:er|re)s?)$/i.test(String(unit || 'g').trim());
 
+/**
+ * The least of a food that's worth using in a meal and the most anyone would want, in g or ml.
+ * @param {string} name - In lower case
+ * @param {number} mealKcal - What the meal should come to
+ * @returns {[number, number]|null} Null for seasoning: that's there for flavour
+ */
+function plateFor(name, mealKcal, isCooked = false) {
+  const rule = PLATE.find(([pattern]) => pattern.test(name));
+  if (rule && rule[1] === null) return null;
+  let [least, most] = typeof rule?.[1] === 'function' ? rule[1](name, mealKcal) : rule?.[1] || ANYTHING;
+  if (isCooked && most === 110) [least, most] = [70, 320];
+  return [least, most * clamp(mealKcal / 600, 1, 1.8)];
+}
+
 /** The least and most of an item, as multiples of the planner's amount. */
 function limitsFor(item, grams, mealKcal) {
-  const name = String(item.key || '').toLowerCase().replace(/_/g, ' ');
-  const rule = PLATE.find(([pattern]) => pattern.test(name));
-  // Seasoning: there for flavour, so it only follows the size of the meal
-  if ((rule && rule[1] === null) || grams <= 0) return { low: 0.7, high: 1.6, fixed: true };
-  let [least, most] = typeof rule?.[1] === 'function' ? rule[1](name, mealKcal) : rule?.[1] || ANYTHING;
-  if (COOKED.test(`${name} ${item.stateHint || ''}`) && most === 110) [least, most] = [70, 320];
-  most *= clamp(mealKcal / 600, 1, 1.8);
+  const name = String(item.key || '').toLowerCase().replace(/_/g, ' '), plate = plateFor(name, mealKcal, COOKED.test(`${name} ${item.stateHint || ''}`));
+  if (!plate || grams <= 0) return { low: 0.7, high: 1.6, fixed: true }; // seasoning only follows the size of the meal
   // The planner may have a reason for going past these, but not far past
-  least = Math.min(least, grams); most = Math.max(most, Math.min(grams, most * 1.3));
+  const least = Math.min(plate[0], grams), most = Math.max(plate[1], Math.min(grams, plate[1] * 1.3));
   return { low: clamp(least / grams, 0.3, 1), high: clamp(most / grams, Math.min(1, most / grams), 3.5) };
 }
 
@@ -78,6 +87,11 @@ function stepFor(amount, unit) {
 }
 
 const roundTo = (value, step) => Math.max(step, Math.round(value / step) * step);
+/** An amount in round numbers as a multiple of the planner's, and no more than there is. */
+function whole({ start, most }, amount, step) {
+  const near = roundTo(amount, step);
+  return (near > most * start + 1e-9 ? Math.max(1, Math.floor(most * start / step) * step) : near) / start;
+}
 
 /**
  * @param {object} day
@@ -86,14 +100,15 @@ const roundTo = (value, step) => Math.max(step, Math.round(value / step) * step)
  * @param {(meal: object) => number} day.mealCalories - What each meal should come to
  * @param {(item: object, mealItems: object[]) => { p: number, f: number, c: number, kcal: number }} day.macrosOf
  * @param {(item: object) => number} day.gramsOf
+ * @param {(item: object) => number} [day.mostOf] - The most there is of an item, in its own unit
  * @returns {object[]} The same meals with new amounts
  */
-function fitPortions({ meals, targets, mealCalories, macrosOf, gramsOf }) {
+function fitPortions({ meals, targets, mealCalories, macrosOf, gramsOf, mostOf = () => Infinity }) {
   const goal = { kcal: targets.calories, p: targets.protein, f: targets.fat, c: targets.carbs };
   const kinds = Object.keys(goal).filter((kind) => goal[kind] > 0);
   const parts = meals.flatMap((meal, m) => (meal.items || []).filter((item) => item && item.qty_value > 0).map((item) => {
-    const macros = macrosOf(item, meal.items);
-    return { item, m, macros, start: item.qty_value, x: 1, ...limitsFor(item, gramsOf(item), mealCalories(meal)) };
+    const macros = macrosOf(item, meal.items), { low, high, ...rest } = limitsFor(item, gramsOf(item), mealCalories(meal)), most = mostOf(item) / item.qty_value;
+    return { item, m, macros, start: item.qty_value, x: 1, ...rest, low: Math.min(low, most), high: Math.min(high, most), most };
   }));
   if (parts.length === 0 || !kinds.length) return meals;
 
@@ -143,9 +158,9 @@ function fitPortions({ meals, targets, mealCalories, macrosOf, gramsOf }) {
   }
   // Whole eggs and slices first, so the foods that can be weighed make up the difference
   const counted = parts.filter((part) => isCounted(part.item.qty_unit)), weighed = parts.filter((part) => !counted.includes(part));
-  for (const part of counted) part.x = roundTo(part.x * part.start, 1) / part.start;
+  for (const part of counted) part.x = whole(part, part.x * part.start, 1);
   if (counted.length > 0 && weighed.length > 0) solve(weighed);
-  for (const part of weighed) { const amount = part.x * part.start; part.x = roundTo(amount, stepFor(amount, part.item.qty_unit)) / part.start; }
+  for (const part of weighed) { const amount = part.x * part.start; part.x = whole(part, amount, stepFor(amount, part.item.qty_unit)); }
   settle(parts, { goal, kinds, wanted, size, care });
 
   const amounts = new Map(parts.map((part) => [part.item, Math.round(part.x * part.start)]));
@@ -165,7 +180,7 @@ function settle(parts, { goal, kinds, wanted, size, care }) {
     for (const part of parts) {
       const amount = part.x * part.start, step = stepFor(amount, part.item.qty_unit) / part.start;
       for (const x of [part.x - step, part.x + step]) {
-        if (x * part.start < 0.99 || x < part.low - 1e-9 || x > part.high + step) continue;
+        if (x * part.start < 0.99 || x < part.low - 1e-9 || x > part.high + step || x > part.most + 1e-9) continue;
         const was = part.x; part.x = x; const then = miss(); part.x = was;
         if (then < now - 1e-6 && (!best || then < best.then)) best = { part, x, then };
       }
@@ -175,4 +190,4 @@ function settle(parts, { goal, kinds, wanted, size, care }) {
   }
 }
 
-module.exports = { fitPortions, isCounted };
+module.exports = { fitPortions, plateFor, isCounted };

@@ -1,0 +1,119 @@
+'use strict';
+// Which foods go in the shop for the whole plan, and how much of each
+
+require('./stand-ins');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { priceSteps, chooseFoods } = require('../utils/week-shop');
+
+const product = (price, size, more) => ({ name: `${size} at ${price}`, url: `${size}-${price}`, price, size, _matchScore: 0.9, ...more });
+const costs = (steps) => steps.map(({ upTo, cost }) => [Math.round(upTo), cost]);
+
+// ── What an amount costs ──
+
+test('an amount costs the fewest dollars that whole packs of it take', () => {
+  assert.deepEqual(costs(priceSteps([product(2, '500g'), product(3.5, '1.2kg')], 'oats', 1500)), [[505, 2], [1212, 3.5], [1505, 6], [2412, 7]]);
+});
+test('a deal counts from the number of packs it takes', () => {
+  assert.deepEqual(costs(priceSteps([product(3, '500g', { deal: { buy: 2, for: 4 } })], 'pasta', 900)), [[505, 3], [1005, 4]]);
+});
+test('a piece can be up to a quarter short', () => {
+  assert.deepEqual(costs(priceSteps([product(0.6, 'each', { pack_grams: 120 })], 'bananas', 240)), [[150, 0.6], [270, 1.2]]);
+});
+test('something that only looks like the food is not counted, however cheap it is', () => {
+  assert.deepEqual(costs(priceSteps([product(5, '1kg'), product(1, '1kg', { _matchScore: 0.6 })], 'chicken', 800)), [[1010, 5]]);
+});
+test('a food without any price has no steps', () => assert.deepEqual(priceSteps([product(null, '1kg')], 'chicken', 800), []));
+
+// ── Which foods ──
+
+const DAY = { kcal: 2400, p: 130, f: 75, c: 290 };
+const goalFor = (days) => Object.fromEntries(Object.entries(DAY).map(([kind, value]) => [kind, value * days]));
+// kcal, protein, fat and carbs per 100 g, how much the list asks for, and what a pack costs
+const FOODS = {
+  oats: ['carbs', [383, 13, 6, 68], 600, 1.7, '750g'], rice: ['carbs', [355, 7, 1, 80], 700, 1.8, '1kg'], pasta: ['carbs', [364, 13, 2, 75], 500, 0.9, '500g'],
+  bread: ['carbs', [245, 9, 3, 44], 600, 3.5, '700g'], potato: ['carbs', [79, 2, 0, 18], 900, 5, '2kg'],
+  eggs: ['protein', [139, 13, 10, 1], 600, 6.7, '700g'], chicken: ['protein', [125, 20, 5, 0], 900, 17.4, '1.2kg'], tuna: ['protein', [109, 26, 1, 0], 400, 3.3, '425g'],
+  beans: ['protein', [104, 7, 0, 18], 700, 0.95, '400g'], salmon: ['protein', [200, 20, 13, 0], 500, 22, '500g'],
+  carrot: ['veg', [44, 1, 0, 10], 500, 1, '1kg'], peas: ['veg', [83, 5, 0, 14], 400, 3.5, '500g'], spinach: ['veg', [29, 3, 0, 4], 400, 1.25, '250g'], tomato: ['veg', [21, 1, 0, 4], 400, 4, '400g'],
+  banana: ['fruit', [98, 1, 0, 23], 700, 3.5, '750g'], apple: ['fruit', [58, 0, 0, 14], 500, 7.9, '2kg'],
+  milk: ['dairy', [66, 3.4, 3.6, 5], 2000, 3.1, '2L'], yoghurt: ['dairy', [97, 9, 5, 4], 700, 6.5, '1kg'],
+  oil: ['fat', [900, 0, 100, 0], 80, 4, '750ml'], peanutbutter: ['fat', [633, 26, 50, 20], 250, 3, '500g'], almonds: ['fat', [620, 21, 50, 22], 200, 9, '400g'],
+  soysauce: ['flavour', [53, 8, 0, 5], 60, 1.9, '500ml'],
+};
+const listOf = (names, change = {}) => names.map((key) => {
+  const [role, [kcal, p, f, c], want, price, size] = FOODS[key], most = role === 'flavour' ? want : want * 2.5;
+  return { key, role, per: { kcal: kcal / 100, p: p / 100, f: f / 100, c: c / 100 }, want, least: want / 6, most, steps: priceSteps([product(price, size)], key, most), ...change[key] };
+});
+const ALL = Object.keys(FOODS);
+const choose = (more, foods = listOf(ALL)) => chooseFoods({ foods, goal: goalFor(7), aim: 0, mostFoods: 30, fewestFoods: 12, loyalty: 1, ...more });
+const totalOf = (foods, list = listOf(ALL)) => Object.fromEntries(Object.keys(DAY).map((kind) => [kind, foods.reduce((sum, { key, amount }) => sum + amount * list.find((food) => food.key === key).per[kind], 0)]));
+const names = ({ foods }) => foods.map(({ key }) => key);
+
+test('the shop reaches the calories and macros of the whole plan', () => {
+  const shop = choose(), total = totalOf(shop.foods), goal = goalFor(7);
+  assert.equal(shop.met, true);
+  for (const [kind, least, most] of [['kcal', 0.97, 1.03], ['p', 0.96, 1.16], ['f', 0.9, 1.1], ['c', 0.92, 1.08]]) assert.ok(total[kind] >= least * goal[kind] && total[kind] <= most * goal[kind], `${kind}: ${total[kind]} of ${goal[kind]}`);
+});
+test('it says what the packs cost, and which to buy', () => {
+  const shop = choose();
+  assert.ok(Math.abs(shop.cost - shop.foods.reduce((sum, { cost }) => sum + cost, 0)) < 0.001);
+  for (const { key, amount, product: { size, price }, units, cost } of shop.foods) {
+    assert.equal(cost, Math.round(units * price * 100) / 100, key);
+    assert.ok(amount <= units * parseFloat(size) * (/[kL]/.test(size) ? 1000 : 1) * 1.02, `${key}: ${amount} from ${units} × ${size}`);
+  }
+});
+test('the dear foods go first when it costs too much, and then it stops', () => {
+  const all = choose({ aim: Infinity }), some = choose({ aim: 60 });
+  assert.ok(names(all).includes('salmon') && !names(some).includes('salmon'));
+  assert.ok(all.cost > 60 && some.cost <= 60 && some.met);
+  assert.ok(some.dropped.includes('salmon'));
+  assert.ok(names(some).length > names(choose({ aim: 0 })).length);
+});
+test('a food that matters most stays longer when quality goes before price', () => {
+  const salmonFirst = listOf(['salmon', ...ALL.filter((key) => key !== 'salmon')]);
+  assert.ok(!names(choose({ aim: 75, loyalty: 0.5 }, salmonFirst)).includes('salmon'));
+  assert.ok(names(choose({ aim: 75, loyalty: 4 }, salmonFirst)).includes('salmon'));
+});
+test('some of every kind of food stays, however little there is to spend', () => {
+  const cheapest = names(choose({ aim: 0, fewestFoods: 12 }));
+  const count = (role) => cheapest.filter((key) => FOODS[key][0] === role).length;
+  assert.ok(cheapest.length >= 12);
+  assert.ok(count('protein') >= 2 && count('carbs') >= 2 && count('veg') >= 2 && count('fruit') >= 1 && count('fat') >= 1, cheapest.join(', '));
+});
+test('there is a reasonable amount of vegetables and fruit, also when that costs more', () => {
+  const grams = ({ foods }, role) => foods.reduce((sum, { key, amount }) => sum + (FOODS[key][0] === role ? amount : 0), 0);
+  const bare = choose({ aim: 0 }), healthy = choose({ aim: 0, goal: { ...goalFor(7), veg: 1750, fruit: 1050 } });
+  assert.ok(grams(bare, 'veg') < 1700 || grams(bare, 'fruit') < 1000, 'the test needs a shop that would go without');
+  assert.ok(grams(healthy, 'veg') >= 1700 && grams(healthy, 'fruit') >= 1000, `${grams(healthy, 'veg')}g and ${grams(healthy, 'fruit')}g`);
+  assert.equal(healthy.met, true);
+});
+test('there are no more foods than the plan has room for', () => {
+  const shop = choose({ aim: Infinity, mostFoods: 15 });
+  assert.equal(shop.foods.length, 15);
+  assert.equal(shop.met, true);
+});
+test('what does not keep is used up once it is bought', () => {
+  const usedOf = (fresh) => { const { foods } = choose({ aim: Infinity }, listOf(ALL, { chicken: { want: 400, fresh } })), { amount } = foods.find(({ key }) => key === 'chicken'); return amount / 1200; };
+  assert.ok(usedOf(true) > 0.8, `${usedOf(true)} of the pack`);
+  assert.ok(usedOf(false) < 0.65, `${usedOf(false)} of the pack`);
+});
+test('no more packs of it are bought for that', () => {
+  const packs = (fresh) => choose({ aim: Infinity }, listOf(ALL, { chicken: { want: 400, fresh }, yoghurt: { fresh }, banana: { fresh } })).foods.filter(({ key }) => ['chicken', 'yoghurt', 'banana'].includes(key)).map(({ units }) => units);
+  assert.deepEqual(packs(true), packs(false));
+});
+test('what is at home costs nothing', () => {
+  const home = [{ upTo: Infinity, cost: 0 }], shop = choose({ aim: 0 }, listOf(ALL, { rice: { steps: home }, oil: { steps: home } }));
+  assert.ok(names(shop).includes('rice') && names(shop).includes('oil'));
+  assert.equal(shop.foods.find(({ key }) => key === 'rice').cost, 0);
+});
+test('it says so when the foods cannot reach the targets', () => {
+  const shop = choose({}, listOf(['carrot', 'spinach', 'tomato', 'apple', 'tuna']));
+  assert.equal(shop.met, false);
+  assert.ok(shop.foods.length > 0);
+});
+test('a week with 45 foods is worked out in a moment', () => {
+  const many = [...listOf(ALL), ...listOf(ALL).map((food) => ({ ...food, key: `${food.key} 2` }))], began = Date.now();
+  choose({ aim: 0, mostFoods: 36, fewestFoods: 18 }, many);
+  assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
+});
