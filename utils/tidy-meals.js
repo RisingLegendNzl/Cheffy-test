@@ -28,6 +28,7 @@ const MEASURES = [
   [/^(?:l|lit(?:er|re)s?)$/, 'ml', 1000],
   [/^(?:tbsp|tbs|tablespoons?)$/, 'ml', 15],
   [/^(?:tsp|teaspoons?)$/, 'ml', 5],
+  [/^(?:pinch(?:es)?|dash(?:es)?)$/, 'g', 1],
 ];
 
 function tidyItem(item) {

@@ -793,6 +793,7 @@ RULES:
 5.  **FOOD SAFETY IS CRITICAL:**
     * If the recipe contains ANY meat or poultry (chicken, pork, beef, lamb, turkey, mince, etc.), include a step to cook it thoroughly to a safe internal temperature.
     * If the recipe contains ANY produce (vegetables or fruit), include a step to wash them thoroughly.
+    * NEVER say to wash or rinse raw meat, poultry, fish or eggs: that spreads bacteria. Pat meat dry with paper towel instead.
     * Do NOT include meat cooking safety instructions for recipes that contain NO meat (e.g. oatmeal, salads, smoothies).
 6.  Be concise. Aim for 4-7 steps.
 7.  Do NOT add any ingredients not in the provided list, except for "salt, pepper, and water" which are assumed.

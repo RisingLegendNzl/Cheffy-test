@@ -25,6 +25,7 @@ const SHELVES = [
   ['Coles Frozen Mixed Vegetables', '1kg', 2.8, [55, 3, 0.4, 8]], ['Coles Carrots', '1kg', 1, [33, 0.8, 0.1, 6]], ['Coles Broccoli', '500g', 3.2, [31, 3.5, 0.4, 1]], ['Coles Baby Spinach', '280g', 4.5, [22, 2.6, 0.4, 0.6]], ['Coles Diced Tomatoes', '400g', 1.1, [22, 1, 0.1, 4]],
   ['Coles Peanut Butter', '500g', 3, [620, 25, 52, 12]], ['Coles Olive Oil', '500ml', 8.5, [823, 0, 91, 0]], ['Coles Canola Oil', '750ml', 4, [823, 0, 91, 0]], ['Coles Almonds', '400g', 8, [610, 20, 53, 5]],
   ['Coles Tasty Cheese Block', '500g', 7, [410, 25, 34, 1]], ['Coles Soy Sauce', '500ml', 1.9, [60, 8, 0, 6]], ['Coles Honey', '400g', 5, [330, 0.3, 0, 82]],
+  ['Coles Table Salt', '500g', 1, [0, 0, 0, 0]], ['Coles Ground Black Pepper', '50g', 2.5, [251, 10, 3, 39]],
 ].map(([name, size, price, numbers], i) => ({ id: i + 1, name, size, price, label: label(numbers) }));
 
 // The most important first: food, role, amount for a week, days
@@ -46,13 +47,14 @@ const itemOf = ({ key, amount, unit }, share) => ({ key, qty_value: unit === 'eg
 /** Meals for a day out of what's on the prompt's list: breakfast things at breakfast and as a snack, the rest over lunch and dinner. */
 function cook(prompt) {
   const foods = [...prompt.matchAll(/^- (.+): (\d+) ?(g|ml|egg)s?$/gm)].map(([, key, amount, unit]) => ({ key, amount: Number(amount), unit }));
+  const flavours = (/For flavour, as much as a dish needs: (.*)\./.exec(prompt)?.[1] || '').split(', ').filter((key) => key && key !== 'honey').map((key) => ({ key, qty_value: /sauce|stock/.test(key) ? 10 : 1, qty_unit: 'g', stateHint: 'as_pack' }));
   const types = /Meals: (.*)\./.exec(prompt)[1].split(', '), early = foods.filter(({ key }) => FOR_BREAKFAST.test(key)), late = foods.filter((food) => !early.includes(food));
   const snacks = types.filter((type) => type === 'Snack').length;
   let snack = 0;
   return { meals: types.map((type) => {
     if (type === 'Breakfast') return { type, name: 'Morning Bowl', items: (snacks ? early.filter((_, i) => i % 2 === 0) : early).map((food) => itemOf(food, 1)) };
     if (type === 'Snack') { snack += 1; return { type, name: `Snack Plate ${snack}`, items: early.filter((_, i) => i % 2 === 1).map((food) => itemOf(food, 1 / snacks)) }; }
-    return { type, name: type === 'Lunch' ? 'Lunch Bowl' : 'Dinner Plate', items: late.map((food) => itemOf(food, 0.5)) };
+    return { type, name: type === 'Lunch' ? 'Lunch Bowl' : 'Dinner Plate', items: [...late.map((food) => itemOf(food, 0.5)), ...flavours.map((item) => ({ ...item }))] };
   }) };
 }
 
@@ -64,7 +66,7 @@ function openKitchen(more = {}) {
     kitchen.asked.push(prompt);
     if (/"instructions"/.test(prompt)) {
       const [, name] = /recipe for "(.*?)" \(/.exec(prompt), foods = [...prompt.split('Ingredients:\n')[1].matchAll(/^- (.+)$/gm)].map(([, food]) => food).join(', ');
-      const usual = { name: /That name doesn't fit/.test(prompt) ? kitchen.rename(name) : name, description: 'Nice', instructions: [`Cook ${foods}.`, 'Serve it.', 'Eat it.'] };
+      const usual = { name: /That name doesn't fit/.test(prompt) ? kitchen.rename(name) : name, description: 'Nice', instructions: [`Cook ${foods} in 400ml water.`, 'Serve it.', 'Eat it.'], water: 400 };
       return kitchen.recipe(usual);
     }
     if (/"menu"/.test(prompt)) return { menu: EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list };

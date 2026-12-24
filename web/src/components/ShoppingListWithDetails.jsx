@@ -7,6 +7,7 @@ import ProductDetailModal from './ProductDetailModal';
 import { BudgetSummary } from './BudgetSummary';
 import { dayRange, lastSpecials, shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
+import { weighedAs } from '../helpers/amounts';
 import { chosenProduct, describeDeal, describeUnits, dollars, isSingle, priceList, priceOf } from '../helpers/packs';
 import { Icon, Snap, Tape, Ticket } from '../prep/pieces';
 
@@ -25,14 +26,17 @@ const AISLES = [
   ['Grains', /^(grains?|pasta|rice)/],
   ['Frozen', /^frozen/],
   ['Drinks', /^(drinks?|beverages?)/],
-  ['Pantry', /^(pantry|canned|spices?|seasonings?|condiments?|sauces?|oils?|fats?|baking|nuts?|snacks?)/],
+  ['Seasonings and sauces', /^(spices?|seasonings?|condiments?|sauces?)/],
+  ['Pantry', /^(pantry|canned|oils?|fats?|baking|nuts?|snacks?)/],
 ];
+// The store has these in its pantry aisle. That one is shut at first, and they'd look like they were missing.
+const SEASONING = /\b(salt|pepper|peppercorns?|spices?|seasoning|herbs?|paprika|cumin|turmeric|cinnamon|nutmeg|oregano|thyme|rosemary|basil|parsley|coriander|dill|sage|bay leaves|chilli flakes|cayenne|cardamom|cloves|garam masala|(?:curry|chilli|garlic|onion|mustard|stock) powder|sauce|paste|passata|tamari|mirin|vinegar|mustard|mayo(?:nnaise)?|aioli|ketchup|sriracha|sambal|harissa|gochujang|miso|pesto|salsa|relish|chutney|dressing|stock|gravy)\b(?! crackers?)/i;
 const OTHER = 'Other';
 const SHUT_AT_FIRST = new Set(['Pantry']);
 
-const aisleOf = (category) => {
-  const text = String(category || '').toLowerCase().trim();
-  return AISLES.find(([, pattern]) => pattern.test(text))?.[0] || OTHER;
+const aisleOf = (category, name) => {
+  const text = String(category || '').toLowerCase().trim(), aisle = AISLES.find(([, pattern]) => pattern.test(text))?.[0] || OTHER;
+  return aisle === 'Pantry' && SEASONING.test(String(name).split(/ (?:in|with) /)[0]) ? 'Seasonings and sauces' : aisle;
 };
 
 const money = (value) => `$${value.toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -101,6 +105,7 @@ const ShoppingListWithDetails = ({
     const price = priceOf(selectedProduct);
 
     const grams = Math.round(result.totalGramsRequired || 0), measure = result.requested_unit || result.targetSize?.unit || 'g';
+    const state = weighedAs({ key: item.originalIngredient, stateHint: item.stateHint });
 
     return {
       id: `${normalizedKey}-${idx}`,
@@ -115,11 +120,11 @@ const ShoppingListWithDetails = ({
       units,
       loose: isSingle(selectedProduct),
       size: selectedProduct ? describeUnits(units, selectedProduct) : '',
-      need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${measure}` : '',
+      need: grams > 0 ? `${grams.toLocaleString('en-NZ')}${measure}${state && ` ${state}`}` : '',
       left: left >= 10 ? `${left.toLocaleString('en-NZ')}${measure}` : '',
       isGuess, // sold by weight, or the store gave no price
       atHome,
-      aisle: aisleOf(item.category),
+      aisle: aisleOf(item.category, item.originalIngredient),
       priceFrom: selectedProduct?.checked_at, // foods found earlier this week have the price from then
     };
   }), [ingredients, results, lines]);

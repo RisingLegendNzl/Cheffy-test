@@ -72,14 +72,21 @@ test('the dear foods go first when it costs too much, and then it stops', () => 
 });
 test('a food that matters most stays longer when quality goes before price', () => {
   const salmonFirst = listOf(['salmon', ...ALL.filter((key) => key !== 'salmon')]);
-  assert.ok(!names(choose({ aim: 75, loyalty: 0.5 }, salmonFirst)).includes('salmon'));
-  assert.ok(names(choose({ aim: 75, loyalty: 4 }, salmonFirst)).includes('salmon'));
+  assert.ok(!names(choose({ aim: 77, loyalty: 0.5 }, salmonFirst)).includes('salmon'));
+  assert.ok(names(choose({ aim: 77, loyalty: 4 }, salmonFirst)).includes('salmon'));
 });
 test('some of every kind of food stays, however little there is to spend', () => {
   const cheapest = names(choose({ aim: 0, fewestFoods: 12 }));
   const count = (role) => cheapest.filter((key) => FOODS[key][0] === role).length;
   assert.ok(cheapest.length >= 12);
   assert.ok(count('protein') >= 2 && count('carbs') >= 2 && count('veg') >= 2 && count('fruit') >= 1 && count('fat') >= 1, cheapest.join(', '));
+});
+test('some of what gives the food its taste stays too, and salt always does', () => {
+  const extra = { paprika: 2, herbs: 1.5, stock: 1.6, chillisauce: 2.5, salt: 1 }, zero = { kcal: 0, p: 0, f: 0, c: 0 };
+  const list = [...listOf(ALL), ...Object.entries(extra).map(([key, price]) => ({ key, role: 'flavour', per: zero, want: 20, least: 20, most: 20, steps: priceSteps([product(price, '100g')], key, 20), ...(key === 'salt' && { staple: true }) }))];
+  const cheapest = names(choose({ aim: 0, mostFoods: 16, fewestFoods: 14 }, list)), flavours = cheapest.filter((key) => key === 'soysauce' || extra[key]);
+  assert.ok(cheapest.includes('salt'), cheapest.join(', '));
+  assert.ok(flavours.length >= 3 && flavours.length <= 5, flavours.join(', '));
 });
 test('there is a reasonable amount of vegetables and fruit, also when that costs more', () => {
   const grams = ({ foods }, role) => foods.reduce((sum, { key, amount }) => sum + (FOODS[key][0] === role ? amount : 0), 0);

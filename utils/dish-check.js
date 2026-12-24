@@ -2,13 +2,21 @@
  * utils/dish-check.js
  * ====================
  * Whether a dish is what it says it is. The menu is written before the shop is priced, so a dish can be named after a food that
- * was then left out for its price ("Mango Overnight Oats" without mango). And a recipe can forget one of its ingredients.
+ * was then left out for its price ("Mango Overnight Oats" without mango). And a recipe can forget one of its ingredients, or
+ * use a sauce or a spice that nobody bought.
  */
 
 'use strict';
 
+const { waterProblems, washedMeat } = require('./recipe-steps');
+
 const FISH = 'fish|salmon|tuna|barramundi|basa|cod|hoki|snapper|sardines?|mackerel|trout|whiting|flathead|hake|ling';
 const HOT = 'chill?i|chilies|chillies|jalape[nñ]os?|sriracha|harissa|cayenne|paprika|curry|cajun|peri peri|sambal|gochujang|taco|spices?|spice mix|cumin|masala|tabasco|hot sauce|salsa';
+const HERBS = 'herbs?|basil|parsley|coriander|mint|dill|thyme|oregano|rosemary|chives?|sage|tarragon|spring onions?|italian seasoning';
+const SALT = '(?<!no added |low |reduced |less |no |without )salt(?![- ](?:reduced|free))';
+const PEPPER = '(?<!bell |red |green |yellow |orange |sweet |cayenne |lemon |chilli )pepper';
+const BUTTER = '(?<!peanut |almond |cashew |nut |seed |cocoa )butter(?! (?:beans?|chicken|lettuce))';
+const SUGAR = '(?<!no added |low |reduced |less |no )sugar(?! snaps?)(?![- ]free)';
 // What a name says, and which foods make it true when it isn't the word itself
 const SAID = [
   ...`mango|banana|apple|pineapple|orange|lemon|lime|pear|peach|nectarine|apricot|plum|grape|kiwi|kiwifruit|watermelon|rockmelon|melon|papaya|pomegranate|fig|date|raisin|sultana|passionfruit
@@ -24,7 +32,13 @@ const SAID = [
   ['wrap', 'wraps?|tortillas?|flatbreads?|lettuce|rice paper'], ['beef', 'beef|mince|steaks?|sirloin|rump'], ['steak', 'beef|steaks?|sirloin|rump|scotch|cauliflower|tuna|salmon|tofu'],
   ['shrimp', 'prawns?|shrimps?'], ['fish', FISH], ['yoghurt', 'yog(?:h)?urt|skyr', 'yogh?urts?'], ['cottage cheese'],
   ['cheese', 'cheese|cheddar|feta|parmesan|mozzarella|ricotta|halloumi|haloumi|tasty|gouda|brie|camembert|bocconcini', 'chees[ey]|cheesy'],
-  ['spicy', HOT, 'spicy|spiced'], ['chilli', HOT, 'chill?i|chilies|chillies'],
+  ['spicy', HOT, 'spicy|spiced'], ['chilli', HOT, 'chill?i|chilies|chillies|sriracha|tabasco|hot sauce'],
+  // What dishes are seasoned with. It has to be on the shopping list too.
+  ['salt', SALT, `${SALT}|salted (?:boiling )?water`], ['pepper', `${PEPPER}(?:corns?)?`, PEPPER], ['oil', '\\w*oil(?: spray)?|cooking spray', 'oil'], ['butter', `${BUTTER}|margarine|ghee`, BUTTER],
+  ['soy sauce', 'soy sauce|tamari|kecap manis'], ['oyster sauce'], ['hoisin', 'hoisin(?: sauce)?'], ['worcestershire'], ['ketchup', 'ketchup|tomato sauce'], ['mustard'], ['mayonnaise', 'mayo(?:nnaise)?|aioli', 'mayo(?:nnaise)?'],
+  ['vinegar'], ['stock', 'stock|broth|bouillon', '(?:stock|broth)(?! ?pots?)'], ['sugar', `${SUGAR}|sweetener|stevia`, SUGAR], ['syrup'], ['cornflour', 'corn ?flour|corn ?starch', 'corn ?flour|corn ?starch'],
+  ...'paprika|cumin|turmeric|oregano|thyme|rosemary|sage|nutmeg|cardamom|garam masala|za\'atar|sumac|chives'.split('|').map((word) => [word, `${word}|mixed herbs|italian (?:herbs|seasoning)|spice mix|seasoning`, word]),
+  ['herbs', HERBS, 'herbs?'], ['spices', `${HOT}|cinnamon|nutmeg|turmeric|cardamom|coriander|ginger|seasoning|\\w+ powder`, 'spices'],
 ].map(([word, foods, said]) => {
   const own = said || (/[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}(?:y|ies)` : /o$/.test(word) ? `${word}(?:s|es)?` : `${word}s?`);
   const pattern = (text) => new RegExp(`(?<![a-z])(?:${text})(?![a-z])`, 'i');
@@ -57,9 +71,12 @@ function notUsed(instructions, items) {
   }).map(({ key }) => key);
 }
 
+const NOT_NAMED = /^(?:(?:sea|black|white|ground|cracked) )*(?:salt|pepper)$|\boil$/i;
+
 /** "Rolled Oats, Yoghurt and Bananas": for when nobody has a better name. */
 function plainName(items) {
-  const names = [...new Set(items.map(({ key }) => key.replace(/_/g, ' ').trim().replace(/(^|\s)([a-z])/g, (_, space, letter) => space + letter.toUpperCase())))].slice(0, 3);
+  const main = items.filter(({ key }) => !NOT_NAMED.test(key.replace(/_/g, ' ')));
+  const names = [...new Set((main.length > 0 ? main : items).map(({ key }) => key.replace(/_/g, ' ').trim().replace(/(^|\s)([a-z])/g, (_, space, letter) => space + letter.toUpperCase())))].slice(0, 3);
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
@@ -70,6 +87,7 @@ function recipeProblems({ name, description, instructions }, meal) {
   return [
     ...unknown(typeof name === 'string' && name.trim() ? name : meal.name, 'the name'), ...unknown(description, 'the description'), ...unknown(instructions.join(' '), 'the steps', { isSteps: true }),
     ...(forgotten.length > 0 ? [`the steps leave out ${forgotten.join(', ')}`] : []),
+    ...waterProblems(instructions, meal.items), ...(washedMeat(instructions) ? ['the steps have raw meat washed'] : []),
   ];
 }
 

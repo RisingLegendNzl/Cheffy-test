@@ -4,6 +4,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize.js';
+import { amountOf, describeWater, nameOf, tagOf } from '../helpers/amounts.js';
 import VoiceCookingButton from './voice/VoiceCookingButton.jsx';
 import { shortName } from '../prep/food';
 import { Icon, MealPicture, Shelves, Tape, TapeName, Ticket, Tub } from '../prep/pieces';
@@ -17,15 +18,7 @@ const StepText = ({ children }) => String(children)
   .split(/(\d+(?:\s*(?:–|-|to)\s*\d+)?\s*(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b)/i)
   .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
 
-const getName = (item) => formatIngredientName(typeof item === 'string' ? item : item.key || item.name || item.ingredient || '');
-
-const getAmount = (item) => {
-  if (typeof item !== 'object' || item === null) return '';
-  const value = item.qty ?? item.qty_value ?? item.quantity_display ?? item.quantity ?? item.amount ?? '';
-  const unit = item.unit ?? item.qty_unit ?? '';
-  if (value === '') return '';
-  return `${value}${/^(g|kg|ml|l)$/i.test(unit) ? '' : unit && ' '}${unit}`;
-};
+const getName = (item) => formatIngredientName(nameOf(item));
 
 const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
   const [activeStep, setActiveStep] = useState(-1); // -1 = not started
@@ -34,7 +27,8 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
 
   if (!meal) return null;
 
-  const items = (meal.items?.length ? meal.items : meal.ingredients || []).filter((item) => item && getName(item));
+  const items = (meal.items?.length ? meal.items : meal.ingredients || []).filter((item) => item && getName(item)).map((item) => ({ name: getName(item), amount: tagOf(item) }));
+  if (meal.water > 0) items.push({ name: 'Water', amount: describeWater(meal.water) }); // not one of the plan's foods, but it's in the recipe
   const steps = meal.instructions || [];
   const kcal = Math.round(meal.subtotal_kcal || 0);
   const readouts = [
@@ -64,15 +58,12 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
         {items.length > 0 && (
           <section aria-label="Ingredients">
             <Shelves
-              items={items.map((item, i) => {
-                const name = getName(item), amount = getAmount(item);
-                return {
-                  id: i,
-                  name: shortName(name),
-                  tub: <Tub name={name} />,
-                  tag: amount && <Ticket size={amount.length > 7 ? 12 : 14} className="is-tight">{amount}</Ticket>,
-                };
-              })}
+              items={items.map(({ name, amount }, i) => ({
+                id: i,
+                name: shortName(name),
+                tub: <Tub name={name} />,
+                tag: amount && <Ticket size={amount.length > 7 ? 12 : 14} className="is-tight">{amount}</Ticket>,
+              }))}
             />
           </section>
         )}
@@ -104,7 +95,7 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
 
         {steps.length > 0 && <VoiceCookingButton meal={meal} />}
 
-        <MealNutrition meal={meal} results={results} targets={nutritionalTargets} describeItem={getAmount} />
+        <MealNutrition meal={meal} results={results} targets={nutritionalTargets} describeItem={amountOf} />
       </div>
     </Sheet>
   );

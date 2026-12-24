@@ -18,9 +18,10 @@ const { validateChefRecipeShape, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS
 const { askAI } = require('../../utils/ask-ai');
 const { budgetFor, shopSizeFor } = require('../../utils/budget');
 const { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
-const { tidyWeek, matcherFor } = require('../../utils/week-list');
+const { tidyWeek, withStaples, matcherFor } = require('../../utils/week-list');
 const { fillShop, foodsPerDay, stepsWith, stepFor } = require('../../utils/plan-shop');
 const { notInIt, plainName, recipeProblems } = require('../../utils/dish-check');
+const { waterIn, withoutWashedMeat } = require('../../utils/recipe-steps');
 const { offersFor, chosenSwaps } = require('../../utils/swaps');
 const { fitWeek, billFor } = require('../../utils/fit-week');
 const { tidyMeals } = require('../../utils/tidy-meals');
@@ -375,7 +376,7 @@ async function writeList({ days, formData, targets, size, models, log }) {
         log(`The shopping list couldn't be written: ${error.message}`, 'CRITICAL', 'LLM');
         throw failed("The AI couldn't write the shopping list. Please try again in a minute.");
     });
-    return tidy(answer);
+    return withStaples(tidy(answer), { days, pantry: formData.pantry });
 }
 
 /** A meal with only what's in the shop, each food once. Counts the items in all, and the ones the AI made up. */
@@ -549,7 +550,9 @@ function recipeWriter(total, { models, log, sendEvent, giveUpAt }) {
             meal.name = next;
         }
         meal.description = recipe.description;
-        meal.instructions = recipe.instructions;
+        meal.instructions = withoutWashedMeat(recipe.instructions); // when both models said to, it still isn't
+        const water = waterIn(recipe);
+        if (water > 0) meal.water = water; // in ml. It's in the recipe, but nobody shops for it.
         done += 1;
         sendEvent('recipe:written', { done, total });
     });

@@ -115,6 +115,7 @@ export function getIngredientEmoji(name) {
   if (/tomato/.test(lower)) return '🍅';
   if (/onion|shallot|leek/.test(lower)) return '🧅';
   if (/garlic/.test(lower)) return '🧄';
+  if (/black pepper|peppercorn/.test(lower)) return '🧂';
   if (/pepper|capsicum|chili|chilli/.test(lower)) return '🌶️';
   if (/corn/.test(lower)) return '🌽';
   if (/mushroom/.test(lower)) return '🍄';

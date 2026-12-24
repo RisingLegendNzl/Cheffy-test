@@ -68,7 +68,7 @@ test('all days cook from one list, with every food priced', async () => {
   const { asked } = openKitchen(), plan = await makePlan({ ...WEEK, costPriority: 'Extreme Budget' }, EATS);
   assert.equal(asked.filter((prompt) => /"menu"/.test(prompt)).length, 1);
   assert.equal(plan.mealPlan.length, 7);
-  const known = new Set(LIST.map(({ key }) => key));
+  const known = new Set([...LIST.map(({ key }) => key), 'salt', 'black pepper']);
   for (const { key, food } of itemsOf(plan)) { assert.ok(known.has(key), key); assert.ok(plan.results[food].price > 0, key); }
   assert.ok(Object.keys(plan.results).length <= 22, `${Object.keys(plan.results).length} foods`);
   onTarget(plan);

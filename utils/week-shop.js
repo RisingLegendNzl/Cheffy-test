@@ -86,8 +86,8 @@ function solverFor(foods, goal) {
   };
 }
 
-/** The fewest foods of a kind that a shop with this many foods has. */
-const fewestOf = (role, foods) => ({ protein: Math.max(2, Math.round(foods * 0.2)), carbs: Math.max(2, Math.round(foods * 0.2)), veg: Math.max(2, Math.round(foods * 0.2)), fruit: Math.max(1, Math.round(foods * 0.1)), fat: 1 }[role] || 0);
+/** The fewest foods of a kind that a shop with this many foods has. Flavours add nothing to the macros, so they'd all be the first to go. */
+const fewestOf = (role, foods) => ({ protein: Math.max(2, Math.round(foods * 0.2)), carbs: Math.max(2, Math.round(foods * 0.2)), veg: Math.max(2, Math.round(foods * 0.2)), fruit: Math.max(1, Math.round(foods * 0.1)), fat: 1, flavour: Math.round(foods * 0.18) }[role] || 0);
 
 const WORTH_IT = 0.2;    // dollars. For less than that, the list stays as it is.
 const HELPERS = 4;       // foods that are tried to make up for another one
@@ -97,7 +97,8 @@ const PLACE = 20;        // dollars a place on the list is worth, between the fi
  * @param {object} ask
  * @param {object[]} ask.foods - The most important first: { key, role, per: { kcal, p, f, c } of a gram, want: grams the list
  *   asks for, least and most: grams that make sense in the whole plan, fresh: true for what doesn't keep, steps: from
- *   priceSteps() }. One step of no cost is a food that's at home.
+ *   priceSteps() }. One step of no cost is a food that's at home. staple: true for salt and pepper, which always stay and don't
+ *   count as one of the foods.
  * @param {{ kcal: number, p: number, f: number, c: number, veg: number, fruit: number }} ask.goal - For all days together. veg and
  *   fruit are the fewest grams of those.
  * @param {number} ask.aim - What the shop may cost. Foods come off until it does.
@@ -110,7 +111,7 @@ const PLACE = 20;        // dollars a place on the list is worth, between the fi
 function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, loyalty }) {
   const foods = listed.filter(({ steps }) => steps.length > 0), solve = solverFor(foods, goal), weight = weightsFor(goal), per = foods.map(partsOf);
   const place = foods.map((_, i) => 1 - 0.75 * i / Math.max(1, foods.length - 1));
-  const isIn = (state) => foods.filter((_, i) => state.levels[i] >= 0);
+  const isIn = (state) => foods.filter(({ staple }, i) => state.levels[i] >= 0 && !staple);
   const missOf = (total) => KINDS.reduce((sum, kind, k) => {
     const share = goal[kind] > 0 ? total[k] / goal[kind] : 1, [low, high] = NEAR[kind];
     return sum + ((Math.max(0, low - share) + Math.max(0, share - high)) / AIM[kind]) ** 2;
@@ -153,7 +154,7 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, loyalty
     let best = null;
     foods.forEach((food, i) => {
       const level = state.levels[i], { cost } = food.steps[level] || {};
-      if (level < 0 || (!isFull && cost === 0)) return;
+      if (level < 0 || food.staple || (!isFull && cost === 0)) return;
       const tries = [
         ...(!isFull && level > 0 ? [level - 1] : []), // a pack less
         ...((isFull || inShop.length > fewestFoods) && inShop.filter(({ role }) => role === food.role).length > fewestOf(food.role, fewestFoods) ? [-1] : []),

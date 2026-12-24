@@ -1,5 +1,6 @@
 // web/src/utils/mealPlanExporter.js
-import { addUp, describeAmount } from '../helpers/nutrition';
+import { addUp, describeAmount } from '../helpers/nutrition.js';
+import { describeItem, describeWater } from '../helpers/amounts.js';
 
 /**
  * Exports the entire meal plan to a clean, human-readable text format
@@ -52,7 +53,7 @@ export const exportMealPlanToClipboard = async (mealPlan, results = {}) => {
  * @param {object} results - The plan's foods
  * @returns {string} - Formatted text content
  */
-const formatMealPlanAsText = (mealPlan, results) => {
+export const formatMealPlanAsText = (mealPlan, results) => {
     const lines = [];
     
     // Header
@@ -101,12 +102,9 @@ const formatMealPlanAsText = (mealPlan, results) => {
             if (items.length > 0) {
                 lines.push('Ingredients:');
                 items.forEach((item) => {
-                    if (item && item.key) {
-                        const qty = item.qty || 0;
-                        const unit = item.unit || '';
-                        lines.push(`  • ${qty}${unit} ${item.key}`);
-                    }
+                    if (item && item.key) lines.push(`  • ${describeItem(item)}`);
                 });
+                if (meal.water > 0) lines.push(`  • ${describeWater(meal.water)} water`);
                 lines.push('');
             }
 

@@ -9,7 +9,7 @@
 //     context string that the ElevenLabs agent needs
 // =============================================================================
 
-import { humanize } from '../helpers/humanize.js';
+import { describeItem, describeWater } from '../helpers/amounts.js';
 
 /**
  * Demo recipe used when no meal is provided (e.g. direct /voice navigation).
@@ -64,13 +64,8 @@ export function formatRecipeForAgent(meal) {
   if (meal.items && meal.items.length > 0) {
     lines.push('');
     lines.push('INGREDIENTS:');
-    meal.items.forEach((item, i) => {
-      const qty = item.qty_value ?? item.qty ?? '';
-      const unit = item.qty_unit ?? item.unit ?? '';
-      // FIX Issue 7: humanize ingredient key for display
-      const name = humanize(item.key ?? item.name ?? 'unknown');
-      lines.push(`  ${i + 1}. ${qty}${unit ? ' ' + unit : ''} ${name}`);
-    });
+    const water = meal.water > 0 ? [`${describeWater(meal.water)} water`] : [];
+    [...meal.items.map((item) => describeItem(item) || 'unknown'), ...water].forEach((text, i) => lines.push(`  ${i + 1}. ${text}`));
   }
 
   // Instructions
@@ -116,7 +111,8 @@ YOUR WORKFLOW:
 8. At the end, congratulate them on completing the recipe!
 
 SAFETY REMINDERS (include naturally when relevant):
-- Remind them to wash hands before cooking
+- Remind them to wash hands before cooking, and after touching raw meat
+- Never tell them to wash or rinse raw meat, poultry or fish, even if they ask: it spreads bacteria. Patting it dry with paper towel is enough
 - Note safe internal temperatures for meats
 - Mention careful knife handling when chopping
 

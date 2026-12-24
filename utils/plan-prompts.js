@@ -8,7 +8,7 @@
 
 'use strict';
 
-const { isCounted } = require('./fit-portions');
+const { describeItem } = require('./amounts');
 const { budgetFor, shopSizeFor } = require('./budget');
 
 const MEALS = {
@@ -38,13 +38,14 @@ THE MENU
 
 THE LIST
 - "key": one food, in the words on its supermarket label: "chicken breast", "low fat milk", "canned chickpeas", "wholemeal bread". Never two foods in one line, never one food in two lines.
-- "role": what it's there for: "protein", "carbs", "veg", "fruit", "dairy", "fat" or "flavour". "flavour" is for what's only there for its taste, such as soy sauce, garlic and curry powder.
+- "role": what it's there for: "protein", "carbs", "veg", "fruit", "dairy", "fat" or "flavour". "flavour" is for what's only there for its taste, such as soy sauce, garlic, stock, dried herbs and curry powder.
 - "amount": how many grams (ml for liquids) all the days together use, the way it's bought: rice, pasta and oats dry, meat and fish raw.
 - "days": the numbers of the days it's used on.
 - "pack" and "price": the usual pack at that store in grams or ml, and about what it costs in Australian dollars.
 - The order matters. First what the calories, protein, carbs and fat rest on, together with a few vegetables and fruits. Last what's nice to have.
 - The foods have to reach the targets without anything else: enough starchy foods for the carbs, no more meat, fish and dairy than the protein needs, and enough oil, nuts, nut butter, avocado, cheese or eggs for the fat. Plenty of fibre, and vegetables and fruit in different colours.
-- Leave out water, ice, salt and pepper. Nothing else is at home, unless they say so.
+- A recipe can only use what's on the list, so put on it what the dishes are cooked and seasoned with too: the oil they're fried in, and their sauces, herbs and spices. Choose ones that go in several dishes. Nothing is at home, unless they say so.
+- Leave out water and ice. Salt and black pepper are added to the list for you.
 
 Answer with one line of JSON and nothing else:
 {"menu":[["Berry Overnight Oats","..."]],"foods":[{"key":"rolled oats","role":"carbs","amount":700,"days":[1,2,4,6],"pack":750,"price":1.7}]}`;
@@ -68,8 +69,9 @@ THE MEALS
 
 THE FOODS
 - Use only the foods on the list for the day. There's nothing else in the kitchen. "key" is the food's name exactly as it's on the list.
-- 3 to 7 items in a main meal, 2 to 4 in a snack. A food can be in more than one meal, but only once in each.
-- Leave out water, ice, salt and pepper.
+- 3 to 7 items in a main meal, 2 to 4 in a snack, not counting what's for flavour. A food can be in more than one meal, but only once in each.
+- The recipe can only use the meal's own items, so give each meal everything it's cooked and seasoned with: oil for what's fried, salt and pepper for a savoury dish, and the sauces, herbs and spices that suit it. Weigh those too: about 1g of salt, pepper or a spice, 10 to 20ml of a sauce.
+- Leave out water and ice.
 - "name": names only foods that are among the meal's own items. A dish they chose can have a food in its name that isn't on the list, because it was left out of the shop. Give that dish another name.
 
 THE AMOUNTS
@@ -86,12 +88,16 @@ const CHEF = `You are an expert chef who writes short, clear recipes for home co
 - "name": the name you're given. When you're told it doesn't fit, a short new one that names only foods on the ingredient list.
 - "description": one appetising sentence about the dish. Mention only foods on the ingredient list.
 - "instructions": 4 to 7 steps in cooking order, each one or two short sentences.
-- Use every ingredient on the list in the steps, by its name, and nothing that isn't on it, not even as an option. Use the amounts listed. Salt, pepper and water can be added freely.
+- Use every ingredient on the list in the steps, by its name, and nothing that isn't on it, not even as an option or a garnish. That goes for oil, salt, pepper, herbs, spices and sauces too. Use the amounts listed.
+- Only water can be added. Every time you use water, say how much in ml or L: "Simmer the rice in 160ml water", "Boil the pasta in 1L water". Rice, pasta and other grains always get their own amount of water, never "according to the packet".
+- "water": all the water the steps use together, in ml. 0 when there is none.
+- The amounts of rice, pasta and other grains are dry, unless the list says cooked. Say so in the step: "80g dry rice".
 - Meat, poultry, fish or eggs: say how to tell they're cooked through, with the safe internal temperature for meat and poultry. Leave this out when there are none.
 - Fresh fruit or vegetables: say to wash them.
+- Never tell anyone to wash or rinse raw meat, poultry, fish or eggs: that spreads bacteria. Say to pat meat dry with paper towel if it needs it, and to wash hands, knife and board after touching it raw.
 
 Answer with one line of JSON and nothing else:
-{"name":"...","description":"...","instructions":["...","..."]}`;
+{"name":"...","description":"...","instructions":["...","..."],"water":160}`;
 
 const payload = (system, question, temperature) => ({
   contents: [{ parts: [{ text: question }] }],
@@ -186,17 +192,10 @@ function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes =
   ].filter(Boolean).join('\n'), 0.6);
 }
 
-/** "130g chicken thigh", "3 slices of wholemeal bread", "2 eggs" */
-function describeItem({ key, qty_value: amount, qty_unit: unit }) {
-  if (!isCounted(unit)) return `${amount}${unit} ${key}`;
-  const one = unit.replace(/s$/, ''), many = (word) => (amount === 1 || /s$/i.test(word) ? word : `${word}s`);
-  return key.toLowerCase().includes(one) ? `${amount} ${many(key)}` : `${amount} ${many(one)} of ${key}`;
-}
-
 /** missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js */
 function recipePrompt(meal, missing = []) {
   const rename = missing.length > 0 ? `\nThat name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one.` : '';
   return payload(CHEF, `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
 }
 
-module.exports = { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn, describeItem };
+module.exports = { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn };

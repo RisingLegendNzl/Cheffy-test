@@ -15,6 +15,7 @@
 
 import React, { useState } from 'react';
 import { formatIngredientName, getIngredientEmoji } from '../../helpers/humanize.js';
+import { describeWater, nameOf, tagOf } from '../../helpers/amounts.js';
 
 const ChevronDown = ({ size = 20, style }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -61,7 +62,8 @@ const RecipeCardVoice = ({ meal, isDark = false }) => {
     chevronColor: isDark ? '#9ca3b0' : '#6b7280',
   };
 
-  const items = meal.items || [];
+  // Water isn't one of the plan's foods, but it's in the recipe
+  const items = [...(meal.items || []), ...(meal.water > 0 ? [{ key: 'water', tag: describeWater(meal.water) }] : [])];
   const instructions = meal.instructions || [];
 
   return (
@@ -138,10 +140,8 @@ const RecipeCardVoice = ({ meal, isDark = false }) => {
                 display: 'flex', flexWrap: 'wrap', gap: '6px',
               }}>
                 {items.map((item, i) => {
-                  const qty = item.qty_value ?? item.qty ?? '';
-                  const unit = item.qty_unit ?? item.unit ?? '';
-                  // FIXED: Always humanize ingredient names
-                  const name = formatIngredientName(item.key ?? item.name ?? '');
+                  const amount = item.tag ?? tagOf(item);
+                  const name = formatIngredientName(nameOf(item));
                   const emoji = getIngredientEmoji(name);
 
                   return (
@@ -153,11 +153,7 @@ const RecipeCardVoice = ({ meal, isDark = false }) => {
                       fontSize: '0.78rem', lineHeight: 1.4,
                     }}>
                       <span style={{ fontSize: '0.85rem' }}>{emoji}</span>
-                      {(qty || unit) && (
-                        <span style={{ fontWeight: 600, color: t.chipQty }}>
-                          {qty}{unit ? ` ${unit}` : ''}
-                        </span>
-                      )}
+                      {amount && <span style={{ fontWeight: 600, color: t.chipQty }}>{amount}</span>}
                       <span style={{ color: t.chipText }}>{name}</span>
                     </span>
                   );

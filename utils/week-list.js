@@ -63,8 +63,21 @@ function tidyWeek(answer, { days, meals, pantry }) {
   return { menu, foods: [...foods.values()] };
 }
 
+// Nearly every savoury dish has these, so they don't depend on the AI thinking of them. What they usually cost is for when the
+// shop's own price can't be found.
+const STAPLES = [
+  { key: 'salt', aDay: 4, usual: { price: 1.5, size: '500g', pack_grams: 500 } },
+  { key: 'black pepper', aDay: 3, usual: { price: 3, size: '50g', pack_grams: 50 } },
+];
+
+/** The list with salt and pepper at the end. They're bought like the rest, unless they're at home. */
+function withStaples({ menu, foods }, { days, pantry }) {
+  const isAtHome = atHomeIn(pantry), every = Array.from({ length: days }, (_, i) => i + 1);
+  return { menu, foods: [...foods, ...STAPLES.map(({ key, aDay, usual }) => ({ key, role: 'flavour', amount: aDay * days, days: every, usual, atHome: isAtHome(key), staple: true }))] };
+}
+
 // Words that say little about a food by themselves: butter isn't peanut butter, and milk isn't coconut milk
-const TOO_LITTLE = /^(?:butter|milk|cream|cheese|sauce|paste|powder|stock|seed|nut|bean|noodle|spice|herb|flour|sugar|juice|vinegar)$/;
+const TOO_LITTLE = /^(?:salt|butter|milk|cream|cheese|sauce|paste|powder|stock|seed|nut|bean|noodle|spice|herb|flour|sugar|juice|vinegar)$/;
 
 /**
  * Gives a function that finds a food by what a meal calls it. The AI is asked for the names on the list, but it can leave a
@@ -108,4 +121,4 @@ function needsOf({ key, role, amount }, { facts, days, mealKcal, perDay }) {
   return { ...about, want, least: Math.min(want, plate[0] * Math.min(2, days)), most, leastADay: plate[0], mostADay: Math.min(most, plate[1] * A_DAY) };
 }
 
-module.exports = { tidyWeek, needsOf, matcherFor };
+module.exports = { tidyWeek, withStaples, needsOf, matcherFor };
