@@ -27,6 +27,7 @@ const { askAI } = require('./ask-ai');
 const { modelsFor } = require('./llm-provider.js');
 const { swapCoachPrompt } = require('./plan-prompts');
 const { rewriteRecipe } = require('./recipe-writer');
+const { isLevel } = require('./complexity');
 
 const SECOND = 1000;
 const COACH_AI = { timeoutMs: 16 * SECOND, backupAfterMs: 6 * SECOND };
@@ -45,8 +46,8 @@ const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const quiet = () => {};
 
 /** A meal without anything that isn't one, and not longer than meals get: all of it goes to the AI. */
-const tidied = (meal) => ({
-  ...meal, name: meal.name.slice(0, LONGEST_NAME), items: meal.items.filter((item) => typeof item?.key === 'string').map((item) => ({ ...item, key: item.key.slice(0, LONGEST_FOOD) })).slice(0, MOST_ITEMS),
+const tidied = ({ level, ...meal }) => ({
+  ...meal, ...(isLevel(level) && { level }), name: meal.name.slice(0, LONGEST_NAME), items: meal.items.filter((item) => typeof item?.key === 'string').map((item) => ({ ...item, key: item.key.slice(0, LONGEST_FOOD) })).slice(0, MOST_ITEMS),
   instructions: (Array.isArray(meal.instructions) ? meal.instructions : []).filter((step) => typeof step === 'string').slice(0, MOST_STEPS).map((step) => step.slice(0, LONGEST_STEP)),
 });
 

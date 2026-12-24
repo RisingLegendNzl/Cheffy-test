@@ -12,7 +12,7 @@ const tidy = (answer, more) => tidyWeek(answer, { days: 3, meals: 3, ...more });
 
 test('the menu has the dishes of each day, as many as there are meals', () => {
   const { menu } = tidy({ menu: [['Oats', 'Soup', 'Curry', 'Cake'], ['Toast', 7, 'Rice']], foods: [row('oats', 'carbs', 300, [1])] });
-  assert.deepEqual(menu, [['Oats', 'Soup', 'Curry'], ['Toast', 'Rice'], []]);
+  assert.deepEqual(menu.map((dishes) => dishes.map(({ name }) => name)), [['Oats', 'Soup', 'Curry'], ['Toast', 'Rice'], []]);
 });
 test('foods without a name, amount or place in the shop are left out', () => {
   const { foods } = tidy({ foods: [row('rolled oats', 'carbs', 300, [1]), row('', 'veg', 100, [1]), row('water', 'dairy', 500, [1]), row('salt', 'flavour', 5, [1]), row('black pepper', 'flavour', 5, [1]), row('carrots', 'veg', 0, [1]), null] });
@@ -24,13 +24,13 @@ test('the same food twice is one food for all of its days', () => {
 });
 test('a food without days is for all of them, and one with a role nobody knows gets the usual one', () => {
   const { foods } = tidy({ foods: [row('chicken thigh', 'main', 500, []), row('penne pasta', undefined, 300, [9, '2']), row('bananas', 'snack', 300, 'all'), row('soy sauce', '', 40), row('almonds', null, 80)] });
-  assert.deepEqual(foods.map(({ role, days }) => [role, days]), [['protein', [1, 2, 3]], ['carbs', [2]], ['fruit', [1, 2, 3]], ['flavour', [1, 2, 3]], ['fat', [1, 2, 3]]]);
+  assert.deepEqual(foods.map(({ role, days }) => [role, days]), [['protein', [1, 2, 3]], ['carbs', [2]], ['fruit', [1, 2, 3]], ['fat', [1, 2, 3]], ['flavour', [1, 2, 3]]]); // the flavours are last
 });
 test('a food only counts as being at home when the user said so', () => {
-  const foods = [row('olive oil', 'fat', 60, [1], { home: true }), row('soy sauce', 'flavour', 40, [1], { home: true }), row('white rice', 'carbs', 300, [1], { home: true })];
-  assert.deepEqual(tidy({ foods }, { pantry: 'Olive oil, rice' }).foods.map(({ atHome }) => atHome), [true, false, true]);
+  const foods = [row('olive oil', 'fat', 60, [1], { home: true }), row('white rice', 'carbs', 300, [1], { home: true }), row('soy sauce', 'flavour', 40, [1], { home: true })];
+  assert.deepEqual(tidy({ foods }, { pantry: 'Olive oil, rice' }).foods.map(({ atHome }) => atHome), [true, true, false]);
   assert.deepEqual(tidy({ foods }).foods.map(({ atHome }) => atHome), [false, false, false]);
-  assert.deepEqual(tidy({ foods: [row('jasmine rice', 'carbs', 300, [1]), row('sesame oil', 'flavour', 10, [1]), row('canned chickpeas', 'protein', 300, [1])] }, { pantry: 'rice\ntinned chickpeas and olive oil' }).foods.map(({ atHome }) => atHome), [true, false, true]);
+  assert.deepEqual(tidy({ foods: [row('jasmine rice', 'carbs', 300, [1]), row('canned chickpeas', 'protein', 300, [1]), row('sesame oil', 'flavour', 10, [1])] }, { pantry: 'rice\ntinned chickpeas and olive oil' }).foods.map(({ atHome }) => atHome), [true, true, false]);
 });
 test('the usual price and pack are kept for a food the shop has no price for', () => {
   const [oats, rice, eggs] = tidy({ foods: [row('rolled oats', 'carbs', 300, [1], { pack: 750, price: 1.7 }), row('rice', 'carbs', 300, [1], { pack: '1kg', price: '$2.50' }), row('eggs', 'protein', 300, [1], { pack: null, price: 0 })] }).foods;

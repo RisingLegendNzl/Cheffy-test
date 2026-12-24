@@ -21,13 +21,17 @@ const WORDS = DISH_WORDS.filter(({ word }) => !NOT_ASKED.has(word)).map((one) =>
 const NOT_WANTED = /\b(?:no|not|without|avoid|skip|except|hate|dislike|allerg\w*|intoleran\w*|can'?t (?:have|eat|stand)|don'?t (?:like|want|eat|give me|include)|anything but|instead of|rather than|sick of|tired of)\b[^.;:!?\n—–]*?(?=\bbut\b|\bi(?:'d| would)? (?:want|like|love|feel)\b|[.;:!?\n—–]|$)/gi;
 const MOST = 10; // foods. An AI that marks everything has marked nothing.
 
+/** What they typed, without what they don't want, and only that. */
+const wantedIn = (text) => String(text || '').replace(/[’`]/g, "'").replace(NOT_WANTED, ' ');
+const notWantedIn = (text) => (String(text || '').replace(/[’`]/g, "'").match(NOT_WANTED) || []).join('. ');
+
 /**
  * What a text asks for, as groups of words. Of "chicken or beef" one is enough, and that's a group of two.
  * @param {string} text
  * @returns {{ word: string, own: RegExp, foods: RegExp }[][]}
  */
 function groupsIn(text) {
-  const wanted = String(text || '').replace(/[’`]/g, "'").replace(NOT_WANTED, ' ').toLowerCase();
+  const wanted = wantedIn(text).toLowerCase();
   const wordsIn = (part) => WORDS.filter(({ own }) => own.test(part));
   const groups = wanted.split(/[.,;:!?\n—–&+/]|\b(?:and|with|then|plus)\b/).flatMap((part) => (/\bor\b/.test(part) ? [wordsIn(part)] : wordsIn(part).map((word) => [word])));
   return groups.filter((group, i) => group.length > 0 && groups.findIndex((other) => other.map(({ word }) => word).join() === group.map(({ word }) => word).join()) === i);
@@ -62,4 +66,4 @@ function askedButNot(text, foods, limits) {
     .map((group) => { const { say, why } = notAllowed(group[0].word, limits); return { food: group.map(as).join(' or '), say, why }; });
 }
 
-module.exports = { markAsked, notListed, askedButNot };
+module.exports = { markAsked, notListed, askedButNot, wantedIn, notWantedIn };

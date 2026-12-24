@@ -60,16 +60,19 @@ const DEFAULT_MAX_TOKENS = {
     mealPlan:     8192,
     groceryQuery: 4096,
     chefRecipe:   2048,
+    chefDish:     6144, // a recipe with a few parts, and the thinking for it
     default:      4096,
 };
 
 // How hard a reasoning model thinks before it writes. It's most of the wait: at 'medium', a day of meals took 37 to
 // 45 seconds or more. The code sets the portions (utils/fit-portions.js), so choosing the foods needs little of it,
-// and a recipe none.
+// and a quick
+// recipe none. One with a sauce, a side and an order to do them in is better for a little.
 const THINKING = {
     mealPlan:     'low',
     groceryQuery: 'medium',
     chefRecipe:   'none',
+    chefDish:     'low',
     default:      'medium',
 };
 

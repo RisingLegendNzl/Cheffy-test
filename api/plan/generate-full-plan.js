@@ -17,7 +17,10 @@ const { createClient } = require('@vercel/kv');
 const { modelsFor } = require('../../utils/llm-provider.js');
 const { askAI } = require('../../utils/ask-ai');
 const { budgetFor, shopSizeFor } = require('../../utils/budget');
-const { weekPrompt, swapPrompt, mealPlanPrompt, mealsFor } = require('../../utils/plan-prompts');
+const { ideasFor, weekPrompt, swapPrompt, mealPlanPrompt, mealsFor } = require('../../utils/plan-prompts');
+const { levelsIn, levelOf } = require('../../utils/complexity');
+const { recentIn } = require('../../utils/flavour-styles');
+const { seasoned, orderOfTastes } = require('../../utils/seasoning');
 const { tidyWeek, withStaples, matcherFor, atHomeIn } = require('../../utils/week-list');
 const { fillShop, foodsPerDay, stepsWith, stepFor, whyNot } = require('../../utils/plan-shop');
 const { needsIn } = require('../../utils/food-needs');
@@ -46,10 +49,11 @@ const SHOPPING_TIME = 45 * SECOND, LAST_SEARCH_AT = 120 * SECOND; // from when t
 const LAST_LABEL_AT = 200 * SECOND;
 const LAST_RECIPE_AT = 215 * SECOND;
 
-const LIST_AI = { timeoutMs: 70 * SECOND, backupAfterMs: 25 * SECOND };
+const LIST_AI = { timeoutMs: 80 * SECOND, backupAfterMs: 40 * SECOND }; // the first model thinks of better dishes, so it gets the time
 const SWAPS_AI = { timeoutMs: 30 * SECOND, backupAfterMs: 12 * SECOND };
-const MEALS_AI = { timeoutMs: 75 * SECOND, backupAfterMs: 25 * SECOND };
+const MEALS_AI = { timeoutMs: 75 * SECOND, backupAfterMs: 35 * SECOND };
 const ENOUGH_FOODS = 0.6;     // of the ones asked for, for a list to be used
+const ENOUGH_FLAVOURS = 0.5;  // the same for seasonings
 const MOST_MADE_UP = 0.25;    // of a day's items that aren't in the shop, for its meals to be used
 const ROOM_FOR_BETTER = 1.5;  // dollars that have to be left before better products are looked at
 
@@ -278,16 +282,18 @@ function targetsPerMeal(targets, occasions, { isLight = false } = {}) {
 
 const failed = (message) => Object.assign(new Error(message), { code: "PLAN_INVALID" });
 
-/** Asks for the dishes and the shopping list for all days together, and puts the answer in order. */
-async function writeList({ days, formData, targets, size, limits, focus, models, log }) {
+/** Asks for the dishes and the shopping list for all days together, and puts the answer in order. ideas: from ideasFor() */
+async function writeList({ days, formData, targets, size, limits, focus, ideas, models, log }) {
     const meals = mealsFor(parseInt(formData.eatingOccasions, 10)).length, tidy = (answer) => tidyWeek(answer, { days, meals, pantry: formData.pantry, cuisine: formData.cuisine, limits });
     let short = null; // a list that's too short, better than none if that's all there is
     const answer = await askAI({
-        models, payload: weekPrompt({ days, formData, targets }), task: 'mealPlan', label: 'Shopping list', log, ...LIST_AI,
+        models, payload: weekPrompt({ days, formData, targets, ideas }), task: 'mealPlan', label: 'Shopping list', log, ...LIST_AI,
         check: (reply) => {
             const { foods } = tidy(reply), asked = notListed(foods, formData.cuisine, limits), missing = ['protein', 'carbs', 'veg'].filter(role => !foods.some(food => food.role === role));
+            const flavours = foods.filter(({ role }) => role === 'flavour').length, main = foods.length - flavours;
             if (foods.length === 0) throw new Error('no foods in the answer');
-            if (foods.length < ENOUGH_FOODS * size.wished || missing.length > 0) { short = short || reply; throw new Error(`${foods.length} of ${size.wished} foods${missing.length > 0 ? `, and nothing for ${missing.join(' or ')}` : ''}`); }
+            if (main < ENOUGH_FOODS * size.wished || missing.length > 0) { short = short || reply; throw new Error(`${main} of ${size.wished} foods${missing.length > 0 ? `, and nothing for ${missing.join(' or ')}` : ''}`); }
+            if (flavours < ENOUGH_FLAVOURS * size.fewestFlavours) { short = short || reply; throw new Error(`only ${flavours} ${flavours === 1 ? 'seasoning' : 'seasonings'}`); }
             if (asked.length > 0) { short = reply; throw new Error(`they asked for ${asked.join(', ')}, and that's not on the list`); }
         },
     }).catch((error) => {
@@ -331,10 +337,11 @@ function cookWith(meals, { key: normalizedKey, name, amount }) {
 /**
  * Asks for one day of meals and puts the answer in order.
  * @param {object[]} options.foods - The day's part of the shop, from foodsPerDay(). findFood: from matcherFor(), for all of the shop
- * @param {string[]} options.dishes - What the menu has for the day
+ * @param {{ name: string, taste: string[] }[]} options.dishes - What the menu has for the day
  */
-async function chooseMeals(day, { days, formData, targets, perMeal, foods, findFood, dishes, models, log }) {
-    const wanted = mealsFor(parseInt(formData.eatingOccasions, 10)).length;
+async function chooseMeals(day, { days, formData, targets, perMeal, foods, findFood, dishes: named, models, log }) {
+    const slots = mealsFor(parseInt(formData.eatingOccasions, 10)), wanted = slots.length, levels = levelsIn(formData);
+    const dishes = named.map(({ name, taste }) => ({ name, taste: taste.filter(food => findFood(food)) })); // what's left of it after the shop
     const usable = (answer) => {
         const count = { all: 0, madeUp: 0, names: [] };
         const meals = tidyMeals(answer?.meals, gramsOf).slice(0, wanted).map(meal => fromShop(meal, findFood, count)).filter(({ items }) => items.length > 0);
@@ -360,7 +367,14 @@ async function chooseMeals(day, { days, formData, targets, perMeal, foods, findF
         throw failed(`The AI couldn't plan day ${day}. Please try again in a minute.`);
     });
 
-    const { meals, names, forgotten } = usable(answer);
+    const { meals: chosen, names, forgotten } = usable(answer), snacks = slots.filter(slot => slot === 'Snack').length;
+    // The second snack is the last dish on the menu
+    const dishFor = ({ type }) => dishes[/^Snack \d/.test(type) ? slots.length - snacks + Number(type.slice(6)) - 1 : slots.indexOf(type)];
+    const meals = chosen.map(meal => {
+        const level = levelOf(levels, meal.type), next = seasoned(meal, dishFor(meal), { find: findFood, level });
+        if (next !== meal) log(`Day ${day}: ${next.items.slice(meal.items.length).map(({ key }) => key).join(', ')} back in "${meal.name}"`, 'INFO', 'FLAVOUR');
+        return { ...next, level };
+    });
     forgotten.forEach(food => putIn(meals, food));
     foods.filter(({ key, staple }) => staple && !meals.some(({ items }) => items.some(item => item.normalizedKey === key))).forEach(oil => cookWith(meals, oil));
     if (names.length > 0) log(`Day ${day}: left out what isn't in the shop: ${names.join(', ')}`, 'WARN', 'LLM');
@@ -507,9 +521,12 @@ module.exports = async (request, response) => {
         const models = modelsFor(preferredModel, log);
         const limits = needsIn(formData); // what they can't have
         const focus = focusIn(formData); // what the menu is about, if anything
+        const levels = levelsIn(formData); // how involved each meal is
+        const ideas = ideasFor({ days, formData, recent: recentIn(request.body.recent) }); // what makes this plan another one than the last
         const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3, focus);
-        const budget = budgetFor(formData.costPriority, days), size = shopSizeFor(formData.costPriority, { variety: formData.mealVariety, days });
+        const budget = budgetFor(formData.costPriority, days), size = shopSizeFor(formData.costPriority, { variety: formData.mealVariety, days, levels });
         log(`Planning ${days} days on the ${budget.tier} budget ($${budget.from} to $${budget.to}) with ${models.join(', then ')}. Run ${run_id}`, 'INFO', 'SYSTEM');
+        log(`Breakfast ${levels.Breakfast}, lunch ${levels.Lunch}, dinner ${levels.Dinner}. Flavours: ${ideas.styles.map(({ name }) => name).join(', ')}`, 'INFO', 'FLAVOUR');
 
         // The shop's categories are looked up while the list is written
         const isLate = () => Date.now() > giveUpAt, isOver = () => Date.now() > startedAt + LAST_LABEL_AT;
@@ -518,9 +535,11 @@ module.exports = async (request, response) => {
 
         // 1. One shop for all days
         const { menu, filled } = await phase('market', `Writing your shopping list for ${store}...`, async () => {
-            const { menu: dishes, foods: listed } = await writeList({ days, formData, targets, size, limits, focus, models, log });
+            const { menu: dishes, foods: listed } = await writeList({ days, formData, targets, size, limits, focus, ideas, models, log });
             giveUpAt = Math.min(startedAt + LAST_SEARCH_AT, Date.now() + SHOPPING_TIME);
-            return { menu: dishes, filled: await fillShop({ listed, days, size, targets, mealKcal: perMeal.main.calories, store, shop, ready, isLate, log, sendEvent, limits }) };
+            // Also when it's getting dear, every lunch and dinner keeps two seasonings of its own if the budget has that many
+            const leanFlavours = Math.max(size.leanFlavours, Math.min(size.fewestFlavours, orderOfTastes(dishes).enough));
+            return { menu: dishes, filled: await fillShop({ listed, days, size: { ...size, leanFlavours }, targets, mealKcal: perMeal.main.calories, store, shop, ready, isLate, log, sendEvent, limits }) };
         });
 
         // 2 and 3. Meals from it, better products where there's money for them, and the portions
@@ -604,6 +623,7 @@ module.exports = async (request, response) => {
                     notUsed: askedButNot(formData.cuisine, finalFoods.map(({ normalizedKey }) => ({ key: foods.get(normalizedKey).name })), limits), unsure: filled.unsure,
                 } : null,
                 focus: focus.any ? { id: focus.id, parts: focus.parts } : null, // see web/src/helpers/focus.js
+                styles: ideas.styles.map(({ id }) => id), // the next plan goes for other ones: see web/src/helpers/recentDishes.js
             },
             macroDebug: { days: dayPlans.map(day => day.debug), summary: summaryOf(dayPlans) }
         }));

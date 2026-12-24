@@ -41,7 +41,7 @@ test('a dearer tier has more different foods, and so has a plan that hardly repe
 test('more foods are asked for than are bought, and a short plan needs fewer', () => {
   for (const { wished, mostFoods, fewestFoods } of sizes()) assert.ok(wished > mostFoods && mostFoods > fewestFoods);
   const [week] = sizes(), [day] = sizes({ days: 1 });
-  assert.ok(day.mostFoods < week.mostFoods && day.fewestFoods >= 8);
+  assert.ok(day.mostFoods < week.mostFoods && day.fewestFoods + day.fewestFlavours >= 8);
 });
 test('low goes for the cheapest shop, and the others stay inside their range', () => {
   const [low, mid, high] = sizes();
@@ -53,7 +53,7 @@ test('low goes for the cheapest shop, and the others stay inside their range', (
 test('variety goes before low passes its low end, or another tier its top', () => {
   const [low, mid, high] = sizes();
   assert.deepEqual([low.limit, mid.limit, high.limit], [80, mid.top, high.top]);
-  for (const { leanFoods, fewestFoods } of [low, mid, high]) assert.ok(leanFoods < fewestFoods);
+  for (const { leanFoods, fewestFoods, leanFlavours, fewestFlavours } of [low, mid, high]) assert.ok(leanFoods < fewestFoods && leanFlavours >= 4 && leanFlavours < fewestFlavours);
 });
 test('a shorter plan spends its share', () => {
   const { aim, top } = shopSizeFor('Best Value', { variety: 'Balanced Variety', days: 3 }), { from, to } = budgetFor('Best Value', 3);

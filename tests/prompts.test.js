@@ -33,7 +33,7 @@ test('the season is that of the shop', () => {
 });
 
 const foods = [{ key: 'rolled oats', role: 'carbs', amount: 91, unit: 'g' }, { key: 'low fat milk', role: 'dairy', amount: 512.4, unit: 'ml' }, { key: 'free range eggs', role: 'protein', amount: 152, unit: 'g' }, { key: 'soy sauce', role: 'flavour', amount: 80, unit: 'ml' }];
-const day = (more) => textOf(mealPlanPrompt({ day: 2, days: 5, formData: form, targets, perMeal, foods, dishes: ['Oat Bowl', 'Egg Rice'], ...more }));
+const day = (more) => textOf(mealPlanPrompt({ day: 2, days: 5, formData: form, targets, perMeal, foods, dishes: [{ name: 'Oat Bowl', taste: [] }, { name: 'Egg Rice', taste: ['soy sauce'] }], ...more }));
 
 test('a day is planned with its own foods and amounts', () => {
   const { asked, rules } = day();
@@ -42,7 +42,7 @@ test('a day is planned with its own foods and amounts', () => {
   assert.ok(!asked.includes('soy sauce: 80'));
   assert.match(rules, /only the foods/i);
 });
-test('it gets the dishes the menu has for it, meal by meal', () => assert.match(day().asked, /Breakfast: Oat Bowl; Lunch: Egg Rice/));
+test('it gets the dishes the menu has for it, meal by meal', () => assert.match(day().asked, /- Breakfast \(simple\): Oat Bowl\n- Lunch \(simple\): Egg Rice, with soy sauce/));
 test('it hears which foods go well together, by the amounts of the day', () => {
   const good = [{ key: 'canned chickpeas', role: 'protein', amount: 160, unit: 'g', good: ['plant iron'] }, { key: 'red capsicum', role: 'veg', amount: 90, unit: 'g', good: ['vitamin C', 'vitamin A'] }, ...foods];
   const { asked, rules } = day({ foods: good });

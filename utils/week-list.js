@@ -9,7 +9,8 @@
 
 const { termsFor, tidyName, isFromTheTap } = require('./search-terms');
 const { parseSize } = require('./product-checker');
-const { plateFor } = require('./fit-portions');
+const { plateFor, isForTaste } = require('./fit-portions');
+const { spoonful, orderOfTastes } = require('./seasoning');
 const { macrosOf } = require('./nutrition-facts');
 const { markAsked } = require('./asked-for');
 const { notAllowed } = require('./food-needs');
@@ -55,9 +56,10 @@ function atHomeIn(pantry) {
  * @param {{ days: number, meals: number, pantry?: string, cuisine?: string, limits?: object }} ask - meals: how many a day has.
  *   pantry: what the user has at home. cuisine: what they feel like eating. limits: what they can't have, from needsIn() in
  *   utils/food-needs.js. That comes off the list, whatever the AI put on it.
- * @returns {{ menu: string[][], foods: { key: string, role: string, amount: number, days: number[], usual: object|null, atHome: boolean, asked?: true }[] }}
- *   menu: the names of each day's dishes. amount: for the whole plan, in g or ml as it's bought. usual: see usualPack().
- *   asked: they asked for it, so it stays. Those are first.
+ * @returns {{ menu: { name: string, taste: string[] }[][], foods: { key: string, role: string, amount: number, days: number[], usual: object|null, atHome: boolean, asked?: true }[] }}
+ *   menu: each day's dishes, with the foods on the list that give them their taste. amount: for the whole plan, in g or ml as it's
+ *   bought. usual: see usualPack(). asked: they asked for it, so it stays. Those are first. The flavours are last, in the order that
+ *   gives the dishes their taste soonest.
  */
 function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
   const every = Array.from({ length: days }, (_, i) => i + 1), isAtHome = atHomeIn(pantry), foods = new Map();
@@ -72,8 +74,37 @@ function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
       known.days = every.filter((day) => known.days.includes(day) || on.includes(day));
     } else foods.set(same, { key, role: ROLES.includes(row.role) ? row.role : USUAL_ROLE[kind] || 'flavour', amount, days: on, usual: usualPack(row), atHome: isAtHome(key), asked: row.asked === true });
   }
-  const menu = every.map((day) => (Array.isArray(answer?.menu?.[day - 1]) ? answer.menu[day - 1] : []).filter((name) => typeof name === 'string' && name.trim()).map((name) => withoutClaims(name) || name).slice(0, meals));
-  return { menu, foods: markAsked([...foods.values()], cuisine) };
+  const named = every.map((day) => (Array.isArray(answer?.menu?.[day - 1]) ? answer.menu[day - 1] : []).map(dishFrom).filter(({ name }) => typeof name === 'string' && name.trim()).map(({ name, taste }) => ({ name: withoutClaims(name) || name, taste })).slice(0, meals));
+  const { menu, foods: all } = withTastes(named, [...foods.values()], { isAtHome, limits }), marked = markAsked(all, cuisine), isFlavour = ({ role }) => role === 'flavour';
+  const { order } = orderOfTastes(menu), turn = ({ key, asked }) => (asked ? -1 : order.includes(key) ? order.indexOf(key) : order.length);
+  return { menu, foods: [...marked.filter((food) => !isFlavour(food)), ...marked.filter(isFlavour).sort((a, b) => turn(a) - turn(b))] };
+}
+
+/** A dish on the menu, and what it gets its taste from. An AI can also send only its name. */
+const dishFrom = (one) => (typeof one === 'string' ? { name: one, taste: [] } : { name: one?.dish ?? one?.name, taste: [one?.taste].flat().filter((name) => typeof name === 'string' && name.trim() && name.length <= 60) });
+
+const MOST_ADDED = 6; // seasonings that dishes have and the list doesn't
+
+/**
+ * The menu with every dish's seasonings by the name they have on the list, and the list with enough of them. One that a dish needs and
+ * the AI forgot is put on.
+ */
+function withTastes(menu, listed, { isAtHome, limits }) {
+  const foods = listed.map((food) => ({ ...food })), find = matcherFor(foods), added = new Map(), uses = new Map();
+  const foodFor = (name) => {
+    if (NOT_LISTED.test(name.trim()) || OLIVE_OIL.test(name)) return null; // those go without saying
+    const key = name.trim(), { same } = termsFor(key), known = find(key) || added.get(same);
+    if (known || !isForTaste(key) || isFromTheTap(key) || (limits && notAllowed(key, limits)) || added.size >= MOST_ADDED) return known || null;
+    added.set(same, { key: key.toLowerCase(), role: 'flavour', amount: 0, days: [], usual: null, atHome: isAtHome(key), asked: false });
+    return added.get(same);
+  };
+  const next = menu.map((dishes, d) => dishes.map(({ name, taste }) => {
+    const own = [...new Set(taste.map(foodFor).filter(Boolean))];
+    for (const food of own) { food.days = [...new Set([...food.days, d + 1])].sort((a, b) => a - b); uses.set(food.key, (uses.get(food.key) || 0) + 1); }
+    return { name, taste: own.map(({ key }) => key) };
+  }));
+  const all = [...foods, ...added.values()].map((food) => (food.role === 'flavour' ? { ...food, amount: Math.max(food.amount, spoonful(food.key) * (uses.get(food.key) || 1)) } : food));
+  return { menu: next, foods: all };
 }
 
 // Nearly every savoury dish has these, so they don't depend on the AI thinking of them. What they usually cost is for when the

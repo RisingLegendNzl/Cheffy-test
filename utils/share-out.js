@@ -17,6 +17,7 @@ const USE_UP = 0.1;    // the same for how much is used of a food
 const TOO_MUCH = 0.01; // and for more than there is
 const EVENLY = 0.6;    // and for one day's part next to the others
 const EVERY_DAY = ['protein', 'carbs', 'veg'];
+const NEARLY = 0.1;    // of a portion: two tins of 110g do for two days
 const MORE_FOODS = 3;  // that a day can get when it doesn't come to its targets
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -27,7 +28,7 @@ function daysFor(foods, days) {
   const every = Array.from({ length: days }, (_, i) => i + 1), load = new Map(every.map((day) => [day, {}]));
   const has = (day, role) => load.get(day)[role] || 0;
   const take = (food, day, chosen) => { chosen.push(day); load.get(day)[food.role] = has(day, food.role) + 1; };
-  const portions = (food) => Math.max(1, Math.floor(food.there / food.least + 0.01)); // there's enough for
+  const portions = (food) => Math.max(1, Math.floor(food.there / food.least + NEARLY)); // there's enough for
 
   const chosenFor = foods.map((food) => {
     const asked = every.filter((day) => food.days.includes(day)), wished = asked.length > 0 ? asked : every;

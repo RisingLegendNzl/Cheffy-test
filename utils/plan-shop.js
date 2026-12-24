@@ -186,14 +186,14 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
   const isCounted = (food) => food.role === 'flavour' || food.isKnown || food.table.source !== 'missing', noNumbers = foods.filter((food) => !isCounted(food) && (food.steps.length > 0 || food.atHome));
   if (noNumbers.length > 0) log(`Nobody has the nutrition of ${noNumbers.map(({ name }) => name).join(', ')}`, 'WARN', 'NUTRITION');
   const choices = withoutTwins(foods.filter((food) => isCounted(food) || food.asked)), goal = { kcal: targets.calories * days, p: targets.protein * days, f: targets.fat * days, c: targets.carbs * days, veg: VEG * days, fruit: FRUIT * days };
-  const { aim, limit, mostFoods, fewestFoods, leanFoods, loyalty } = size;
-  const choose = (more) => chooseFoods({ foods: choices, goal, aim, mostFoods, fewestFoods, loyalty, ...more });
+  const { aim, limit, mostFoods, fewestFoods, leanFoods, mostFlavours, fewestFlavours, leanFlavours, loyalty } = size;
+  const choose = (more) => chooseFoods({ foods: choices, goal, aim, mostFoods, fewestFoods, mostFlavours, fewestFlavours, loyalty, ...more });
   const chooseAll = () => {
     // Too dear: then with fewer foods, and if need be with less regard for which ones matter most
     let best = choose({});
     for (const share of [1, 0.5, 0]) {
       if (best.cost <= limit) break;
-      const leaner = choose({ aim: limit, fewestFoods: leanFoods, loyalty: loyalty * share });
+      const leaner = choose({ aim: limit, fewestFoods: leanFoods, fewestFlavours: leanFlavours, loyalty: loyalty * share });
       if (leaner.cost < best.cost) best = leaner;
     }
     return best;
@@ -219,7 +219,7 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
     if (!answers.some(Boolean)) break;
     chosen = chooseAll();
   }
-  const least = choose({ foods: choices.map((food) => ({ ...food, asked: false, staple: food.staple && food.role === 'flavour' })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, loyalty: 0 });
+  const least = choose({ foods: choices.map((food) => ({ ...food, asked: false, staple: food.staple && food.role === 'flavour' })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, fewestFlavours: 0, loyalty: 0 });
 
   const inShop = new Map(chosen.foods.map((food) => [food.key, food]));
   const kept = choices.filter(({ key }) => inShop.has(key)).map((food) => {
@@ -245,7 +245,8 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
 /** Each day's part of the shop: [{ key, name, role, amount, unit, asked, good }]. good: what that much of it is good for, for the AI */
 function foodsPerDay(foods, { days, targets }) {
   const known = new Map(foods.map((food) => [food.key, food])), goal = { kcal: targets.calories, p: targets.protein, f: targets.fat, c: targets.carbs };
-  const parts = shareOut({ foods: foods.map(({ key, role, per, amount, there, days: on, leastADay, mostADay }) => ({ key, role, per, amount, there, days: on, least: leastADay, most: mostADay })), goal, days });
+  const every = Array.from({ length: days }, (_, i) => i + 1); // a jar that's open can go in any dish
+  const parts = shareOut({ foods: foods.map(({ key, role, per, amount, there, days: on, leastADay, mostADay, fresh }) => ({ key, role, per, amount, there, days: role === 'flavour' && !fresh ? every : on, least: leastADay, most: mostADay })), goal, days });
   return parts.map((part) => part.map(({ key, amount }) => { const { name, role, unit, asked, staple, table } = known.get(key), good = goodFor(table?.micros, amount); return { key, name, role, amount, unit, ...(asked && { asked }), ...(staple && role !== 'flavour' && { staple }), ...(good.length > 0 && { good }) }; }));
 }
 

@@ -2,7 +2,8 @@
  * utils/recipe-writer.js
  * =======================
  * Has an AI write the recipe for a meal, and checks it: every food in it is in the meal and the other way around, the water is
- * measured, no raw meat is washed, and there's nothing in it that someone can't have, and no promise about their health.
+ * measured, no raw meat is washed, and there's nothing in it that someone can't have, and no promise about their health. It's also as
+ * involved as they want that meal to be (utils/complexity.js).
  */
 
 'use strict';
@@ -13,12 +14,16 @@ const { recipePrompt, swapRecipePrompt } = require('./plan-prompts');
 const { notInIt, plainName, recipeProblems, wordsLeftOf, saidIn } = require('./dish-check');
 const { waterIn, withoutWashedMeat } = require('./recipe-steps');
 const { needsIn, notAllowed } = require('./food-needs');
+const { levelProblems, minutesIn } = require('./complexity');
 const { withoutClaims } = require('./claims');
 const { inTurns } = require('./in-turns');
 
 const SECOND = 1000;
-const RECIPE_AI = { timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
+const QUICK_AI = { task: 'chefRecipe', timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
+const DISH_AI = { task: 'chefDish', timeoutMs: 60 * SECOND, backupAfterMs: 22 * SECOND }; // a sauce and a side take some thought
+const aiFor = (level) => (level === 'intermediate' || level === 'advanced' ? DISH_AI : QUICK_AI);
 const RECIPES_AT_ONCE = 20;
+const AFTER_THAT = 75 * SECOND; // there's no more time for a recipe that starts last, with both models
 
 const NO_RECIPE = {
     description: "Meal description could not be generated.",
@@ -51,15 +56,17 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
         const missing = notInIt(meal.name, meal.items);
         let recipe = NO_RECIPE, best = null; // the one with the fewest problems, better than none if that's all there is
         if (Date.now() < giveUpAt) {
+            const ai = aiFor(meal.level);
             recipe = await askAI({
-                models, payload: recipePrompt(meal, missing, formData), task: 'chefRecipe', label: `Recipe for "${meal.name}"`, log, ...RECIPE_AI,
+                models, payload: recipePrompt(meal, missing, formData), label: `Recipe for "${meal.name}"`, log, ...ai, timeoutMs: Math.min(ai.timeoutMs, (giveUpAt + AFTER_THAT - Date.now()) / 2),
                 check: (answer) => {
                     checkRecipe(answer);
                     const banned = offLimits(answer, meal.items, limits);
                     if (banned.length > 0) throw new Error(`it has ${banned.join(', ')}, which they can't have`);
-                    const problems = recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal);
+                    const wrong = recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal), off = levelProblems(answer, meal.level), problems = [...wrong, ...off];
                     if (problems.length === 0) return;
-                    if (!best || problems.length < best.problems.length) best = { answer, problems };
+                    const bad = 10 * wrong.length + off.length; // a food that isn't there is worse than a step too many
+                    if (!best || bad < best.bad) best = { answer, problems, bad };
                     throw new Error(problems.join('; '));
                 },
             }).catch((error) => {
@@ -74,8 +81,9 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
             meal.name = next;
         }
         Object.assign(meal, honest(recipe));
-        const water = waterIn(recipe);
+        const water = waterIn(recipe), minutes = minutesIn(recipe);
         if (water > 0) meal.water = water; // in ml. It's in the recipe, but nobody shops for it.
+        if (minutes) meal.minutes = minutes;
         done += 1;
         sendEvent('recipe:written', { done, total });
     });
@@ -87,9 +95,10 @@ const LONGEST_NAME = 60;
 /**
  * Has the recipe for a meal written again after one of its foods was replaced. Only a recipe without a single problem will do:
  * there's a good one already.
- * @param {object} meal - The way the app has it, with its new items and the steps it had
+ * @param {object} meal - The way the app has it, with its new items, the steps it had, and its level when it has one
  * @param {{ from: string, to: string, how: string, needs: object|null }} swap
- * @returns {Promise<{ name: string, description: string, instructions: string[], water?: number }|null>} Null when it didn't work out
+ * @returns {Promise<{ name: string, description: string, instructions: string[], water?: number, minutes?: number }|null>} Null when it
+ *   didn't work out
  */
 async function rewriteRecipe(meal, { from, to, how, needs, models, log }) {
     const items = meal.items.map(({ key, qty, unit, stateHint }) => ({ key, qty_value: qty, qty_unit: unit, stateHint })), limits = needsIn(needs), old = wordsLeftOf(from, items);
@@ -97,7 +106,7 @@ async function rewriteRecipe(meal, { from, to, how, needs, models, log }) {
     let problems = [];
     for (let tries = 0; tries < TRIES; tries += 1) {
         const recipe = await askAI({
-            models, payload: swapRecipePrompt(meal, { from, to, how }, { missing, problems, needs }), task: 'chefRecipe', label: `Recipe for "${meal.name}" with ${to}`, log, ...RECIPE_AI,
+            models, payload: swapRecipePrompt(meal, { from, to, how }, { missing, problems, needs }), label: `Recipe for "${meal.name}" with ${to}`, log, ...aiFor(meal.level),
             check: (answer) => {
                 checkRecipe(answer);
                 const named = missing.length > 0 ? { ...answer, name: typeof answer.name === 'string' && answer.name.trim().length <= LONGEST_NAME ? answer.name.trim() : '' } : { ...answer, name: meal.name };
@@ -110,8 +119,8 @@ async function rewriteRecipe(meal, { from, to, how, needs, models, log }) {
             },
         }).catch((error) => { log(`No recipe for "${meal.name}" with ${to}: ${error.message}`, 'WARN', 'LLM_CHEF'); return null; });
         if (recipe) {
-            const water = waterIn(recipe);
-            return { name: (missing.length > 0 && withoutClaims(recipe.name)) || meal.name, ...honest(recipe), ...(water > 0 && { water }) };
+            const water = waterIn(recipe), minutes = minutesIn(recipe);
+            return { name: (missing.length > 0 && withoutClaims(recipe.name)) || meal.name, ...honest(recipe), ...(water > 0 && { water }), ...(minutes && { minutes }) };
         }
     }
     return null;

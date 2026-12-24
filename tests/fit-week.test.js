@@ -70,3 +70,35 @@ test('the meals that were given stay as they are', () => {
   fit([given]);
   assert.equal(JSON.stringify(given), before);
 });
+
+// ── Foods that belong together ──
+const TINS = new Map([...facts, ['tuna', { source: 'table', per: 'g', state: 'as_sold', density: 1, kcal: 109, protein: 26, fat: 1, carbs: 0 }], ['pasta', { source: 'table', per: 'g', state: 'dry', density: 1, kcal: 364, protein: 13, fat: 2, carbs: 75 }]]);
+const withMore = (there) => { const foods = shop(); for (const [key, role, amount] of [['tuna', 'protein', 600], ['pasta', 'carbs', 1000]]) foods.set(key, { key, role, unit: 'g', there: amount, steps: priceSteps([{ name: key, url: key, price: 1, size: '1kg' }], key, 5000) }); for (const [key, amount] of Object.entries(there)) foods.get(key).there = amount; return foods; };
+const fitMore = (days, foods) => fitWeek({ days, facts: TINS, targets, perMeal, foods, log: () => {} });
+const small = (chicken, rice) => { const one = day(1); one.chosen[1].items = [item('rice', rice), item('chicken', chicken), item('olive oil', 12)]; one.chosen[2].items = [item('chicken', chicken), item('rice', rice), item('broccoli', 150)]; return one; };
+const mains = (plan) => plan.meals.filter(({ type }) => type !== 'Breakfast').map(({ items }) => items.map(({ key }) => key));
+
+test('a dish with chicken doesn\'t get tuna as well, nor pasta next to its rice, when something else does it', () => {
+  for (const chicken of [40, 70, 100]) for (const rice of [30, 60, 90]) {
+    const [plan] = fitMore([small(chicken, rice)], withMore({ chicken: 2 * chicken + 10, rice: 2 * rice + 10, yoghurt: 1000 }));
+    for (const keys of mains(plan)) assert.ok(!(keys.includes('chicken') && keys.includes('tuna')) && !(keys.includes('rice') && keys.includes('pasta')), `${chicken}g and ${rice}g: ${keys.join(', ')}`);
+    near(plan.totals.calories, targets.calories, 0.03, 'kcal');
+  }
+});
+test('but the targets go first when nothing else can reach them', () => {
+  const bare = small(40, 90), foods = withMore({ chicken: 85 }); bare.chosen[0].items = [item('oats', 90), item('banana', 120)];
+  const [plan] = fitMore([bare], new Map([...foods].filter(([key]) => ['oats', 'rice', 'chicken', 'banana', 'broccoli', 'olive oil', 'tuna'].includes(key)))), keys = mains(plan);
+  assert.ok(keys.some((one) => one.includes('tuna')), JSON.stringify(keys));
+});
+test('a few grams of protein are no reason for that, a quarter of it is', () => {
+  const tunaFor = (protein) => {
+    const goal = { calories: 2000, protein, fat: 50, carbs: 220 }, meal = Object.fromEntries(Object.entries(goal).map(([kind, value]) => [kind, value / 3])), one = small(150, 90);
+    one.chosen[0].items = [item('oats', 90), item('banana', 120)];
+    const foods = new Map([...withMore({})].filter(([key]) => ['oats', 'rice', 'chicken', 'banana', 'broccoli', 'olive oil', 'tuna'].includes(key)));
+    const [plan] = fitWeek({ days: [one], facts: TINS, targets: goal, perMeal: { main: meal, snack: part(0) }, foods, log: () => {} });
+    return { hasTuna: mains(plan).flat().includes('tuna'), part: plan.totals.protein / protein };
+  };
+  const [near, far] = [tunaFor(160), tunaFor(190)];
+  assert.ok(!near.hasTuna && near.part > 0.9 && near.part < 0.95, JSON.stringify(near));
+  assert.ok(far.hasTuna && far.part > 0.93, JSON.stringify(far));
+});

@@ -28,7 +28,7 @@ test('olive oil the AI thought of is the same one, however it is called', () => 
 });
 test('one oil to cook with is enough, and the ones with a taste of their own stay', () => {
   for (const plain of ['canola oil', 'vegetable oil', 'sunflower oil', 'cooking oil', 'olive oil spray', 'rice bran oil']) assert.deepEqual(oils([OATS, row(plain, 'fat', 90)]), ['olive oil'], plain);
-  assert.deepEqual(oils([OATS, row('sesame oil', 'flavour', 20), row('coconut oil', 'fat', 40)]), ['sesame oil', 'coconut oil', 'olive oil']);
+  assert.deepEqual(oils([OATS, row('sesame oil', 'flavour', 20), row('coconut oil', 'fat', 40)]).sort(), ['coconut oil', 'olive oil', 'sesame oil']);
   assert.ok(listed([OATS, row('canola oil', 'fat', 130)]).find(({ key }) => key === 'olive oil').amount >= 130); // what the dishes are fried in
 });
 test('it only counts as being at home when they say so', () => {

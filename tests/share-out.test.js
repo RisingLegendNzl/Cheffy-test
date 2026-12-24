@@ -47,6 +47,11 @@ test('the days of a food that was left out go to others, so no day is without pr
   const days = shareOut({ foods: WEEK.filter(({ key }) => key !== 'tuna' && key !== 'spinach'), goal: DAY, days: 7 });
   days.forEach((day, i) => { for (const role of ['protein', 'carbs', 'veg']) assert.ok(day.some(({ key }) => at(key).role === role), `day ${i + 1} has no ${role}`); });
 });
+test('two tins that are just under a portion each are for two days', () => {
+  const tin = { ...food('canned sardines', 'protein', [177, 19, 1, 10], 220, [2, 6], [110, 400]), there: 221, least: 114 };
+  const days = shareOut({ foods: [...WEEK, tin], goal: DAY, days: 7 }).map((day) => day.some(({ key }) => key === 'canned sardines'));
+  assert.deepEqual(days, [false, true, false, false, false, true, false]);
+});
 test('flavourings go along with the days they are for', () => {
   const days = shareOut({ foods: WEEK, goal: DAY, days: 7 });
   assert.deepEqual(days.map((day) => day.some(({ key }) => key === 'soy sauce')), [true, true, false, true, false, false, false]);

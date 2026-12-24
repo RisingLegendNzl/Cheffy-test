@@ -6,7 +6,8 @@
  *
  * 1. The days together use what was bought. When the meals ask for more of a food than that, they get by with less.
  * 2. A day that can't reach its targets that way gets more of something, or a bit of another food in a meal where it belongs:
- *    some peanut butter at breakfast, or some olive oil at dinner. What's in the shop anyway goes first.
+ *    some peanut butter at breakfast, or some olive oil at dinner. What's in the shop anyway goes first. A dish with chicken doesn't
+ *    get tuna as well, and pasta gets no rice, unless the day would be far from its targets without that.
  * 3. Nobody buys another pack for the last few grams. When the days need just over a pack, they get by with one, as long as
  *    they stay on their targets.
  */
@@ -26,6 +27,8 @@ const KINDS = Object.keys(FINE);
 const ROUNDS = 6;          // of getting by with what was bought: less of one food means more of the others
 const MOST_CHANGES = 5;    // to a day that can't reach its targets
 const FOODS_TO_TRY = 5, SPARE_TO_TRY = 3, MEALS_TO_TRY = 2;
+const ONE_IS_ENOUGH = new Set(['protein', 'carbs']); // in a dish
+const FAR_OFF = 0.8;       // a day misses its targets by this much before a dish gets a second one: 91% of the protein, say
 const BETTER = 0.85;       // what's left of the miss after a change, at most
 const NO_COST = 0.5;       // dollars that are added to what a change costs, to weigh it against what it brings
 const LARGEST_CUT = 0.4;   // of a food, to save a pack
@@ -127,21 +130,25 @@ function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }
     const isLeft = ({ normalizedKey, qty_value: amount }) => (used.get(normalizedKey) || 0) + amount <= (foods.get(normalizedKey).there ?? 0);
     return [...new Set([...helpers.slice(0, FOODS_TO_TRY), ...helpers.filter(isLeft).slice(0, SPARE_TO_TRY)])];
   };
-  /** What can be changed about a day to get more of a food. */
-  const waysToAdd = ({ day, plan }, item) => {
+  const roleOf = ({ normalizedKey }) => foods.get(normalizedKey)?.role;
+  /** Whether a meal has its main protein or its starch already, and this would be another one. */
+  const isSecond = (item, meal) => ONE_IS_ENOUGH.has(roleOf(item)) && meal.items.some((other) => roleOf(other) === roleOf(item));
+  /** What can be changed about a day to get more of a food. suits: only where it doesn't make a mess of the dish */
+  const waysToAdd = ({ day, plan }, item, suits) => {
     const own = itemsOf({ day, plan }).filter(({ item: one, given }) => one.normalizedKey === item.normalizedKey && caps.has(given));
     const more = own.length > 0 ? [{ day, caps: new Map([...caps].filter(([given]) => !own.some((one) => one.given === given))), text: `more ${item.key}` }] : [];
-    const meals = day.chosen.map((meal, m) => ({ meal, m })).filter(({ meal }) => goesWith(item.key, meal.type) && !meal.items.some(({ normalizedKey }) => normalizedKey === item.normalizedKey))
+    const meals = day.chosen.map((meal, m) => ({ meal, m })).filter(({ meal }) => goesWith(item.key, meal.type) && !meal.items.some(({ normalizedKey }) => normalizedKey === item.normalizedKey) && !(suits && isSecond(item, meal)))
       .sort((a, b) => a.meal.items.length - b.meal.items.length).slice(0, MEALS_TO_TRY);
     return [...more, ...meals.map(({ m }) => ({ day: { ...day, chosen: day.chosen.map((meal, i) => (i === m ? { ...meal, items: [...meal.items, { ...item }] } : meal)) }, caps, text: `${item.key} with "${day.chosen[m].name}"` }))];
   };
   state.forEach((_, d) => {
     for (let changes = 0; changes < MOST_CHANGES && missOf(state[d].plan) > 0; changes += 1) {
       const miss = missOf(state[d].plan), cost = bill(state);
-      const [best] = helpersFor(state[d].plan).flatMap((item) => waysToAdd(state[d], item)).map((way) => {
+      const bestOf = (suits) => helpersFor(state[d].plan).flatMap((item) => waysToAdd(state[d], item, suits)).map((way) => {
         const next = state.with(d, { day: way.day, plan: fit(way.day, way.caps) }), left = missOf(next[d].plan);
         return { ...way, state: next, left, worth: (miss - left) / (NO_COST + Math.max(0, bill(next) - cost)) };
-      }).filter(({ left }) => left <= miss * BETTER).sort((a, b) => b.worth - a.worth);
+      }).filter(({ left }) => left <= miss * BETTER).sort((a, b) => b.worth - a.worth)[0];
+      const best = bestOf(true) || (miss > FAR_OFF && bestOf(false));
       if (!best) break;
       ({ caps, state } = best);
       said.push(`Day ${state[d].day.dayNumber} was short of a target, so there's ${best.text}`);

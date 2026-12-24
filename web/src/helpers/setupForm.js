@@ -2,11 +2,14 @@
 // The setup form: what's in it before anyone answers, what the account keeps of it, and how that comes back. It's one list for
 // all three, because an answer that's missing from one of them is lost without a word. With an allergy that matters.
 
+import { MEAL_LEVELS } from './complexity.js';
+
 export const STANDARD = {
   name: '', height: '180', weight: '75', age: '30', gender: 'male', bodyFat: '',
   activityLevel: 'moderate', goal: 'cut_moderate',
   diet: '', allergies: [], avoid: '', // what they don't eat: see helpers/needs.js
   days: 7, eatingOccasions: '3', store: 'Woolworths', costPriority: 'Best Value', mealVariety: 'Balanced Variety', pantry: '',
+  ...Object.fromEntries(MEAL_LEVELS.map(({ name, usual }) => [name, usual])), // how involved each meal is: see helpers/complexity.js
   cuisine: '', focus: '', focusParts: [], // what the menu is about: see helpers/focus.js
   measurementUnits: 'metric',
 };

@@ -32,6 +32,7 @@ const SHELVES = onShelf([
   ['Coles Peanut Butter', '500g', 3, [620, 25, 52, 12]], ['Coles Olive Oil', '500ml', 8.5, [823, 0, 91, 0]], ['Coles Canola Oil', '750ml', 4, [823, 0, 91, 0]], ['Coles Almonds', '400g', 8, [610, 20, 53, 5]],
   ['Coles Tasty Cheese Block', '500g', 7, [410, 25, 34, 1]], ['Coles Soy Sauce', '500ml', 1.9, [60, 8, 0, 6]], ['Coles Honey', '400g', 5, [330, 0.3, 0, 82]],
   ['Coles Table Salt', '500g', 1, [0, 0, 0, 0]], ['Coles Ground Black Pepper', '50g', 2.5, [251, 10, 3, 39]],
+  ['Coles Garlic', '100g', 1.6, [125, 6, 0.3, 20]], ['Coles Lemons', '500g', 3, [28, 0.8, 0.2, 2]], ['Coles Ground Cumin', '35g', 1.6, [420, 18, 22, 34]], ['Coles Dried Oregano', '10g', 1.4, [260, 9, 4, 26]], ['Coles Smoked Paprika', '35g', 1.7, [313, 14, 13, 19]],
 ]);
 
 // The most important first: food, role, amount for a week, days
@@ -44,6 +45,7 @@ const LIST = [
   ['canned diced tomatoes', 'veg', 800, [3, 5, 6]], ['salmon fillets', 'protein', 460, [3, 7]], ['broccoli', 'veg', 500, [2, 4, 7]], ['almonds', 'fat', 150, [3, 5, 7]],
   ['lean beef mince', 'protein', 500, [5, 6]], ['potatoes', 'carbs', 1000, [2, 4, 7]], ['tasty cheese', 'dairy', 200, [1, 4, 6]], ['baby spinach', 'veg', 280, [1, 3, 6]],
   ['frozen mixed berries', 'fruit', 500, [1, 3, 5]], ['soy sauce', 'flavour', 60, [1, 2, 4]], ['honey', 'flavour', 80, [2, 5, 7]],
+  ['garlic', 'flavour', 50, EVERY_DAY], ['lemon', 'flavour', 100, [1, 3, 5]], ['ground cumin', 'flavour', 8, [2, 4, 6]], ['dried oregano', 'flavour', 4, [3, 5, 7]], ['smoked paprika', 'flavour', 6, [1, 4, 6]],
 ].map(([key, role, amount, days]) => ({ key, role, amount, days, pack: 500, price: 4 }));
 
 const FOR_BREAKFAST = /oats|milk|yoghurt|banana|apple|berries|peanut|almond|honey/;
@@ -65,7 +67,7 @@ function cook(prompt) {
 }
 
 /**
- * Sets up the shop and the AI. more: { list, swaps, cook, rename, recipe, coach, labels } to have another answer for one of them,
+ * Sets up the shop and the AI. more: { list, menu, swaps, cook, rename, recipe, coach, labels } to have another answer for one of them,
  * and extra: more products, written like the ones in SHELVES.
  */
 function openKitchen({ extra = [], ...more } = {}) {
@@ -76,14 +78,14 @@ function openKitchen({ extra = [], ...more } = {}) {
     kitchen.asked.push(prompt);
     if (/"instructions"/.test(prompt)) {
       const [, name] = /recipe for "(.*?)" \(/.exec(prompt), foods = [...prompt.split('Ingredients:\n')[1].matchAll(/^- (.+)$/gm)].map(([, food]) => food).join(', ');
-      const usual = { name: /That name doesn't fit/.test(prompt) ? kitchen.rename(name) : name, description: 'Nice', instructions: [`Cook ${foods} in 400ml water.`, 'Serve it.', 'Eat it.'], water: 400 };
+      const usual = { name: /That name doesn't fit/.test(prompt) ? kitchen.rename(name) : name, description: 'Nice', instructions: [`Cook ${foods} in 400ml water.`, 'Simmer it for 10 minutes.', 'Serve it.', 'Eat it.'], minutes: 25, water: 400 };
       return kitchen.recipe(usual, prompt);
     }
     if (/"ideas"/.test(prompt)) { // what can take a food's place
       const ideas = [...(prompt.split('The ideas:\n')[1] || '').matchAll(/^(\d+)\. (.+)$/gm)].map(([, idea, name]) => ({ idea: Number(idea), name }));
       return kitchen.coach({ does: 'The main part', ideas: ideas.map(({ idea, name }) => ({ idea, fit: 'close', changes: `Like ${name}`, how: '' })), more: [] }, prompt);
     }
-    if (/"menu"/.test(prompt)) return { menu: EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list };
+    if (/"menu"/.test(prompt)) return { menu: kitchen.menu || EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list };
     if (/"swaps"/.test(prompt)) return { swaps: typeof kitchen.swaps === 'function' ? kitchen.swaps(prompt) : kitchen.swaps };
     return kitchen.cook(prompt);
   };
@@ -97,14 +99,14 @@ function openKitchen({ extra = [], ...more } = {}) {
   return kitchen;
 }
 
-/** Runs the whole server for a plan. */
-async function makePlan(formData = {}, nutritionalTargets = {}) {
+/** Runs the whole server for a plan. more: what else the app sends, such as the dishes they had lately */
+async function makePlan(formData = {}, nutritionalTargets = {}, more = {}) {
   const serve = require('../../api/plan/generate-full-plan.js');
   let sent = '';
   const response = { setHeader() {}, on() {}, write(text) { sent += text; return true; }, end() { this.writableEnded = true; }, status() { return this; }, json() { return this; }, writableEnded: false };
   await serve({ method: 'POST', body: {
     formData: { store: 'Coles', days: '1', eatingOccasions: '3', costPriority: 'Best Value', mealVariety: 'Balanced Variety', dietary: 'None', cuisine: '', ...formData },
-    nutritionalTargets: { calories: 2000, protein: 130, fat: 55, carbs: 230, ...nutritionalTargets },
+    nutritionalTargets: { calories: 2000, protein: 130, fat: 55, carbs: 230, ...nutritionalTargets }, ...more,
   } }, response);
   const events = sent.split('\n\n').filter(Boolean).map((event) => { const [, name, data] = /^event: (.*)\ndata: (.*)$/s.exec(event) || []; return { name, data: data && JSON.parse(data) }; });
   const done = events.find(({ name }) => name === 'plan:complete');

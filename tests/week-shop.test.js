@@ -72,8 +72,8 @@ test('the dear foods go first when it costs too much, and then it stops', () => 
 });
 test('a food that matters most stays longer when quality goes before price', () => {
   const salmonFirst = listOf(['salmon', ...ALL.filter((key) => key !== 'salmon')]);
-  assert.ok(!names(choose({ aim: 77, loyalty: 0.5 }, salmonFirst)).includes('salmon'));
-  assert.ok(names(choose({ aim: 77, loyalty: 4 }, salmonFirst)).includes('salmon'));
+  assert.ok(!names(choose({ aim: 85, loyalty: 0.5 }, salmonFirst)).includes('salmon'));
+  assert.ok(names(choose({ aim: 85, loyalty: 4 }, salmonFirst)).includes('salmon'));
 });
 test('some of every kind of food stays, however little there is to spend', () => {
   const cheapest = names(choose({ aim: 0, fewestFoods: 12 }));
@@ -84,15 +84,37 @@ test('some of every kind of food stays, however little there is to spend', () =>
 test('some of what gives the food its taste stays too, and salt always does', () => {
   const extra = { paprika: 2, herbs: 1.5, stock: 1.6, chillisauce: 2.5, salt: 1 }, zero = { kcal: 0, p: 0, f: 0, c: 0 };
   const list = [...listOf(ALL), ...Object.entries(extra).map(([key, price]) => ({ key, role: 'flavour', per: zero, want: 20, least: 20, most: 20, steps: priceSteps([product(price, '100g')], key, 20), ...(key === 'salt' && { staple: true }) }))];
-  const cheapest = names(choose({ aim: 0, mostFoods: 16, fewestFoods: 14 }, list)), flavours = cheapest.filter((key) => key === 'soysauce' || extra[key]);
-  assert.ok(cheapest.includes('salt'), cheapest.join(', '));
-  assert.ok(flavours.length >= 3 && flavours.length <= 5, flavours.join(', '));
+  const flavoursOf = (more) => names(choose({ aim: 0, mostFoods: 16, fewestFoods: 14, ...more }, list)).filter((key) => key === 'soysauce' || extra[key]);
+  assert.deepEqual(flavoursOf({ fewestFlavours: 3, mostFlavours: 5 }), ['soysauce', 'paprika', 'herbs', 'salt']); // the first ones: they're in most dishes
+  assert.equal(flavoursOf({ fewestFlavours: 5, mostFlavours: 5 }).length, 6);
+  assert.deepEqual(flavoursOf({ aim: Infinity, fewestFlavours: 1, mostFlavours: 2 }), ['soysauce', 'paprika', 'salt']); // no more than there's a use for
+});
+test('seasonings don\'t take the place of foods, and foods not theirs', () => {
+  const zero = { kcal: 0, p: 0, f: 0, c: 0 }, jars = Array.from({ length: 12 }, (_, i) => ({ key: `jar${i}`, role: 'flavour', per: zero, want: 5, least: 5, most: 5, steps: priceSteps([product(1.5, '30g')], 'jar', 5) }));
+  const count = (more) => { const shop = names(choose({ aim: Infinity, mostFoods: 15, fewestFlavours: 4, ...more }, [...listOf(ALL.filter((key) => key !== 'soysauce')), ...jars])); return [shop.filter((key) => FOODS[key]).length, shop.filter((key) => /jar/.test(key)).length]; };
+  assert.deepEqual(count({ mostFlavours: 9 }), [15, 9]);
+  assert.deepEqual(count({ mostFlavours: 4 }), [15, 4]);
 });
 test('what they asked for never has so few packs that there isn\'t enough of it', () => {
   const tin = { want: 240, least: 220, steps: priceSteps([product(1.5, '110g')], 'sardines', 600) }, list = (asked) => [{ key: 'sardines', role: 'protein', per: { kcal: 1.8, p: 0.19, f: 0.1, c: 0 }, most: 600, ...tin, asked }, ...listOf(ALL)];
   const packsOf = (asked) => choose({ aim: 0 }, list(asked)).foods.find(({ key }) => key === 'sardines')?.units || 0;
   assert.ok(packsOf(true) >= 2, `${packsOf(true)} tins`);
   assert.ok(packsOf(false) < 2, 'the test needs a shop that would do with less');
+});
+test('the first seasonings on the list stay, also when the last ones have more calories', () => {
+  const jars = [['garlic', 0.2], ['cumin', 0.3], ['paprika', 0.2], ['honey', 3], ['tahini', 6]].map(([key, kcal]) => ({ key, role: 'flavour', per: { kcal, p: 0, f: 0, c: kcal / 4 }, want: 60, least: 60, most: 60, steps: priceSteps([product(1.6, '100g')], key, 60) }));
+  const shop = names(choose({ aim: 0, goal: { kcal: 26000, p: 1200, f: 700, c: 4200 }, mostFlavours: 3, fewestFlavours: 2 }, [...listOf(['oats', 'rice', 'tuna', 'beans', 'carrot', 'peas', 'spinach', 'banana', 'peanutbutter', 'milk', 'eggs', 'bread']), ...jars]));
+  assert.deepEqual(shop.filter((key) => jars.some((jar) => jar.key === key)), ['garlic', 'cumin']);
+});
+test('a seasoning that\'s at home is free, so there\'s no limit to those', () => {
+  const jars = ['garlic', 'cumin', 'paprika', 'oregano'].map((key, i) => ({ key, role: 'flavour', per: { kcal: 0, p: 0, f: 0, c: 0 }, want: 5, least: 5, most: 5, steps: i > 0 ? [{ upTo: Infinity, cost: 0, product: null, units: 0 }] : priceSteps([product(2, '30g')], key, 5) }));
+  const shop = names(choose({ mostFlavours: 1 }, [...listOf(ALL.filter((key) => key !== 'soysauce')), ...jars]));
+  assert.deepEqual(jars.map(({ key }) => shop.includes(key)), [true, true, true, true]);
+});
+test('which seasonings stay goes by the dishes they\'re in, also when the price is all that counts for the foods', () => {
+  const jars = [['garlic', 2.2], ['cumin', 2], ['oregano', 1.2], ['chilli', 1]].map(([key, price]) => ({ key, role: 'flavour', per: { kcal: 0, p: 0, f: 0, c: 0 }, want: 5, least: 5, most: 5, steps: priceSteps([product(price, '30g')], key, 5) }));
+  const shop = names(choose({ aim: 0, loyalty: 0, mostFlavours: 4, fewestFlavours: 2 }, [...listOf(ALL.filter((key) => key !== 'soysauce')), ...jars]));
+  assert.deepEqual(shop.filter((key) => jars.some((jar) => jar.key === key)), ['garlic', 'cumin']);
 });
 test('there is a reasonable amount of vegetables and fruit, also when that costs more', () => {
   const grams = ({ foods }, role) => foods.reduce((sum, { key, amount }) => sum + (FOODS[key][0] === role ? amount : 0), 0);
@@ -103,7 +125,7 @@ test('there is a reasonable amount of vegetables and fruit, also when that costs
 });
 test('there are no more foods than the plan has room for', () => {
   const shop = choose({ aim: Infinity, mostFoods: 15 });
-  assert.equal(shop.foods.length, 15);
+  assert.equal(shop.foods.filter(({ key }) => FOODS[key][0] !== 'flavour').length, 15);
   assert.equal(shop.met, true);
 });
 test('what does not keep is used up once it is bought', () => {

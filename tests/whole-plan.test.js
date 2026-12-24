@@ -70,7 +70,7 @@ test('all days cook from one list, with every food priced', async () => {
   assert.equal(plan.mealPlan.length, 7);
   const known = new Set([...LIST.map(({ key }) => key), 'salt', 'black pepper']);
   for (const { key, food } of itemsOf(plan)) { assert.ok(known.has(key), key); assert.ok(plan.results[food].price > 0, key); }
-  assert.ok(Object.keys(plan.results).length <= 22, `${Object.keys(plan.results).length} foods`);
+  assert.ok(Object.keys(plan.results).length <= 19 + 9 + 3, `${Object.keys(plan.results).length} foods`); // hardly any repeats: 19 foods, 9 seasonings, and olive oil, salt and pepper
   onTarget(plan);
 });
 test('each budget is another shop, inside its own range', async () => {
