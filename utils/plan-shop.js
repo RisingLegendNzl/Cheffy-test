@@ -12,17 +12,19 @@ const { addSearchTerms } = require('./search-terms');
 const { lookFor, chooseFrom, NOT_FOUND_URL } = require('./find-product');
 const { inTurns } = require('./in-turns');
 const { tableFacts } = require('./nutrition-facts');
-const { needsOf } = require('./week-list');
+const { needsOf, matcherFor } = require('./week-list');
 const { priceSteps, chooseFoods } = require('./week-shop');
 const { factsFor } = require('./product-facts');
 const { productIdIn } = require('./shop-api');
 const { shareOut } = require('./share-out');
 const { needsIn, notAllowed, checkProduct } = require('./food-needs');
+const { substitutesFor } = require('./substitutes');
 
 const VEG = 250, FRUIT = 150;    // grams a day at least, on any budget
 const SEARCHES_AT_ONCE = 5;      // without the new APIs. Those shops answer one search in about a second, but ten at once took over five each.
 const FIRST_IN_LINE = 8;         // foods that are looked for at a time, the most important ones first
 const IS_SHUT = 0.3;             // with fewer of the foods found than this, it's the shop that doesn't answer
+const MOST_STAND_INS = 4, TRIES = 2; // foods that get another one in their place, and how many are looked for each time
 const MOST_LABELS = 4;           // products of one food that can turn out to have something in them they can't have, before it's left out
 const AT_HOME = [{ upTo: Infinity, cost: 0, product: null, units: 0 }];
 
@@ -57,7 +59,7 @@ async function whyNot(product, { name, table }, { limits, store, shop, isLate, l
 /** Looks for a food and puts down what it costs. */
 async function findFood(food, search, { store, shop, ready, before, isLate, log, sendEvent, amountsFor, limits }) {
   const { key, name, want, most } = food;
-  sendEvent('ingredient:searching', { key });
+  sendEvent('ingredient:searching', { key, name });
   Object.assign(food, { search, steps: [] });
   try {
     await ready;
@@ -79,6 +81,30 @@ async function findFood(food, search, { store, shop, ready, before, isLate, log,
     if (facts.source === 'label') Object.assign(food, amountsFor(food, facts), { isKnown: true });
   }
   sendEvent('ingredient:priced', { key, found: Boolean(product), price: product?.price ?? null, size: product?.size ?? null, pack_grams: product?.pack_grams ?? null, deal: product?.deal ?? null, needed: want });
+}
+
+/** How much of the new food does what the old one was on the list for. */
+function amountInstead({ amount, table }, { by, ratio }, facts) {
+  const same = by === 'use' ? amount * ratio : by !== 'weight' && table[by] > 1 && facts[by] > 1 ? amount * table[by] / facts[by] : amount;
+  return Math.min(2 * amount, Math.max(amount / 2, same));
+}
+
+/**
+ * The closest thing to a food that the shop doesn't have: one that's on the list already, or else one that it does have.
+ * @returns {Promise<{ food: object, option: object, isNew: boolean }|null>} food: with its products and prices
+ */
+async function closestTo(food, { foods, days, size, mealKcal, ownKey, limits, isLate, store, about }) {
+  const close = (substitutesFor(food.name, { limits })?.options || []).filter(({ fit }) => fit === 'close'), onList = matcherFor(foods.filter(({ steps }) => steps?.length > 0).map((one) => ({ key: one.name, food: one })));
+  for (const option of close) { const there = onList(option.name); if (there) return { food: there.food, option, isNew: false }; }
+  for (const option of close.slice(0, TRIES)) {
+    if (isLate()) return null;
+    const table = await tableFacts(option.name), amount = amountInstead(food, option, table), { role, days: on, asked } = food;
+    const next = { role, days: on, ...(asked && { asked }), name: option.name, key: ownKey(option.name), table, usual: null, atHome: false, ...needsOf({ key: option.name, role, amount, asked }, { facts: table, days, mealKcal, perDay: size.perDay }), amount };
+    const [search] = addSearchTerms([{ originalIngredient: next.name, normalizedKey: next.key, requested_total_g: next.want, requested_unit: next.unit, stateHint: table.state === 'dry' ? 'dry' : 'as_pack', dayRefs: [1] }], store);
+    await findFood(next, search, about);
+    if (next.steps.length > 0) return { food: next, option, isNew: true };
+  }
+  return null;
 }
 
 /** Two foods can turn out to be the very same product: rolled oats and quick oats. They're bought as the first. */
@@ -110,12 +136,13 @@ function withoutTwins(foods) {
  *   needed: the least the calories and macros take. Null when these foods can't reach them (reached: false).
  *   leftOut: important foods that cost too much. notThere: foods the shop doesn't have. asked: what they asked for and gets.
  *   noNumbers: foods nobody has the nutrition of, not the label and not Cheffy's table. They're only used when they were asked for.
+ *   standIns: [{ food, instead, changes }] foods the shop doesn't have, with what's in the plan for them.
  *   unsure: [{ food, say }] foods no product was found for that's sure to be without something they can't have.
  */
 async function fillShop({ listed, days, size, targets, mealKcal, store, shop, ready, isLate, log, sendEvent, limits = needsIn() }) {
   const ownKey = ownKeys(), known = await Promise.all(listed.map(async (food) => ({ food, table: await tableFacts(food.key) })));
   const amountsFor = ({ name, ...food }, facts) => needsOf({ ...food, key: name }, { facts, days, mealKcal, perDay: size.perDay });
-  const foods = known.map(({ food, table }) => ({ ...food, name: food.key, key: ownKey(food.key), table, ...amountsFor({ ...food, name: food.key }, table) }));
+  let foods = known.map(({ food, table }) => ({ ...food, name: food.key, key: ownKey(food.key), table, ...amountsFor({ ...food, name: food.key }, table) }));
 
   const before = { failures: 0, inTurn: inTurns(SEARCHES_AT_ONCE) }, toFind = foods.filter(({ atHome }) => !atHome);
   foods.filter(({ atHome }) => atHome).forEach((food) => { food.steps = AT_HOME; });
@@ -123,7 +150,8 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
   const searches = addSearchTerms(toFind.map(({ key, name, want, unit, table }, place) => ({
     originalIngredient: name, normalizedKey: key, requested_total_g: want, requested_unit: unit, stateHint: table.state === 'dry' ? 'dry' : 'as_pack', dayRefs: [1 + Math.floor(place / FIRST_IN_LINE)],
   })), store);
-  await Promise.all(toFind.map((food, i) => findFood(food, searches[i], { store, shop, ready, before, isLate, log, sendEvent, amountsFor, limits })));
+  const about = { store, shop, ready, before, isLate, log, sendEvent, amountsFor, limits };
+  await Promise.all(toFind.map((food, i) => findFood(food, searches[i], about)));
 
   // When the shop doesn't answer, the plan goes by what these foods usually cost, and says so
   const without = toFind.filter(({ steps, ruledOut }) => steps.length === 0 && !ruledOut), isShut = toFind.length - without.length < IS_SHUT * toFind.length;
@@ -131,6 +159,22 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
   if (isShut) {
     log(`${store} gave prices for ${toFind.length - without.length} of ${toFind.length} foods. The rest have their usual price.`, 'WARN', 'MARKET_RUN');
     for (const food of without.filter(({ usual }) => usual)) food.steps = priceSteps([{ name: food.name, url: NOT_FOUND_URL, _matchScore: 1, ...food.usual }], food.name, food.most).map((step) => ({ ...step, product: null }));
+  }
+
+  // What they asked for comes first, then what matters most. One after the other: two missing foods can have the same closest one.
+  const standIns = [], missed = isShut ? [] : [...without.filter(({ asked }) => asked), ...without.filter((food) => !food.asked && food.role !== 'flavour' && foods.indexOf(food) < size.mostFoods)].slice(0, MOST_STAND_INS);
+  for (const food of missed) {
+    const found = await closestTo(food, { foods, days, size, mealKcal, ownKey, limits, isLate, store, about });
+    if (!found) continue;
+    const { food: instead, option, isNew } = found;
+    if (isNew) foods = foods.map((one) => (one === food ? instead : one));
+    else {
+      foods = foods.filter((one) => one !== food);
+      Object.assign(instead, { days: [...new Set([...instead.days, ...food.days])].sort((a, b) => a - b), want: Math.min(instead.most, instead.want + amountInstead(food, option, instead.table)), ...(food.asked && { asked: true }) });
+    }
+    instead.insteadOf = instead.insteadOf || food.name;
+    standIns.push({ food: food.name, instead: instead.name, changes: option.like });
+    log(`${store} has no ${food.name}, so it's ${instead.name}`, 'INFO', 'MARKET_RUN');
   }
 
   const isCounted = (food) => food.role === 'flavour' || food.isKnown || food.table.source !== 'missing', noNumbers = foods.filter((food) => !isCounted(food) && (food.steps.length > 0 || food.atHome));
@@ -176,6 +220,7 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
     const { amount, cost, product, units } = inShop.get(food.key), { upTo } = stepFor(food.steps, amount);
     return { ...food, amount, cost, product, units, there: Math.min(food.most, upTo), products: food.found?.products || [], steps: product ? stepsWith(product, food) : food.steps };
   });
+  const inPlace = standIns.filter(({ instead }) => kept.some(({ name }) => name === instead));
   sendEvent('shopping:chosen', { items: kept.map(({ key, name, cost, product, atHome }) => ({ key, name, cost, found: Boolean(product), ...(atHome && { atHome }) })) });
   log(`The shop: ${kept.length} of ${foods.length} foods for $${chosen.cost.toFixed(2)}. The least these targets take is $${least.cost.toFixed(2)}.${chosen.met ? '' : " The foods can't quite reach the targets."}`, 'INFO', 'BUDGET', {
     foods: kept.map(({ name, amount, unit, units, product, cost }) => `${name} ${Math.round(amount)}${unit}: ${units} × ${product?.size || '?'} $${cost}`),
@@ -183,8 +228,9 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
   return {
     foods: kept, cost: chosen.cost, reached: chosen.met, needed: least.met ? Math.min(least.cost, chosen.cost) : null,
     leftOut: choices.filter(({ key, steps }, place) => place < mostFoods && steps.length > 0 && !inShop.has(key)).map(({ name }) => name),
-    notThere: isShut ? [] : without.map(({ name }) => name),
-    asked: kept.filter((food) => food.asked).map(({ name }) => name),
+    notThere: isShut ? [] : without.map(({ name }) => name).filter((name) => !inPlace.some(({ food }) => food === name)),
+    standIns: inPlace,
+    asked: kept.filter((food) => food.asked).map(({ name, insteadOf }) => insteadOf || name),
     noNumbers: noNumbers.filter((food) => !food.asked).map(({ name }) => name),
     unsure: foods.filter(({ ruledOut }) => ruledOut).map(({ name, ruledOut }) => ({ food: name, say: ruledOut.say })),
   };

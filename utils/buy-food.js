@@ -26,7 +26,7 @@ const idAt = (store, shop, product) => product && (product.product_id || (shop &
  * @param {object} options.limits - What they can't have, from needsIn() in utils/food-needs.js
  */
 async function buyFood(food, { store, shop, log, sendEvent, isOver, limits }) {
-    const { key, name, found, search, product, table, atHome, amount, unit, usual, days, error } = food;
+    const { key, name, found, search, product, table, atHome, amount, unit, usual, days, error, insteadOf } = food;
     const about = { originalIngredient: name, normalizedKey: key, category: search?.category || termsFor(name).category, stateHint: table.state === 'dry' ? 'dry' : 'as_pack' };
     let result = { ...about, allProducts: [], currentSelectionURL: NOT_FOUND_URL, source: atHome ? 'home' : error ? 'error' : 'failed', ...(error && { error }) };
     if (found) result = chooseFrom(found, { ...search, requested_total_g: amount, requested_unit: unit, totalGramsRequired: amount }, { store, log, pick: product });
@@ -41,6 +41,7 @@ async function buyFood(food, { store, shop, log, sendEvent, isOver, limits }) {
         result, product, facts, missed,
         eggGrams: product && eggWeight(product, product.pack_grams || parseSize(product.size)?.value),
         ...(atHome && { atHome }),
+        ...(insteadOf && { insteadOf }), // a food the shop doesn't have
         ...(!product && !atHome && usual && { estimate: usual }), // what it usually costs, for the app to say so
     };
 }
@@ -50,7 +51,7 @@ async function buyFood(food, { store, shop, log, sendEvent, isOver, limits }) {
  * @param {object} food - From listFoods, with the final amount
  * @param {object} table - Cheffy's own numbers for it, for products without a label
  */
-function forApp({ result, product, missed, eggGrams, atHome, estimate }, food, table, store) {
+function forApp({ result, product, missed, eggGrams, atHome, insteadOf, estimate }, food, table, store) {
     const { originalIngredient, normalizedKey, stateHint, category, allProducts, currentSelectionURL, source, error } = result;
     return {
         originalIngredient, normalizedKey, dayRefs: food.dayRefs, stateHint, category,
@@ -67,6 +68,7 @@ function forApp({ result, product, missed, eggGrams, atHome, estimate }, food, t
         ...(eggGrams && { eggGrams }), // what one of the eggs weighs that the plan goes by
         ...(missed && { labelMissed: true }), // the app says so, and can still read it: see web/src/components/MissingLabels.jsx
         ...(atHome && { atHome }), // nothing to buy
+        ...(insteadOf && { insteadOf }), // the food it takes the place of, for the app to say so
         ...(estimate && { estimate }), // { price, size, pack_grams }: what it usually costs, when the shop didn't say
     };
 }

@@ -205,7 +205,7 @@ const ShoppingListWithDetails = ({
       {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}{Math.min(...priceDays) < newSpecials && `. New specials started on ${shortDay(newSpecials)}, so prices and deals may have changed.`}</p>}
 
       <NotChecked about={about} formData={formData} />
-      <BudgetSummary budget={budget} results={results} mealPlan={mealPlan} />
+      <BudgetSummary budget={budget} about={about} results={results} mealPlan={mealPlan} />
       <PlanNeeds about={about} />
 
       {aisles.map(({ name, items }, i) => {

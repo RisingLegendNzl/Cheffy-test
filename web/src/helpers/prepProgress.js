@@ -21,7 +21,7 @@ export function applyPrepEvent(prep, type, data) {
     case 'shopping:chosen': // what's left of the list once the prices are known
       return { ...prep, items: Object.fromEntries((data.items || []).map(({ key, name, cost, found, atHome }) => [key, { name, status: found || atHome ? 'found' : 'missing', cost: cost || null }])) };
     case 'ingredient:searching':
-      return setItem(data.key, { status: 'finding' });
+      return setItem(data.key, { status: 'finding', ...(data.name && { name: data.name }) }); // it can be one that wasn't on the list
     case 'ingredient:priced': {
       if (!data.found) return setItem(data.key, { status: 'missing' });
       const packs = getUnitsToBuy({ totalGramsRequired: data.needed }, data);

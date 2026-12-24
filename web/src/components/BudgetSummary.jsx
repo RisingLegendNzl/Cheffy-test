@@ -6,8 +6,8 @@ import React from 'react';
 import { budgetRows } from '../helpers/budget';
 import { Icon } from '../prep/pieces';
 
-export const BudgetSummary = ({ budget, results, mealPlan }) => {
-  const rows = budgetRows({ budget, results, mealPlan });
+export const BudgetSummary = ({ budget, about, results, mealPlan }) => {
+  const rows = budgetRows({ budget, about, results, mealPlan });
   if (!rows) return null;
   const valueOf = (id) => rows.find((row) => row.id === id).value;
   return (

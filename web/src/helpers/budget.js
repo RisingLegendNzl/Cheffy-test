@@ -38,6 +38,7 @@ export function budgetHint(choice, days) {
 
 const money = (value) => `$${value.toFixed(2)}`;
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 // How far a day can be off a target and still count as on it
 const ROOM = { calories: 0.05, protein: 0.1, fat: 0.1, carbs: 0.1 };
@@ -70,20 +71,23 @@ function overRow({ to, needed, days, asked = [] }, { total, eaten }) {
 
 /**
  * The budget summary of a plan. It goes by the products and packs that are picked now.
- * @param {{ budget: object|null, results: object, mealPlan: object[] }} plan - budget: from the server, see generate-full-plan.js
+ * @param {{ budget: object|null, about?: object, results: object, mealPlan: object[] }} plan - budget: from the server, see
+ *   generate-full-plan.js
  * @returns {{ id: string, label: string, value: string, note?: string }[]|null} Null for a plan from before there was one
  */
-export function budgetRows({ budget, results, mealPlan }) {
+export function budgetRows({ budget, about, results, mealPlan }) {
   if (!budget?.tier) return null;
-  const { tier, philosophy, from, to, days, targets = {}, better = [], leftOut = [], notThere = [], noNumbers = [] } = budget, bill = priceList(results), { total, eaten, guessed } = bill;
-  const misses = missesOf(mealPlan, targets);
+  const { tier, philosophy, from, to, days, targets = {}, better = [], leftOut = [], notThere = [], standIns = [], noNumbers = [] } = budget, bill = priceList(results), { total, eaten, guessed } = bill;
+  const misses = missesOf(mealPlan, targets), swaps = about?.swaps || []; // made since, by hand: see helpers/swap.js
   const changes = [
     leftOut.length > 0 && `Left out to save money: ${listed(leftOut)}.`,
+    ...standIns.map(({ food, instead }) => `${capital(instead)} instead of ${food}, which the store doesn't have.`),
+    ...swaps.map(({ from, to, meals }) => `You swapped ${from} for ${to} in ${meals.length === 1 ? '1 meal' : `${meals.length} meals`}.`),
     notThere.length > 0 && `Not found at the store: ${listed(notThere)}.`,
     noNumbers.length > 0 && `Left out because there's no nutrition label or table entry to count: ${listed(noNumbers)}.`,
     ...better.map(({ product, instead, extra, why }) => `${product} instead of ${instead}, for ${money(extra)} more${why ? `: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : ''}.`),
   ].filter(Boolean);
-  const count = leftOut.length + notThere.length + noNumbers.length + better.length;
+  const count = leftOut.length + notThere.length + standIns.length + swaps.length + noNumbers.length + better.length;
   return [
     { id: 'tier', label: 'Budget tier', value: tier },
     { id: 'philosophy', label: 'How Cheffy shopped', value: philosophy },

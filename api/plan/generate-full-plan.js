@@ -561,6 +561,7 @@ module.exports = async (request, response) => {
         // 5. The plan
         const finalFoods = listFoods(dayPlans, facts), used = new Set(finalFoods.map(({ normalizedKey }) => normalizedKey));
         const ingredients = await Promise.all(finalFoods.map(async (food) => forApp(await bought.get(food.normalizedKey), food, foods.get(food.normalizedKey).table, store)));
+        const inMeals = ({ instead }) => finalFoods.some(({ normalizedKey }) => foods.get(normalizedKey).name === instead);
         const plan = await phase('finalize', 'Putting your plan together...', async () => ({
             message: `Successfully generated full ${days}-day plan.`,
             mealPlan: dayPlans.map(finishDay),
@@ -571,7 +572,8 @@ module.exports = async (request, response) => {
                 ...budget, targets,
                 needed: filled.needed && Math.min(filled.needed, cost), // the least the calories and macros take, in dollars. Null when these foods can't reach them.
                 better: better.filter(({ key }) => used.has(key)).map(({ name, product, instead, extra, why }) => ({ food: name, product: product.name, instead: instead.name, extra, why })),
-                leftOut: filled.leftOut, notThere: filled.notThere, asked: filled.asked, noNumbers: filled.noNumbers,
+                leftOut: filled.leftOut, asked: filled.asked, noNumbers: filled.noNumbers,
+                standIns: filled.standIns.filter(inMeals), notThere: [...filled.notThere, ...filled.standIns.filter((one) => !inMeals(one)).map(({ food }) => food)],
             },
             // What the plan kept to besides the numbers. notUsed: foods they asked for and can't have. unsure: foods without a product
             // that's sure to be fine.
