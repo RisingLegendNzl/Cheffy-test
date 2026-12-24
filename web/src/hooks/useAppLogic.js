@@ -385,9 +385,11 @@ const useAppLogic = ({
       localStorage.setItem('cheffy_selected_model', selectedModel);
     }, [selectedModel]);
 
-    const showToast = useCallback((message, type = 'info', duration = 3000) => {
+    /** @param {{ label: string, run: Function }} [action] - A button in the message. That one stays until it's closed, or until
+     *  something else is said. No message at all takes it away. */
+    const showToast = useCallback((message, type = 'info', duration = 3000, action = null) => {
         const id = Date.now();
-        setToasts([{ id, message, type, duration }]);
+        setToasts(message ? [{ id, message, type, duration: action ? 0 : duration, action }] : []);
     }, []);
     
     const removeToast = useCallback((id) => {
@@ -632,20 +634,42 @@ const useAppLogic = ({
 
     // Another account, or none: nothing of the last one stays on screen
     const lastUser = useRef(userId);
+    const clearScreen = useCallback(() => {
+        setMealPlan([]);
+        setResults({});
+        setUniqueIngredients([]);
+        setBudget(null);
+        setTotalCost(0);
+        setEatenMeals({});
+        setSelectedDay(1);
+        setSelectedMeal(null);
+        setShowSuccessModal(false);
+    }, []);
     useEffect(() => {
-        if (lastUser.current && lastUser.current !== userId) {
-            setMealPlan([]);
-            setResults({});
-            setUniqueIngredients([]);
-            setBudget(null);
-            setTotalCost(0);
-            setEatenMeals({});
-            setSelectedDay(1);
-            setSelectedMeal(null);
-            setShowSuccessModal(false);
-        }
+        if (lastUser.current && lastUser.current !== userId) clearScreen();
         lastUser.current = userId;
-    }, [userId]);
+    }, [userId, clearScreen]);
+
+    /**
+     * Takes the plan and the answers off this device. The account isn't touched, so the answers are read from there again:
+     * emptying the form instead would save an empty profile over the one in the account.
+     */
+    const clearPlansHere = planPersistence.clearDevice;
+    const handleClearDevice = useCallback(async () => {
+        isChanged.current = false;
+        clearTimeout(logsTimer.current);
+        logsTimer.current = null;
+        clearPendingRun();
+        clearScreen();
+        setError(null);
+        setDiagnosticLogs([]);
+        setMatchTraces([]);
+        setMacroDebug(null);
+        planRef.current = { mealPlan: [], results: {} };
+        await clearPlansHere();
+        await handleLoadProfile(true);
+        showToast('This device is cleared', 'success');
+    }, [clearScreen, clearPlansHere, handleLoadProfile, showToast]);
 
     // --- App Feature Handlers ---
     const handleRefresh = useCallback(async () => {
@@ -1409,6 +1433,7 @@ const useAppLogic = ({
         handleLoadSettings,
         handleSaveSettings,
         handleRefresh,
+        handleClearDevice,
         handleGeneratePlan,
         handleReadLabel,
         handleSubstituteSelection,

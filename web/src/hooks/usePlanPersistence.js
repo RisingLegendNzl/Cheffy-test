@@ -11,8 +11,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import * as planService from '../services/planPersistence';
-import { cachePlan, getCachedPlan, getCachedMeta, clearCachedPlan, clearAll as clearLocalCache } from '../services/localPlanCache';
-import { keepPlan, keptPlan, dropPlan, waitingPlans, setWaiting, doneWaiting } from '../services/keptPlans';
+import { cachePlan, getCachedPlan, getCachedMeta, clearCachedPlan, markCleared, clearAll as clearLocalCache } from '../services/localPlanCache';
+import { keepPlan, keptPlan, dropPlan, dropAllPlans, waitingPlans, setWaiting, doneWaiting } from '../services/keptPlans';
 
 const SIGN_OUT_WAIT_MS = 8000;
 
@@ -63,12 +63,15 @@ const usePlanPersistence = ({
 
     // As they are now, for what comes back later
     const now = useRef({});
-    now.current = { mealPlan, savedPlans, userId };
+    now.current = { mealPlan, savedPlans, activePlanId, userId };
     const changes = useRef(0);         // goes up when a plan is saved, opened, renamed or deleted here
     const sending = useRef(new Set()); // saves on their way to the account
+    const deleting = useRef(new Set()); // on their way out of the account, and off the screen already
+    const renaming = useRef(new Map()); // plan → the name that's on its way to the account
+    const latest = useRef({});          // for "Try again", which can be pressed much later
     const startedFor = useRef(null);
 
-    const say = useCallback((message, type, duration) => { if (showToast) showToast(message, type, duration); }, [showToast]);
+    const say = useCallback((...message) => { if (showToast) showToast(...message); }, [showToast]);
     /** A line in the developer logs, with how long it took. */
     const note = useCallback((message, since, level = 'INFO') => {
         const text = since ? `${message} in ${((Date.now() - since) / 1000).toFixed(1)} s` : message;
@@ -101,7 +104,8 @@ const usePlanPersistence = ({
             const stillWaiting = new Set(waitingPlans(userId).map(({ planId }) => planId)), openHere = getCachedMeta()?.planId;
             const added = onTheirWay.filter(({ planId }) => !found.some((plan) => plan.planId === planId))
                 .map((plan) => ({ ...plan, waiting: stillWaiting.has(plan.planId), isActive: plan.planId === openHere, age: 0 }));
-            const plans = newestFirst([...added, ...found]);
+            const plans = newestFirst([...added, ...found]).filter(({ planId }) => !deleting.current.has(planId))
+                .map((plan) => (renaming.current.has(plan.planId) ? { ...plan, name: renaming.current.get(plan.planId) } : plan));
             note(found.slow ? `The short list of saved plans didn't work (${found.slow}). Downloaded all ${found.length} of them` : `Listed ${plans.length} saved ${plans.length === 1 ? 'plan' : 'plans'}`, began, found.slow ? 'WARN' : 'INFO');
             setSavedPlans(plans);
             setActivePlanId(openPlanOf(plans)?.planId ?? null);
@@ -249,57 +253,84 @@ const usePlanPersistence = ({
     }, [userId, db, auth, say, note, fetchPlan, showPlan, changeList]);
 
     // ── Deleting and renaming ──────────────────────────────────────────
+    // Both are on screen straight away. The account hears it afterwards, and it's put back when that doesn't work.
     const deletePlan = useCallback(async (planId) => {
         if (!userId || !db) {
             say('Please sign in to delete plans', 'warning');
             return false;
         }
-        if (!planId) {
-            say('Invalid plan ID', 'error');
-            return false;
-        }
+        const at = now.current.savedPlans.findIndex((one) => one.planId === planId), plan = now.current.savedPlans[at];
+        if (!plan || deleting.current.has(planId)) return false;
 
+        const wasOpen = now.current.activePlanId === planId;
+        deleting.current.add(planId);
+        say(null); // what went wrong before is over
+        changeList((prev) => prev.filter((one) => one.planId !== planId));
+        if (wasOpen) setActivePlanId(null);
         try {
             await planService.deletePlan({ userId, db, planId });
             doneWaiting(planId);
             dropPlan(userId, planId);
             if (getCachedMeta()?.planId === planId) clearCachedPlan();
-            setActivePlanId((prev) => (prev === planId ? null : prev));
-            changeList((prev) => prev.filter((one) => one.planId !== planId));
-            say('Plan deleted', 'success');
+            changes.current += 1; // a list that was asked for before this can still have it
             return true;
         } catch (error) {
             console.error('[PLANS] Not deleted:', error);
-            say('Failed to delete plan', 'error');
+            note(`"${plan.name}" couldn't be deleted: ${error.message}`, null, 'ERROR');
+            if (now.current.userId !== userId) return false;
+            changeList((prev) => (prev.some((one) => one.planId === planId) ? prev : [...prev.slice(0, at), plan, ...prev.slice(at)]));
+            if (wasOpen) setActivePlanId((prev) => prev ?? planId);
+            say(`"${plan.name}" couldn't be deleted, so it's back in your list.`, 'error', 0, { label: 'Try again', run: () => latest.current.deletePlan(planId) });
             return false;
+        } finally {
+            deleting.current.delete(planId);
         }
-    }, [userId, db, say, changeList]);
+    }, [userId, db, say, note, changeList]);
 
-    /** Throws when it didn't work, so the list can show that next to the name. */
     const renamePlan = useCallback(async (planId, newName) => {
         if (!userId || !db) {
             say('Please sign in to rename plans', 'warning');
-            return;
+            return false;
         }
-        const name = newName?.trim();
+        const name = newName?.trim(), before = now.current.savedPlans.find((one) => one.planId === planId)?.name;
         if (!planId || !name) {
             say('Invalid plan name', 'error');
-            return;
+            return false;
         }
+        if (name === before) return true;
 
-        try {
+        const show = (as) => {
             const waiting = waitingPlans(userId).find((one) => one.planId === planId);
-            if (waiting) setWaiting(userId, { ...waiting, name });
+            if (waiting) setWaiting(userId, { ...waiting, name: as });
+            changeList((prev) => prev.map((one) => (one.planId === planId ? { ...one, name: as } : one)));
+        };
+        renaming.current.set(planId, name);
+        say(null);
+        show(name);
+        try {
             await planService.renamePlan({ userId, db, planId, newName: name });
-            changeList((prev) => prev.map((one) => (one.planId === planId ? { ...one, name } : one)));
-            say('Plan renamed successfully', 'success');
+            changes.current += 1; // a list that was asked for before this can still have the old name
+            return true;
         } catch (error) {
             console.error('[PLANS] Not renamed:', error);
-            say('Failed to rename plan', 'error');
-            listPlans();
-            throw error;
+            note(`"${before}" couldn't be renamed: ${error.message}`, null, 'ERROR');
+            if (now.current.userId !== userId || renaming.current.get(planId) !== name) return false; // it has a newer name by now
+            show(before);
+            say(`The new name couldn't be saved, so it's still "${before}".`, 'error', 0, { label: 'Try again', run: () => latest.current.renamePlan(planId, name) });
+            return false;
+        } finally {
+            if (renaming.current.get(planId) === name) renaming.current.delete(planId);
         }
-    }, [userId, db, say, changeList, listPlans]);
+    }, [userId, db, say, note, changeList]);
+    latest.current = { deletePlan, renamePlan };
+
+    /** Takes the plans off this device. The account keeps them, and one that's still on its way there stays until it arrives. */
+    const clearDevice = useCallback(async () => {
+        clearLocalCache();
+        markCleared();
+        setActivePlanId(null);
+        await dropAllPlans();
+    }, []);
 
     const setActivePlan = useCallback(async (planId) => {
         if (!userId || !db || !planId) return false;
@@ -353,6 +384,8 @@ const usePlanPersistence = ({
             }
             if (cached && !here.planId && !(open && isNewerThan(open, here))) return; // not saved yet, and the last thing that happened
             if (!open) return;
+            const { isCleared, savedAt } = getCachedMeta() || {};
+            if (isCleared && !isNewerThan(open, { savedAt })) return; // taken off this device since it was opened
             const plan = await fetchPlan(open.planId);
             if (!isUntouched()) return;
             showPlan(plan, { withForm: false }); // the form has the latest from the profile
@@ -377,7 +410,7 @@ const usePlanPersistence = ({
         renamePlan,
         setActivePlan,
         finishSaving,
-        clearLocalCache,
+        clearDevice,
     };
 };
 

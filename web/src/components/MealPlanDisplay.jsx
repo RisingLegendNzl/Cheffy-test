@@ -1,13 +1,14 @@
 // web/src/components/MealPlanDisplay.jsx
 // The Meals screen: day dots, the day's food on the scale, one card per meal, and everything that's in the day.
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Copy } from 'lucide-react';
 import { exportMealPlanToClipboard } from '../utils/mealPlanExporter';
 import { DayDots, Icon, MealPicture, TapeName, Ticket } from '../prep/pieces';
 import { DayScale } from '../prep/scale';
 import { DayNutrition } from './Nutrition';
 import { MissingLabels } from './MissingLabels';
+import { Button, useAction } from '../prep/Button';
 
 const NO_MEALS = [];
 
@@ -65,7 +66,17 @@ const MealPlanDisplay = ({
     onReadLabel,
     showToast,
 }) => {
-    const [copying, setCopying] = useState(false);
+    const copy = useAction(async () => {
+        try {
+            const result = await exportMealPlanToClipboard(mealPlan || [], results);
+            if (result.success) return true; // the button says so
+            if (showToast) showToast(result.message, 'error');
+        } catch (error) {
+            console.error('[MealPlanDisplay] Error copying meals:', error);
+            if (showToast) showToast('Failed to copy meal plan', 'error');
+        }
+        return false;
+    });
 
     const dayData = mealPlan?.[selectedDay - 1];
     const dayMeals = Array.isArray(dayData?.meals) ? dayData.meals : NO_MEALS;
@@ -97,19 +108,6 @@ const MealPlanDisplay = ({
     else if (!dayData || !Array.isArray(dayData.meals)) problem = `The meals for day ${selectedDay} couldn't be loaded.`;
     if (problem) return <div className="ps-screen"><p className="ps-note" role="alert">{problem}</p></div>;
 
-    const handleCopyAllMeals = async () => {
-        setCopying(true);
-        try {
-            const result = await exportMealPlanToClipboard(mealPlan || [], results);
-            if (showToast) showToast(result.message, result.success ? 'success' : 'error');
-        } catch (error) {
-            console.error('[MealPlanDisplay] Error copying meals:', error);
-            if (showToast) showToast('Failed to copy meal plan', 'error');
-        } finally {
-            setCopying(false);
-        }
-    };
-
     return (
         <div className="ps-screen">
             {mealPlan.length > 1 && (
@@ -135,10 +133,10 @@ const MealPlanDisplay = ({
 
             <DayNutrition meals={dayMeals.filter((meal) => meal && meal.name)} isEaten={(meal) => Boolean(eatenToday?.[meal.name])} results={results} targets={nutritionalTargets} />
 
-            <button type="button" className="ps-btn is-plain is-wide ps-noprint" onClick={handleCopyAllMeals} disabled={copying}>
+            <Button className="is-plain is-wide ps-noprint" onClick={copy.run} busy={copy.busy} busyLabel="Copying…" done={copy.done} doneLabel="Copied">
                 <Copy size={18} />
-                {copying ? 'Copying…' : 'Copy the whole plan'}
-            </button>
+                Copy the whole plan
+            </Button>
         </div>
     );
 };

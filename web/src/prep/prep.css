@@ -450,11 +450,12 @@ button.ps-day { cursor: pointer; }
   min-height: 48px; padding: 0 20px; border: 0; border-radius: 14px; cursor: pointer;
   font: 700 16px/1.2 var(--ps-body); text-align: center; text-decoration: none;
   background: linear-gradient(180deg, var(--ps-btn-top), var(--ps-btn-end)); color: #fff; box-shadow: 0 2px 4px rgba(23, 34, 29, .26);
-  transition: filter .15s ease, transform .1s ease;
+  transition: filter .15s ease, scale .12s var(--ps-ease);
 }
 :is(button, a).ps-btn:hover:not(:disabled) { filter: brightness(1.08); }
-:is(button, a).ps-btn:active:not(:disabled) { transform: translateY(1px); }
 :is(button, a).ps-btn:disabled { opacity: .5; cursor: not-allowed; }
+/* Busy isn't switched off: full strength */
+:is(button, a).ps-btn[aria-busy="true"] { opacity: 1; cursor: progress; }
 :is(button, a).ps-btn.is-wide { width: 100%; }
 :is(button, a).ps-btn.is-red {
   min-height: 56px; border-radius: 16px; font: 800 18px/1.2 var(--ps-slab);
@@ -583,12 +584,35 @@ button.ps-cook-step.is-done .ps-cook-num { background: var(--ps-basil); color: #
 .ps-budget-more[open] summary svg { transform: rotate(180deg); }
 .ps-budget-more[open] summary { border-bottom: 1px solid var(--ps-hair); }
 
+/* ── Answering a press ──
+   Before anything else runs. `scale`, so it adds to a transform that's there already. A busy or switched-off button stays put. */
+:root { --ps-ease: cubic-bezier(.2, .8, .2, 1); }
+:where(button, a.ps-btn, summary) { -webkit-tap-highlight-color: transparent; }
+:where(button.ps-snap, button.ps-tab, button.ps-day, button.ps-tick, button.ps-choice, button.ps-setup-step, button.ps-step-btn, button.ps-logs-btn, .ps-segment button, .ps-days-pick button, button.ps-option, button.ps-aisle-shut, .ps-meal, button.ps-cook-step, .ps-toast button) { transition: scale .12s var(--ps-ease); }
+:is(button, a).ps-btn:active:not(:disabled), .ps-tab:active:not(:disabled), .ps-choice:active, .ps-segment button:active, .ps-days-pick button:active { scale: .97; }
+:is(button.ps-snap, button.ps-day, button.ps-tick, button.ps-setup-step, button.ps-step-btn, button.ps-logs-btn, .ps-toast button):active:not(:disabled) { scale: .92; }
+:is(button.ps-option, button.ps-aisle-shut):active, .ps-meal:has(.ps-meal-open:active) { scale: .985; }
+:is(.ps-menu-item, .ps-item-open, .ps-switch-row, .ps-cook-step):active:not(:disabled) { background: var(--ps-chip); }
+:is(.ps-link-btn, .ps-nip-open, .ps-aisle-open, .ps-with-btn button):active:not(:disabled) { opacity: .6; }
+.ps-menu-item:disabled { cursor: progress; }
+
+.ps-spin { flex-shrink: 0; animation: ps-spin .7s linear infinite; }
+@keyframes ps-spin { to { transform: rotate(360deg); } }
+@keyframes ps-breathe { 50% { opacity: .4; } }
+.ps-done { flex-shrink: 0; animation: ps-done .2s var(--ps-ease); }
+@keyframes ps-done { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+
+/* Going to another tab. Only opacity, so nothing in it moves. */
+.ps-tab-in { animation: ps-fade .18s ease-out; }
+
 /* ── Popping in ── */
 .ps-in { animation: ps-in .28s ease-out backwards; }
 @keyframes ps-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .curl-l, .curl-r, .ps-tremble, .ps-in { animation: none; }
+  .curl-l, .curl-r, .ps-tremble, .ps-in, .ps-done, .ps-tab-in { animation: none; }
+  .ps-spin { animation: ps-breathe 1.6s ease-in-out infinite; } /* work still shows */
+  :is(button, a, .ps-meal) { scale: none !important; }
   .ps-tub-food.is-filling { animation: none; }
   .ps-tub-food, .ps-dial-band, .ps-dial-hand, .ps-dish-food, .ps-apron-cloth, .ps-label { transition: none; }
 }
@@ -751,6 +775,7 @@ button.ps-setup-step:disabled { cursor: default; }
 .ps-toasts { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; font-family: var(--ps-body); }
 .ps-toast { display: flex; align-items: center; gap: 10px; box-sizing: border-box; max-width: 440px; width: 100%; padding: 6px 6px 6px 16px; border-radius: 14px; background: var(--ps-toast); color: #fff; box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #93c5f0; pointer-events: auto; animation: ps-in .25s ease-out; }
 .ps-toast p { flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
+.ps-toast .ps-toast-act { flex-shrink: 0; width: auto; padding: 0 12px; background: rgba(255, 255, 255, .14); font: 700 15px/20px var(--ps-body); }
 .ps-toast button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; cursor: pointer; }
 .ps-toast.is-success { box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #5fd397; }
 .ps-toast.is-warning { box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #f2c521; }

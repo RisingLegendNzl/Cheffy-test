@@ -6,6 +6,7 @@
 import React, { useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../prep/pieces.jsx';
+import { Button } from '../../prep/Button.jsx';
 
 const VoiceCookingButton = ({ meal }) => {
   const [Page, setPage] = useState(null);
@@ -28,10 +29,10 @@ const VoiceCookingButton = ({ meal }) => {
 
   return (
     <>
-      <button type="button" className="ps-btn is-red is-wide" onClick={handleOpen} disabled={state === 'loading'}>
+      <Button className="is-red is-wide" onClick={handleOpen} busy={state === 'loading'} busyLabel="Opening…">
         <Icon name="mic" size={22} strokeWidth={2.6} />
-        {state === 'loading' ? 'Opening…' : 'Cook Hands-Free'}
-      </button>
+        Cook Hands-Free
+      </Button>
       {state === 'failed' && <p className="ps-note is-bad" role="alert">Hands-free cooking couldn't be loaded. Check your connection, refresh Cheffy and try again.</p>}
       {state === 'open' && createPortal(<Page meal={meal} onClose={handleClose} />, document.body)}
     </>

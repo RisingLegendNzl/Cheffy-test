@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { Cheffy } from '../prep/brand';
 import { Tape } from '../prep/pieces';
 import { Field } from '../prep/form';
+import { Button } from '../prep/Button';
 
 const NewUserProfileGate = ({ formData, onChange, onComplete, saving = false }) => {
     const [error, setError] = useState('');
@@ -34,7 +35,7 @@ const NewUserProfileGate = ({ formData, onChange, onComplete, saving = false }) 
                     <Field label="Your name" error={error}>
                         {(box) => <input {...box} type="text" name="name" value={formData?.name || ''} onChange={handleNameChange} placeholder="Enter your name" autoFocus autoComplete="given-name" />}
                     </Field>
-                    <button type="submit" className="ps-btn is-red is-wide" disabled={saving}>{saving ? 'Setting up…' : "Let's Get Started"}</button>
+                    <Button type="submit" className="is-red is-wide" busy={saving} busyLabel="Setting up…">Let's Get Started</Button>
                 </form>
             </div>
         </div>

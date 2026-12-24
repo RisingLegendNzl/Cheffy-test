@@ -6,6 +6,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { OptionCard, Segment } from '../prep/form';
 import { Sheet } from '../prep/Sheet';
 import ShopConnections from './ShopConnections';
+import { Button, useAction } from '../prep/Button';
 
 // --- AI Model definitions ---
 const AI_MODELS = [
@@ -38,7 +39,9 @@ const AI_MODELS = [
 const SettingsPanel = ({
   isOpen,
   onClose,
-  onClearData,
+  onClearDevice,
+  hasUnsavedPlan = false,
+  isMakingPlan = false,
   // Measurement units
   measurementUnits = 'metric',
   onMeasurementUnitsChange,
@@ -54,13 +57,16 @@ const SettingsPanel = ({
   onModelChange = () => {},
 }) => {
   const { theme, setTheme } = useTheme();
+  const clear = useAction(async () => {
+    await onClearDevice?.();
+    onClose();
+  });
 
   if (!isOpen) return null;
 
-  const handleClearAllData = () => {
-    console.log('Attempting to clear all data.');
-    if (onClearData) onClearData();
-    onClose();
+  const handleClear = () => {
+    const lost = hasUnsavedPlan ? "The plan on screen isn't saved to your account, so it will be gone for good." : 'Your saved plans and profile stay in your account.';
+    if (window.confirm(`Take the plan and your answers off this device? ${lost}`)) clear.run();
   };
 
   const logs = [
@@ -118,8 +124,9 @@ const SettingsPanel = ({
         </section>
 
         <section>
-          <h3 className="ps-legend">Data</h3>
-          <button type="button" className="ps-btn is-danger is-wide" onClick={handleClearAllData}><Trash2 size={18} />Clear All Data</button>
+          <h3 className="ps-legend">This device</h3>
+          <p className="ps-field-hint" style={{ marginTop: 0 }}>{isMakingPlan ? "Your plan is still being made. You can clear this device when it's ready." : 'Takes the plan and your answers off this device. Saved plans and your profile stay in your account.'}</p>
+          <Button className="is-danger is-wide" onClick={handleClear} disabled={isMakingPlan} busy={clear.busy} busyLabel="Clearing…"><Trash2 size={18} />Clear this device</Button>
         </section>
 
         <p className="ps-menu-version">Cheffy {APP_CONFIG.version}</p>

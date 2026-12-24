@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { Cheffy } from '../prep/brand';
 import { Field } from '../prep/form';
 import { Sheet } from '../prep/Sheet';
+import { Button } from '../prep/Button';
 
 /**
  * Authentication Modal Component
@@ -124,9 +125,7 @@ const AuthModal = ({ isOpen, onClose, onSignUp, onSignIn, loading = false }) => 
 
         {errors.form && <p className="ps-note is-bad" role="alert">{errors.form}</p>}
 
-        <button type="submit" className="ps-btn is-red is-wide" disabled={loading}>
-          {loading ? (isSignUp ? 'Creating account…' : 'Signing in…') : (isSignUp ? 'Start Free Trial' : 'Sign In')}
-        </button>
+        <Button type="submit" className="is-red is-wide" busy={loading} busyLabel={isSignUp ? 'Creating account…' : 'Signing in…'}>{isSignUp ? 'Start Free Trial' : 'Sign In'}</Button>
 
         <p className="ps-auth-swap">
           {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}

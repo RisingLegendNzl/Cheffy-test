@@ -419,6 +419,7 @@ setShowProductMatchTrace={logic.setShowProductMatchTrace || (() => {})}
                     handleDownloadLogs={logic.handleDownloadLogs}
                     onToggleMealEaten={logic.onToggleMealEaten}
                     handleRefresh={logic.handleRefresh}
+                    handleClearDevice={logic.handleClearDevice}
                     handleEditProfile={handleEditProfile}
                     handleSignOut={handleSignOut}
                     showToast={logic.showToast}

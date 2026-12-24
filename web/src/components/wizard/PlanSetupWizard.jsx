@@ -1,6 +1,5 @@
 // web/src/components/wizard/PlanSetupWizard.jsx
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { RefreshCw } from 'lucide-react';
 
 // Wizard internals
 import { WIZARD_STEPS } from './wizardSteps';
@@ -13,6 +12,7 @@ import FitnessGoalsStep from './FitnessGoalsStep';
 import MealPreferencesStep from './MealPreferencesStep';
 import MealInspirationStep from './MealInspirationStep';
 import ReviewStep from './ReviewStep';
+import { Button } from '../../prep/Button';
 
 /**
  * PlanSetupWizard
@@ -237,9 +237,7 @@ const PlanSetupWizard = ({
         <div className="ps-setup-foot">
           {!isFirstStep && <button type="button" className="ps-btn is-plain" onClick={goBack} disabled={isAnimating}>Back</button>}
           {isLastStep ? (
-            <button type="submit" className="ps-btn is-red" disabled={blocked}>
-              {loading ? <><RefreshCw size={18} className="animate-spin" />Making your plan…</> : 'Generate Plan'}
-            </button>
+            <Button type="submit" className="is-red" disabled={blocked} busy={loading} busyLabel="Making your plan…">Generate Plan</Button>
           ) : (
             <button type="button" className="ps-btn" onClick={goForward} disabled={!canProceed || isAnimating}>Continue<Icon name="go" size={18} strokeWidth={2.8} /></button>
           )}

@@ -8,6 +8,7 @@ import { User, Settings, LogOut, Bookmark } from 'lucide-react';
 import { Z_INDEX, APP_CONFIG } from '../constants';
 import { LogoLabel } from '../prep/brand';
 import { Snap } from '../prep/pieces';
+import { Spinner } from '../prep/Button';
 
 const TABS = [
   { id: 'profile', label: 'Summary' },
@@ -33,6 +34,7 @@ const Header = ({
 }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   const headerRef = useRef(null);
 
   useEffect(() => {
@@ -66,6 +68,12 @@ const Header = ({
     if (userId && userId.startsWith('local_')) return 'Local User';
     return userId || 'User';
   })();
+
+  // Signing out waits for a plan that's still being saved, so the menu stays open and says so
+  const signOut = async () => {
+    setIsLeaving(true);
+    try { await onSignOut?.(); } finally { setIsLeaving(false); setIsMenuOpen(false); }
+  };
 
   const choose = (action) => () => {
     setIsMenuOpen(false);
@@ -127,7 +135,7 @@ const Header = ({
             <button type="button" className="ps-menu-item" onClick={choose(onOpenSavedPlans)}><Bookmark size={20} />My Saved Plans</button>
             <button type="button" className="ps-menu-item" onClick={choose(onOpenSettings)}><Settings size={20} />Settings</button>
             {userId && (
-              <button type="button" className="ps-menu-item is-out" onClick={choose(onSignOut)}><LogOut size={20} />Sign Out</button>
+              <button type="button" className="ps-menu-item is-out" onClick={signOut} disabled={isLeaving} aria-busy={isLeaving || undefined}>{isLeaving ? <><Spinner size={20} />Signing out…</> : <><LogOut size={20} />Sign Out</>}</button>
             )}
             <p className="ps-menu-version">Version {APP_CONFIG.version}</p>
           </div>

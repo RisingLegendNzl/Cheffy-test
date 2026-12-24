@@ -66,6 +66,14 @@ const CATEGORY_ICONS = {
  * Receives all data and handlers via props
  * Renders the main application UI
  */
+/** Fades a tab in when you go to it, but not the first one: that would only make Cheffy look slower to open. */
+let hasShownTab = false;
+const TabFade = ({ children }) => {
+    const [isFading] = useState(hasShownTab);
+    useEffect(() => { hasShownTab = true; }, []);
+    return <div className={isFading ? 'ps-tab-in' : undefined}>{children}</div>;
+};
+
 const MainApp = ({
     // User & Auth
     userId,
@@ -160,6 +168,7 @@ const MainApp = ({
     handleDownloadLogs,
     onToggleMealEaten,
     handleRefresh,
+    handleClearDevice,
     handleEditProfile,
     handleSignOut,
     showToast,
@@ -392,7 +401,7 @@ const handleEditProfileClean = useCallback(() => {
                         ) : hasInvalidMeals ? (
                             <PlanCalculationErrorPanel />
                         ) : (
-                            <>
+                            <TabFade key={contentView}>
                                 {error && (
                                     <div className="ps-screen" style={{ marginBottom: 16 }}>
                                         <div className="ps-note is-bad" role="alert">
@@ -425,7 +434,7 @@ const handleEditProfileClean = useCallback(() => {
                                 {(contentView === 'meals' || contentView === 'ingredients') && (!results || Object.keys(results).length === 0) && (
                                     <EmptyTabState tab={contentView} onStart={() => setIsMenuOpen(true)} />
                                 )}
-                            </>
+                            </TabFade>
                         )}
                     </main>
                 </div>
@@ -452,9 +461,9 @@ const handleEditProfileClean = useCallback(() => {
             <SettingsPanel
                 isOpen={isSettingsOpen}
                 onClose={() => setIsSettingsOpen(false)}
-                onClearData={() => {
-                    showToast('All data cleared', 'success');
-                }}
+                onClearDevice={handleClearDevice}
+                hasUnsavedPlan={mealPlan?.length > 0 && !activePlanId}
+                isMakingPlan={loading}
                 onEditProfile={handleEditProfileClean}
                 showOrchestratorLogs={showOrchestratorLogs}
                 onToggleOrchestratorLogs={setShowOrchestratorLogs}

@@ -204,6 +204,11 @@ export function getCachedMeta() {
     return readStorage(localStorage, KEYS.PLAN_META, null);
 }
 
+/** Remembers that this device was cleared, so the plan that's open in the account doesn't come straight back. */
+export function markCleared() {
+    writeStorage(localStorage, KEYS.PLAN_META, { savedAt: new Date().toISOString(), planId: null, planName: null, isCleared: true });
+}
+
 /**
  * Clear cached plan data from localStorage.
  */

@@ -7,6 +7,7 @@ import { Trash2, Pencil, Check, X } from 'lucide-react';
 import { Cheffy } from '../prep/brand';
 import { DAYS } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
+import { Button } from '../prep/Button';
 
 const SavedPlansModal = ({
     isOpen,
@@ -21,21 +22,17 @@ const SavedPlansModal = ({
     loadingPlan
 }) => {
     const [loadingId, setLoadingId] = useState(null);
-    const [deletingPlanId, setDeletingPlanId] = useState(null);
     const [renamingPlanId, setRenamingPlanId] = useState(null);
     const [renameValue, setRenameValue] = useState('');
     const [renameError, setRenameError] = useState('');
-    const [renameSaving, setRenameSaving] = useState(false);
     const renameInputRef = useRef(null);
 
     // ── Clean state reset when modal closes ──
     useEffect(() => {
         if (!isOpen) {
-            setDeletingPlanId(null);
             setRenamingPlanId(null);
             setRenameValue('');
             setRenameError('');
-            setRenameSaving(false);
         }
     }, [isOpen]);
 
@@ -50,13 +47,9 @@ const SavedPlansModal = ({
         }
     };
 
-    const handleDeleteClick = async (planId) => {
-        if (!window.confirm('Are you sure you want to delete this plan?')) {
-            return;
-        }
-        setDeletingPlanId(planId);
-        await onDeletePlan(planId);
-        setDeletingPlanId(null);
+    // Gone from the list straight away. It comes back with a message when that didn't work: see usePlanPersistence.js
+    const handleDeleteClick = (planId) => {
+        if (window.confirm('Are you sure you want to delete this plan?')) onDeletePlan(planId);
     };
 
     // ── Rename handlers ──
@@ -73,28 +66,14 @@ const SavedPlansModal = ({
         setRenameError('');
     };
 
-    const confirmRename = async () => {
-        const trimmed = renameValue.trim();
-        if (!trimmed) {
+    const confirmRename = () => {
+        if (!renameValue.trim()) {
             setRenameError('Name cannot be empty.');
             renameInputRef.current?.focus();
             return;
         }
-        if (renameSaving) return;
-
-        setRenameSaving(true);
-        try {
-            if (onRenamePlan) {
-                await onRenamePlan(renamingPlanId, trimmed);
-            }
-            setRenamingPlanId(null);
-            setRenameValue('');
-            setRenameError('');
-        } catch {
-            setRenameError('Failed to rename. Try again.');
-        } finally {
-            setRenameSaving(false);
-        }
+        onRenamePlan?.(renamingPlanId, renameValue);
+        cancelRename();
     };
 
     const handleRenameKeyDown = (e) => {
@@ -107,9 +86,7 @@ const SavedPlansModal = ({
         }
     };
 
-    const isDeleting = deletingPlanId !== null;
-
-    const busy = loadingPlan || isDeleting;
+    const busy = loadingPlan;
 
     return (
         <Sheet label="My saved plans" onClose={onClose} title={<h2 className="ps-sheet-title">My Saved Plans</h2>}>
@@ -149,10 +126,9 @@ const SavedPlansModal = ({
                                             value={renameValue}
                                             onChange={(e) => { setRenameValue(e.target.value); setRenameError(''); }}
                                             onKeyDown={handleRenameKeyDown}
-                                            disabled={renameSaving}
                                         />
-                                        <button type="button" className="ps-step-btn" aria-label="Save name" onClick={confirmRename} disabled={renameSaving}><Check size={20} /></button>
-                                        <button type="button" className="ps-step-btn" aria-label="Cancel" onClick={cancelRename} disabled={renameSaving}><X size={20} /></button>
+                                        <button type="button" className="ps-step-btn" aria-label="Save name" onClick={confirmRename}><Check size={20} /></button>
+                                        <button type="button" className="ps-step-btn" aria-label="Cancel" onClick={cancelRename}><X size={20} /></button>
                                     </div>
                                     {renameError && <p className="ps-field-error" role="alert">{renameError}</p>}
                                 </li>
@@ -183,9 +159,7 @@ const SavedPlansModal = ({
                                         {Array.from({ length: Math.min(7, days) }, (_, i) => <span key={i} className="ps-day-dot is-mini" data-day={DAYS[i]} />)}
                                     </div>
                                 )}
-                                <button type="button" className={`ps-btn is-wide ${isActive ? 'is-plain' : ''}`} aria-label={`Load plan ${name}`} onClick={() => handleLoadClick(plan.planId)} disabled={busy}>
-                                    {loadingId === plan.planId ? 'Loading…' : 'Load plan'}
-                                </button>
+                                <Button className={`is-wide ${isActive ? 'is-plain' : ''}`} aria-label={`Load plan ${name}`} onClick={() => handleLoadClick(plan.planId)} disabled={busy} busy={loadingId === plan.planId} busyLabel="Loading…">Load plan</Button>
                             </li>
                         );
                     })}

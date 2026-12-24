@@ -8,6 +8,7 @@ import { Cheffy } from '../prep/brand';
 import { Tape } from '../prep/pieces';
 import { Field } from '../prep/form';
 import { useScrollLock } from '../prep/Sheet';
+import { Button } from '../prep/Button';
 
 const SuccessModal = ({
     isVisible,
@@ -109,9 +110,7 @@ const SuccessModal = ({
                     </Field>
                 </div>
 
-                <button type="button" className="ps-btn is-red is-wide" onClick={handleViewPlan} disabled={!isNameValid || isSubmitting}>
-                    {isSubmitting ? 'Saving…' : 'View My Plan'}
-                </button>
+                <Button className="is-red is-wide" onClick={handleViewPlan} disabled={!isNameValid} busy={isSubmitting} busyLabel="Saving…">View My Plan</Button>
             </div>
         </div>
     );

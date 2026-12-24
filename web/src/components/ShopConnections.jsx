@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { shortDay } from '../helpers/dates';
+import { Button } from '../prep/Button';
 
 const ENDPOINT = '/api/price-search';
 const STORES = {
@@ -60,7 +61,7 @@ const Store = ({ connection, busy, failed, onCheck }) => {
       <About {...connection} />
       {failed && <p className="ps-field-hint" role="alert">That didn't work. Please try again.</p>}
       <div className="ps-product-acts">
-        <button type="button" className={`ps-btn ${state === 'ready' ? 'is-plain' : ''}`} disabled={busy} onClick={onCheck}><RefreshCw size={17} />{state === 'unknown' ? 'Check connection' : 'Check again'}</button>
+        <Button className={state === 'ready' ? 'is-plain' : ''} busy={busy} busyLabel="Checking…" onClick={onCheck}><RefreshCw size={17} />{state === 'unknown' ? 'Check connection' : 'Check again'}</Button>
         {isOff && <a className="ps-btn is-plain" href={STORES[store].page} target="_blank" rel="noopener noreferrer">RapidAPI<ExternalLink size={16} /></a>}
       </div>
     </div>

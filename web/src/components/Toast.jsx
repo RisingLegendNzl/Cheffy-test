@@ -8,7 +8,7 @@ import { Icon } from '../prep/pieces';
  * Shows success, error, warning, or info messages
  * Auto-dismisses after a set duration
  */
-const Toast = ({ message, type = 'info', duration = 3000, onClose }) => {
+const Toast = ({ message, type = 'info', duration = 3000, action, onClose }) => {
   useEffect(() => {
     if (duration && duration > 0) {
       const timer = setTimeout(() => {
@@ -22,6 +22,7 @@ const Toast = ({ message, type = 'info', duration = 3000, onClose }) => {
   return (
     <div className={`ps-toast is-${type}`} role={type === 'error' ? 'alert' : 'status'}>
       <p>{message}</p>
+      {action && <button type="button" className="ps-toast-act" onClick={() => { onClose && onClose(); action.run(); }}>{action.label}</button>}
       <button type="button" onClick={onClose} aria-label="Close"><Icon name="close" size={18} strokeWidth={2.8} /></button>
     </div>
   );
@@ -45,6 +46,7 @@ export const ToastContainer = ({ toasts, onRemoveToast, isAboveLogs = false }) =
           message={toast.message}
           type={toast.type}
           duration={toast.duration}
+          action={toast.action}
           onClose={() => onRemoveToast(toast.id)}
         />
       ))}

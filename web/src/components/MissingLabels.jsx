@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
 import { missingLabels, withoutNumbers } from '../helpers/nutrition';
+import { Button } from '../prep/Button';
 
 const MOST_NAMES = 6;
 /** "Udon noodles, sesame oil and 3 more" */
@@ -36,7 +37,7 @@ export const MissingLabels = ({ results, onReadLabel }) => {
           Cheffy's own, so your totals can be off.
           {onReadLabel && (
             <div>
-              <button type="button" className="ps-btn is-plain" onClick={readAll} disabled={busy}>{busy ? `Reading ${missing.length} more…` : failed ? 'Try again' : 'Read them now'}</button>
+              <Button className="is-plain" onClick={readAll} busy={busy} busyLabel={`Reading ${missing.length} more…`}>{failed ? 'Try again' : 'Read them now'}</Button>
             </div>
           )}
           {failed && !busy && <p>The store isn't answering yet. Try again in a few minutes.</p>}
