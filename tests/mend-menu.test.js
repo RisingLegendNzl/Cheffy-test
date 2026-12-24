@@ -99,6 +99,13 @@ test('a spare is for the meal it was thought of for: a breakfast only for a brea
   const { spares } = tidyWeek({ menu: [['Porridge']], foods: [food('eggs', 'protein')], spares: [{ meal: 'breakfast', dish: 'Eggs', made_of: ['eggs'] }, { meal: 'Lunch or dinner', dish: 'Omelette', made_of: ['eggs'] }, { meal: 7, dish: 'Frittata', made_of: ['eggs'] }] }, { days: 1, meals: 3 });
   assert.deepEqual(spares.map(({ meal }) => meal), ['Breakfast', 'Lunch', undefined]);
 });
+test('what takes a dish\'s place is one there\'s enough for, and rather one with what they asked for', () => {
+  const [chicken, beans, trout] = [dish('Paprika Chicken', ['chicken thighs']), dish('Bean Stew', ['beans']), dish('Trout Rice', ['trout'])], foods = [...listed, food('beans', 'protein'), { ...food('trout', 'protein'), asked: true }];
+  const ask = { menu: [[OATS, RICE, ROAST], [OATS, CURRY, SALMON]], spares: [chicken, beans], listed: foods, nameFor: without('salmon fillets') }, instead = (more) => mendMenu({ ...ask, ...more }).menu[1][2].name;
+  assert.equal(instead({}), 'Paprika Chicken');
+  assert.equal(instead({ portionsOf: (name) => (name === 'chicken thighs' ? 2 : 5) }), 'Bean Stew'); // the chicken is for the two dishes that have it
+  assert.equal(instead({ spares: [chicken, beans, trout], portionsOf: () => 5 }), 'Trout Rice');
+});
 test('two dishes with the same main food aren\'t on one day if that can be helped', () => {
   const ask = { menu: [[OATS, RICE, SALMON]], listed, nameFor: without('salmon fillets'), spares: [dish('Paprika Chicken', ['chicken thighs']), CURRY] };
   assert.equal(mendMenu(ask).menu[0][2].name, 'Chickpea Curry');
@@ -132,7 +139,18 @@ test('a plan that can\'t pay for a dish has another one instead, whole, and all 
 test('a dish they asked for is made, whatever it costs', async () => {
   const { asked } = openKitchen({ menu: WEEK, spares: [SPARE], cook });
   await makePlan({ costPriority: 'Extreme Budget', days: '3', cuisine: 'salmon' });
-  assert.match(dayAsked(asked, 1), /- Dinner \(intermediate\): Teriyaki Salmon with Broccoli, made of salmon fillets/);
+  // With all that belongs in it, not only the salmon
+  assert.match(dayAsked(asked, 1), /- Dinner \(intermediate\): Teriyaki Salmon with Broccoli, made of salmon fillets \+ jasmine rice \+ broccoli, with soy sauce, /);
+});
+test('and it isn\'t forced on the other days', async () => {
+  const paste = ['red curry paste', 'flavour', 50, [3]], CURRIES = [['Coles Red Curry Paste', '220g', 3.5, [118, 3, 6, 10]]];
+  const menu = [WEEK[0], WEEK[1], [PORRIDGE, WEEK[2][1], says('Red Chicken Curry', ['chicken breast', 'jasmine rice'], ['red curry paste', 'garlic'])]];
+  const { asked } = openKitchen({ menu, extra: CURRIES, list: [...LIST, { key: paste[0], role: paste[1], amount: paste[2], days: paste[3], pack: 220, price: 3.5 }], cook });
+  const plan = await makePlan({ days: '3', cuisine: 'red curry, and salmon' }), forced = (day) => (/They asked for (.*?), so each/.exec(dayAsked(asked, day))?.[1] || '').split(', ').filter(Boolean);
+  for (const day of [1, 2, 3]) { const dishes = dayAsked(asked, day).split('The dishes they chose.')[1]; for (const name of forced(day)) assert.ok(dishes.includes(name), `day ${day} has no dish for ${name}: ${dishes}`); }
+  assert.ok(forced(1).includes('salmon fillets') && forced(3).includes('red curry paste') && forced(2).length === 0, JSON.stringify([1, 2, 3].map(forced)));
+  assert.match(dayAsked(asked, 3), /- Dinner \(intermediate\): Red Chicken Curry, made of chicken breast \+ jasmine rice \+ red curry paste/);
+  assert.ok(plan.budget.asked.includes('red curry paste') && plan.budget.asked.includes('salmon fillets'));
 });
 test('an answer without spares or what dishes are made of still gives a plan', async () => {
   const { asked } = openKitchen({ menu: WEEK.map((day) => day.map(({ dish: name }) => name)), cook });

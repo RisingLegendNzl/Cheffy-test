@@ -20,6 +20,8 @@ const AGAIN = 1;        // it's in the plan already, for every time that it is
 const SAME_FOOD = 1.5;  // another meal that day has the same main food
 const NEXT_DAY = 0.5;   // it's there the day before or after
 const OTHER_MEAL = 0.2; // it's a lunch that becomes a dinner, or the other way round
+const USED_UP = 1;      // its main food is for the dishes that have it already
+const ASKED = -0.8;     // and in favour of one: they asked for its main food, and there's more of that
 const NOTHING = { name: '', needs: [], taste: [] };
 
 const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack']; // in the order a day's dishes are in. A second snack comes after those.
@@ -31,18 +33,19 @@ const once = (names) => [...new Set(names.filter(Boolean))];
  * @param {{ name: string, needs: string[], taste: string[] }[][]} ask.menu - Each day's dishes, from tidyWeek() in utils/week-list.js.
  *   needs: the foods on the list that a dish can't do without, what it's about first. Without any it's never spoiled.
  * @param {object[]} [ask.spares] - More dishes, the same way. meal: which one it was thought of for, one of MEALS. A lunch can also be a dinner.
- * @param {{ key: string, role: string, days: number[] }[]} ask.listed - The list
+ * @param {{ key: string, role: string, days: number[], asked?: boolean }[]} ask.listed - The list
  * @param {(name: string) => string|null} ask.nameFor - What a food on the list is in the shop: itself, what's there instead, or nothing
  * @param {number[]} [ask.most] - See REPEATS
+ * @param {(name: string) => number} [ask.portionsOf] - For how many dishes there's enough of a food in the shop
  * @returns {{ menu: object[][], days: Map<string, number[]>, needed: Map<string, number[]>, changes: { day: number, from: string, to: string }[] }}
  *   menu: with the names of what's in the shop. A dish without a name is for the AI to think of. days: when each food is used now.
  *   needed: the days with a dish that's about it, twice when there are two.
  */
-function mendMenu({ menu, spares = [], listed, nameFor, most: [breakfasts, mains] = REPEATS }) {
-  const roles = new Map(listed.map(({ key, role }) => [key, role]));
+function mendMenu({ menu, spares = [], listed, nameFor, most: [breakfasts, mains] = REPEATS, portionsOf = () => Infinity }) {
+  const roles = new Map(listed.map(({ key, role }) => [key, role])), asked = new Set(listed.filter((food) => food.asked).map(({ key }) => nameFor(key)));
   const look = (dish) => {
     const parts = dish.needs.map((need, at) => ({ name: nameFor(need), makesIt: makesIt(roles.get(need), at) }));
-    return { made: { ...dish, needs: once(parts.map(({ name }) => name)), taste: once(dish.taste.map(nameFor)) }, isGone: parts.length > 0 && !parts[0].name, isWhole: parts.every((part) => part.name || !part.makesIt) };
+    return { made: { ...dish, needs: once(parts.map(({ name }) => name)), taste: once(dish.taste.map(nameFor)) }, isGone: parts.length > 0 && !parts[0].name, isWhole: parts.every((part) => part.name || !part.makesIt) || parts.some(({ name }) => asked.has(name)) }; // a dish they asked for stays, however it has to be made
   };
   const looked = menu.map((dishes) => dishes.map(look)), next = looked.map((dishes) => dishes.map(({ made, isWhole }) => (isWhole ? made : null)));
 
@@ -53,8 +56,9 @@ function mendMenu({ menu, spares = [], listed, nameFor, most: [breakfasts, mains
   for (const { made: { meal, ...dish }, isWhole } of spares.map(look)) if (isWhole && !pool.has(dish.name)) pool.set(dish.name, { dish, kind: meal ? kindAt(MEALS.indexOf(meal)) : 'main', at: meal ? MEALS.indexOf(meal) : null, uses: 0 });
 
   const against = ({ dish, at: meant, uses }, d, at) => {
-    const isOn = (day) => next[day]?.some((one) => one?.name === dish.name), others = next[d].filter(Boolean);
-    return uses * AGAIN + (others.some(({ needs }) => needs[0] === dish.needs[0]) ? SAME_FOOD : 0) + (isOn(d - 1) || isOn(d + 1) ? NEXT_DAY : 0) + (meant !== null && meant !== at ? OTHER_MEAL : 0);
+    const isOn = (day) => next[day]?.some((one) => one?.name === dish.name), others = next[d].filter(Boolean), [main] = dish.needs;
+    const left = portionsOf(main) - next.flat().filter((one) => one?.needs.includes(main)).length;
+    return uses * AGAIN + (others.some(({ needs }) => needs[0] === main) ? SAME_FOOD : 0) + (isOn(d - 1) || isOn(d + 1) ? NEXT_DAY : 0) + (meant !== null && meant !== at ? OTHER_MEAL : 0) + (left < 1 ? USED_UP : asked.has(main) ? ASKED : 0);
   };
   const changes = [];
   const often = (kind) => (kind === 'main' ? mains : breakfasts > 1 ? Infinity : 1);

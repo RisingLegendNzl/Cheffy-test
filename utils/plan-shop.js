@@ -204,6 +204,7 @@ async function fillShop({ listed, menu = [], spares = [], days, size, targets, m
   const partsOf = ({ name: dish, needs = [], taste = [] }, at) => ({
     id: dish, kind: kindAt(at), weight: COUNTS[Math.min(at, COUNTS.length - 1)],
     needs: needs.map((name, i) => ({ key: keyFor(name), makesIt: makesIt(roles.get(name), i), isNamed: isNamedAfter(dish, name) })),
+    isAsked: needs.some((name) => { const food = choices.find(({ key }) => key === keyFor(name)); return food?.asked && !food.focus; }), // the focus of a menu is in more dishes than one
     tastes: taste.map(keyFor), named: taste.filter((name) => isNamedAfter(dish, name)).map(keyFor), fewest: fewestFor(MEALS[Math.min(at, MEALS.length - 1)], levelOf(levels, MEALS[Math.min(at, MEALS.length - 1)])),
   });
   let most = forDishes; // what the shop may cost for the sake of the dishes
@@ -244,18 +245,18 @@ async function fillShop({ listed, menu = [], spares = [], days, size, targets, m
   /** The shop for a menu, and the menu that can be made from it. on: the days each food is for */
   const shopFor = async (dishes, { others = [], among = choices, on }) => {
     const chosen = await settleOn({ foods: among, dishes: [...dishes.flatMap((day) => day.map(partsOf)), ...others.map((dish) => ({ ...partsOf(dish, MEALS.indexOf(dish.meal || 'Dinner')), isSpare: true }))].filter(({ needs }) => needs.length > 0) });
-    const there = new Set(chosen.foods.map(({ key }) => choices.find((food) => food.key === key).name));
-    return { chosen, mended: mendMenu({ menu: dishes, spares: others, listed: on, nameFor: (name) => (there.has(nowIs(name)) ? nowIs(name) : null), most: size.repeats }) };
+    const there = new Map(chosen.foods.map(({ key, amount }) => { const food = choices.find((one) => one.key === key); return [food.name, food.portion > 0 ? Math.round(stepFor(food.steps, amount).upTo / (PROPER * food.portion)) : Infinity]; }));
+    return { chosen, mended: mendMenu({ menu: dishes, spares: others, listed: on, nameFor: (name) => (there.has(nowIs(name)) ? nowIs(name) : null), most: size.repeats, portionsOf: (name) => there.get(name) ?? 0 }) };
   };
   // Whole packs for a day or two cost more than their share of the budget, whatever's left out. Then the dishes needn't suffer for it as well.
   let least = menu.length > 0 && leastOf();
   if (least?.met && least.cost > most) most = least.cost * WHOLE_PACKS;
-  const plain = menu.map((day) => day.map((dish) => ({ needs: [], ...dish }))), asListed = [...roles].map(([key, role]) => ({ key, role, days: (listed.find((food) => food.key === key) || foods.find((food) => food.name === key)).days }));
+  const plain = menu.map((day) => day.map((dish) => ({ needs: [], ...dish }))), asListed = [...roles].map(([key, role]) => { const { days: on, asked, focus } = listed.find((food) => food.key === key) || foods.find((food) => food.name === key); return { key, role, days: on, asked: asked && !focus }; });
   let { chosen, mended } = await shopFor(plain, { others: spares, on: asListed }), { changes } = mended;
   if (changes.length > 0) {
     // A dish that lost what it's made of has made room for another one. So once more, for enough of what that needs.
     const { days: on } = mended, isIn = new Set(chosen.foods.map(({ key }) => key));
-    ({ chosen, mended } = await shopFor(mended.menu, { among: choices.filter(({ key }) => isIn.has(key)), on: [...on].map(([key, days]) => ({ key, role: roles.get(key), days })) }));
+    ({ chosen, mended } = await shopFor(mended.menu, { among: choices.filter(({ key }) => isIn.has(key)), on: [...on].map(([key, days]) => ({ key, role: roles.get(key), days, asked: asListed.find((food) => food.key === key)?.asked })) }));
     changes = [...changes, ...mended.changes];
   }
   if (!least || choices.some(({ turnedDown }) => turnedDown)) least = leastOf(); // with other products it can be another one
@@ -292,7 +293,9 @@ function foodsPerDay(foods, { days, targets }) {
   const parts = shareOut({ foods: foods.map(({ key, role, per, amount, there, days: on, leastADay, mostADay, portion, needed = [], fresh }) => ({
     key, role, per, amount, there, days: role === 'flavour' && !fresh ? every : on, least: leastADay, most: mostADay, needed, proper: Math.min(PROPER * (portion || 0), there / Math.max(1, needed.length)),
   })), goal, days });
-  return parts.map((part) => part.map(({ key, amount }) => { const { name, role, unit, asked, staple, table } = known.get(key), good = goodFor(table?.micros, amount); return { key, name, role, amount, unit, ...(asked && { asked }), ...(staple && role !== 'flavour' && { staple }), ...(good.length > 0 && { good }) }; }));
+  // What they asked for has to be in a meal on the days with a dish for it. Where it's only there to reach the targets it's a food like any other.
+  const first = (key) => parts.findIndex((part) => part.some((one) => one.key === key)) + 1, isAsked = ({ key, asked, days: on }, day) => asked && (on.length > 0 ? on.includes(day) : first(key) === day);
+  return parts.map((part, i) => part.map(({ key, amount }) => { const { name, role, unit, staple, table } = known.get(key), good = goodFor(table?.micros, amount); return { key, name, role, amount, unit, ...(isAsked(known.get(key), i + 1) && { asked: true }), ...(staple && role !== 'flavour' && { staple }), ...(good.length > 0 && { good }) }; }));
 }
 
 module.exports = { fillShop, foodsPerDay, stepsWith, stepFor, whyNot };

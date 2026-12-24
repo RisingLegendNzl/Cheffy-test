@@ -23,7 +23,9 @@ const SAID = [
     |strawberry|blueberry|raspberry|blackberry|cranberry|avocado|spinach|kale|broccoli|broccolini|cauliflower|carrot|cucumber|zucchini|pumpkin|eggplant|mushroom|cabbage|lettuce|rocket|celery|asparagus|corn|pea
     |beetroot|leek|onion|garlic|ginger|sweet potato|green bean|black bean|kidney bean|edamame|chickpea|lentil|tofu|tempeh|chicken|turkey|duck|lamb|pork|bacon|ham|chorizo|prosciutto|prawn|salmon|tuna
     |barramundi|sardine|quinoa|couscous|barley|rice|almond|cashew|walnut|pecan|pistachio|hazelnut|peanut|tahini|sesame|honey|chocolate|cinnamon|vanilla|coconut|feta|halloumi|ricotta|mozzarella|parmesan
-    |hummus|pesto|basil|coriander|parsley|mint|dill|olive|miso|teriyaki|curry`.split('|').map((word) => [word.trim()]),
+    |basil|coriander|parsley|mint|dill|olive|miso`.split('|').map((word) => [word.trim()]),
+  // These can be made from scratch
+  ['teriyaki', 'teriyaki|soy sauce|tamari|kecap manis'], ['curry', 'curry|garam masala|turmeric|tikka|korma|laksa|massaman|vindaloo|rendang', 'curr(?:y|ies)|curried'], ['pesto', 'pesto|basil'], ['hummus', 'hummus|tahini'], ['satay', 'satay|peanuts?(?: butter)?'],
   ['cherry', 'cherr(?:y|ies)', 'cherr(?:y|ies)(?! tomato)'], ['egg', 'eggs?', 'eggs?(?! noodle)'],
   ['berry', '\\w*berr(?:y|ies)'], ['capsicum', 'capsicums?|bell peppers?'], ['bell pepper', 'capsicums?|bell peppers?'],
   ['potato', '(?<!sweet )potato(?:es)?|gnocchi', '(?<!sweet )potato(?:es)?'], ['tomato', '\\w*tomato(?:es)?|passata|napoletana|marinara|pasta sauce'],

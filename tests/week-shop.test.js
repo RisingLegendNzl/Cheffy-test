@@ -220,6 +220,10 @@ test('so is a vegetable: the mushrooms of a mushroom pasta matter more than the 
   const has = (isNamed) => names(choose({ aim: 0, limit: 60, aDish: 9, fewestFoods: 6, dishes: [pasta(isNamed), ...others] })).includes('tomato');
   assert.deepEqual([has(false), has(true)], [false, true]);
 });
+test('the dish they asked for keeps what belongs in it, before the others', () => {
+  const dishes = [dish('eggs', 'bread', 'tomato'), dish('tuna', 'pasta', 'peas'), dish('beans', 'rice', 'spinach')], has = (isAsked) => { const shop = choose({ aim: 45, fewestFoods: 6, dishes: [{ ...dishes[0], isAsked }, ...dishes.slice(1)] }); return isWhole(shop, dishes[0]); };
+  assert.deepEqual([has(false), has(true)], [false, true]);
+});
 test('and below what the budget starts at, variety is worth more', () => {
   const dishes = [dish('tuna', 'pasta'), dish('beans', 'rice'), dish('yoghurt', 'potato', 'peas'), dish('eggs', 'bread', 'tomato'), dish('beans', 'potato')];
   const [cheap, rich] = [0, 90].map((from) => choose({ aim: 0, dishes, limit: 90, aDish: 3, from, fewestFoods: 6 }));

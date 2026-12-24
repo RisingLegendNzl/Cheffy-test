@@ -22,6 +22,10 @@ test('a name that fits is left alone', () => {
     ['Pineapple Rice', 'pineapple', 'white rice'], ['Tomato Penne', 'canned diced tomatoes', 'penne'], ['Spicy Chickpeas', 'canned chickpeas', 'paprika'], ['Cheesy Potato Bake', 'potatoes', 'parmesan'], ['Fish Tacos', 'basa fillets', 'tortillas'],
   ]) assert.deepEqual(notInIt(name, items(...keys)), [], name);
 });
+test('a sauce that\'s made from scratch counts: teriyaki is soy sauce and honey', () => {
+  for (const [name, ...keys] of [['Teriyaki Salmon', 'salmon fillets', 'soy sauce', 'honey', 'garlic'], ['Chickpea Curry', 'canned chickpeas', 'garam masala', 'ground turmeric'], ['Pesto Penne', 'penne pasta', 'fresh basil', 'parmesan', 'almonds'], ['Satay Chicken', 'chicken thigh', 'peanut butter', 'soy sauce'], ['Chicken with Hummus', 'chicken thigh', 'canned chickpeas', 'tahini']]) assert.deepEqual(notInIt(name, items(...keys)), [], name);
+  for (const [name, word, ...keys] of [['Teriyaki Salmon', 'teriyaki', 'salmon fillets', 'honey'], ['Chickpea Curry', 'curry', 'canned chickpeas', 'ground cumin'], ['Pesto Penne', 'pesto', 'penne pasta', 'parmesan'], ['Satay Chicken', 'satay', 'chicken thigh', 'soy sauce']]) assert.deepEqual(notInIt(name, items(...keys)), [word], name);
+});
 test('words that are also something else are not taken for a food', () => {
   assert.deepEqual(notInIt('Cherry Tomato Pasta', items('cherry tomatoes', 'penne')), []);
   assert.deepEqual(notInIt('Egg Noodle Stir Fry', items('hokkien noodles', 'carrots')), []);
