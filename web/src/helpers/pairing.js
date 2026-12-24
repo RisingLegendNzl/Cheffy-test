@@ -4,7 +4,8 @@
 // and minerals in FSANZ's tables (utils/nutrients.js), so a swap or a new portion changes it too.
 //
 // The words are written here, not by an AI. They say what goes with what and which foods are a source of something. They never say
-// how much anybody takes in, or what it does for their health.
+// how much anybody takes in, or what it does for their health. What goes with what comes from the Nutrition Coach skill
+// (azanko/nutrition-coach-skill, MIT), as far as there's good evidence for it.
 //
 // Where the limits come from:
 //   A meal is a source of something from 10% of what the Food Standards Code has for a day, and for vitamin C from 25%. That's also

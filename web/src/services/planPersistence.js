@@ -23,22 +23,20 @@ function needs(given) {
 /** A plan the way it's saved. It's the one on screen, so it's the open one from the start. */
 export function planToSave({ planName, mealPlan, results, uniqueIngredients, budget, about, formData, nutritionalTargets }) {
     if (!mealPlan || mealPlan.length === 0) throw new Error('Cannot save empty meal plan');
-    // Through JSON, because Firestore turns down a plan with an undefined value in it
-    return JSON.parse(JSON.stringify({
-        planId: `plan_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
-        name: planName || `Plan ${new Date().toLocaleDateString()}`,
-        days: mealPlan.length,
-        mealPlan,
-        results: results || {},
-        uniqueIngredients: uniqueIngredients || [],
-        budget: budget || null,
-        about: about || null,
-        formData: formData || {},
-        nutritionalTargets: nutritionalTargets || {},
-        createdAt: new Date().toISOString(),
-        changedAt: null, // until it's changed after this
-        isActive: true,
-    }));
+    // Through JSON, because Firestore turns down a plan with an undefined value in it. changesOf() keeps it small enough too.
+    return {
+        ...JSON.parse(JSON.stringify({
+            planId: `plan_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+            name: planName || `Plan ${new Date().toLocaleDateString()}`,
+            days: mealPlan.length,
+            formData: formData || {},
+            nutritionalTargets: nutritionalTargets || {},
+            createdAt: new Date().toISOString(),
+            changedAt: null, // until it's changed after this
+            isActive: true,
+        })),
+        ...changesOf({ mealPlan, results: results || {}, uniqueIngredients: uniqueIngredients || [], budget, about }),
+    };
 }
 
 /**

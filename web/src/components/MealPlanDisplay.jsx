@@ -137,7 +137,7 @@ const MealPlanDisplay = ({
                 ) : null))}
             </ul>
 
-            <DayTogether key={selectedDay} day={dayData} results={results} about={formData} onSwap={onSwap && (({ key, index, wish }) => onSwap({ key, wish, place: `${selectedDay - 1}.${index}` }))} />
+            <DayTogether day={dayData} results={results} about={formData} onSwap={onSwap && (({ key, index, wish }) => onSwap({ key, wish, place: `${selectedDay - 1}.${index}` }))} />
 
             <DayNutrition meals={dayMeals.filter((meal) => meal && meal.name)} isEaten={(meal) => Boolean(eatenToday?.[meal.name])} results={results} targets={nutritionalTargets} />
 

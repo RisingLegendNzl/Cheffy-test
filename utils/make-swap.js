@@ -36,6 +36,7 @@ const FEW_CALLS = 60;                         // with fewer left, prices wait un
 const ENOUGH_IDEAS = 3;
 const MOST_PRODUCTS = 4;                      // that can have something in them they can't have, before the food is given up on
 const MOST_MEALS = 21, MOST_FOODS = 80;
+const MOST_ITEMS = 40, MOST_STEPS = 20, LONGEST_FOOD = 100, LONGEST_NAME = 160, LONGEST_STEP = 800; // of a meal, more than any plan has
 const PLACES = ['home', 'list', 'store'];
 
 /** Said to the person as it is. */
@@ -43,12 +44,18 @@ const refusal = (message, status = 422) => Object.assign(new Error(message), { s
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const quiet = () => {};
 
+/** A meal without anything that isn't one, and not longer than meals get: all of it goes to the AI. */
+const tidied = (meal) => ({
+  ...meal, name: meal.name.slice(0, LONGEST_NAME), items: meal.items.filter((item) => typeof item?.key === 'string').map((item) => ({ ...item, key: item.key.slice(0, LONGEST_FOOD) })).slice(0, MOST_ITEMS),
+  instructions: (Array.isArray(meal.instructions) ? meal.instructions : []).filter((step) => typeof step === 'string').slice(0, MOST_STEPS).map((step) => step.slice(0, LONGEST_STEP)),
+});
+
 /** What the app asks, with anything it shouldn't have left out. */
 function asked({ store, food, meals, list, pantry, needs, preferredModel, wish }) {
-  if (typeof food?.name !== 'string' || typeof food.key !== 'string' || !Array.isArray(meals) || meals.length === 0 || typeof store !== 'string') throw refusal('Something is missing in the question.', 400);
-  const fine = meals.slice(0, MOST_MEALS).filter((meal) => typeof meal?.id === 'string' && typeof meal.name === 'string' && Array.isArray(meal.items) && meal.items.some((item) => item?.food === food.key) && meal.old?.amount > 0);
+  if (typeof food?.name !== 'string' || food.name.length > LONGEST_FOOD || typeof food.key !== 'string' || !Array.isArray(meals) || meals.length === 0 || typeof store !== 'string') throw refusal('Something is missing in the question.', 400);
+  const fine = meals.slice(0, MOST_MEALS).filter((meal) => typeof meal?.id === 'string' && typeof meal.name === 'string' && Array.isArray(meal.items) && meal.items.some((item) => item?.food === food.key) && meal.old?.amount > 0).map(tidied);
   if (fine.length === 0) throw refusal('Something is missing in the question.', 400);
-  return { store, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && typeof one.key === 'string'), pantry: String(pantry || ''), needs: needs || null, preferredModel, wish: typeof wish === 'string' ? wish : null };
+  return { store, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && one.name.length <= LONGEST_FOOD && typeof one.key === 'string'), pantry: String(pantry || '').slice(0, 1000), needs: needs || null, preferredModel, wish: typeof wish === 'string' ? wish : null };
 }
 
 /** Looks for a food at the store and picks the product, like a plan does. Null when it isn't there, or nothing says it's fine. */
@@ -178,7 +185,7 @@ async function swapOptions(question, { log }) {
  */
 async function makeSwap(question, { log }) {
   const { store, food, meals, list, pantry, needs, preferredModel } = asked(question), { to } = question, startedAt = Date.now(), isLate = () => Date.now() - startedAt > MAKING_MS;
-  if (typeof to?.name !== 'string' || !to.name.trim()) throw refusal('Something is missing in the question.', 400);
+  if (typeof to?.name !== 'string' || !to.name.trim() || to.name.length > LONGEST_FOOD) throw refusal('Something is missing in the question.', 400);
   const limits = needsIn(needs), banned = notAllowed(to.name, limits);
   if (banned) throw refusal(`${capital(to.name)} has ${banned.say === to.name ? 'something' : banned.say} in it that you don't have, so nothing was changed.`);
   const idea = { name: to.name, by: ['protein', 'kcal', 'fat', 'weight', 'use'].includes(to.by) ? to.by : 'weight', ratio: Math.min(10, Math.max(0.01, Number(to.ratio) || 1)) }, how = text(to.how);

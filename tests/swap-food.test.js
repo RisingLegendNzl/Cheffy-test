@@ -68,6 +68,15 @@ test('a food they came for is looked for first, and is at the top', async () => 
   const { body: usual } = await offered(plan, /jasmine rice/, { wish: 'motor oil' });
   assert.notEqual(usual.options[0]?.name, 'motor oil'); // only what the table has
 });
+test('a question that\'s far longer than a plan is cut short before an AI sees it', async () => {
+  const { open, plan } = await planned(), { question } = await offered(plan, /chicken breast/), long = 'x'.repeat(50000);
+  open.asked.length = 0;
+  const huge = { ...question, meals: question.meals.map((meal) => ({ ...meal, name: `${meal.name} ${long}`, instructions: Array(500).fill(long), items: [...meal.items, ...Array(500).fill({ key: long, food: 'y', amount: 1 }), null, { key: 7 }] })) };
+  assert.equal((await ask('options', huge)).status, 200);
+  assert.ok(open.asked.length > 0 && open.asked.every((prompt) => prompt.length < 60000), open.asked.map((prompt) => prompt.length).join());
+  assert.equal((await ask('make', { ...question, to: { name: long } })).status, 400);
+  assert.equal((await ask('options', { ...question, food: { ...question.food, name: long } })).status, 400);
+});
 test('nobody is offered what they can\'t have, not by the table and not by the AI', async () => {
   const { plan } = await planned();
   const { body } = await offered(plan, /chicken breast/, { needs: { diet: 'vegan', allergies: ['soy'], avoid: '' } });
