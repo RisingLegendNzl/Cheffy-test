@@ -31,6 +31,7 @@ function untilNewSpecials(now) {
 }
 const DOWN_AFTER = 4;            // failures in a row
 const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
+const WAITS_MS = [5000, 10000];  // before asking a shop that stopped answering whether it's back
 const STORAGE_MS = 1500;
 const QUICK_MS = 5000;
 const CALLS_AT_ONCE = 12;        // enough to go on at the pace the API allows while some take four seconds or more
@@ -57,12 +58,13 @@ function callsNow(record) {
  * for the first day of the plan before the others (day, 0 when it doesn't matter).
  *
  * @param {string} store
- * @param {{ log?: function, isOver?: () => boolean }} [options] - isOver: true once there's no time left for new calls
+ * @param {{ log?: function, isOver?: () => boolean, waits?: number[] }} [options] - isOver: true once there's no time left for
+ *   new calls. waits: how long back() waits before each try, in ms.
  * @returns {object|null} Null for a shop without such an API
  */
-function openShop(store, { log = () => {}, isOver = () => false } = {}) {
+function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_MS } = {}) {
   if (!hasApi(store)) return null;
-  let closed = null, failures = 0, used = 0, calls = null, storageFails = 0;
+  let closed = null, failures = 0, used = 0, calls = null, storageFails = 0, returning = null;
   const times = [], writing = new Set(), asked = new Map(), callInTurn = inTurns(CALLS_AT_ONCE, APART_MS), readInTurn = inTurns(READS_AT_ONCE);
 
   // ── Storage. When it doesn't work, the visit goes on without. ──
@@ -93,9 +95,9 @@ function openShop(store, { log = () => {}, isOver = () => false } = {}) {
     closed = { kind, message, at: Date.now() };
     log(`${store}'s API can't be used: ${message}`, 'WARN', 'SHOP');
   }
+  const count = (quota) => { if (quota) calls = { limit: quota.limit ?? calls?.limit ?? null, left: quota.left, resetAt: quota.resetAt ?? calls?.resetAt ?? null, at: Date.now() }; };
   /** One call, and once more if it went wrong right away. When there was no answer at all, that's it. */
   const ask = (job, day) => callInTurn(async () => {
-    const count = (quota) => { if (quota) calls = { limit: quota.limit ?? calls?.limit ?? null, left: quota.left, resetAt: quota.resetAt ?? calls?.resetAt ?? null, at: Date.now() }; };
     for (let again = false; ; again = true) {
       if (closed) throw new ShopError(closed.kind, closed.message);
       if (isOver()) throw new ShopError('failed', 'no time left');
@@ -116,6 +118,35 @@ function openShop(store, { log = () => {}, isOver = () => false } = {}) {
       }
     }
   }, day);
+  /**
+   * For a shop that stopped answering: waits a little and then asks for its categories, to see if it's back. That takes one
+   * call, and the visit goes on if there's an answer. Everyone who asks gets the same one, so it's only waited for once.
+   * @returns {Promise<boolean>} True when the shop can be asked
+   */
+  async function back() {
+    if (!closed) return true;
+    if (closed.kind !== 'down') return false;
+    returning = returning || (async () => {
+      for (const ms of waits) {
+        if (isOver()) return false;
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        if (isOver()) return false;
+        const began = Date.now();
+        used += 1;
+        try {
+          count((await categoriesOf(store)).quota);
+          closed = null; failures = 0;
+          log(`${store}'s API answers again`, 'INFO', 'SHOP');
+          return true;
+        } catch (error) {
+          count(error.quota);
+          if (error.kind === 'refused' || error.kind === 'used-up') { closed = { kind: error.kind, message: error.message, at: Date.now() }; return false; }
+        } finally { times.push(Date.now() - began); }
+      }
+      return false;
+    })();
+    return await returning && !closed;
+  }
   /** The same question twice in one plan gets the same answer. */
   function once(name, make) {
     if (!asked.has(name)) asked.set(name, make().catch((error) => { asked.delete(name); throw error; }));
@@ -188,7 +219,7 @@ function openShop(store, { log = () => {}, isOver = () => false } = {}) {
   }
 
   return {
-    store, start, categories, search, shelf, label, leave,
+    store, start, categories, search, shelf, label, back, leave,
     get open() { return !closed; },
     get problem() { return closed; },
     get used() { return used; },

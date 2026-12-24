@@ -35,12 +35,44 @@ export function costOf(product, units, counted = units) {
   return deal && counted >= deal.buy ? Math.round(units * deal.for / deal.buy * 100) / 100 : price * units;
 }
 
+/** What a whole pack weighs, or null. */
+const gramsIn = (product) => product?.pack_grams || parsePackSize(sizeOf(product))?.amount || null; // pack_grams: see utils/loose-produce.js
+
+// How much of a pack ends up in a meal. The server counts the same way: see utils/pack-weight.js
+const SHELL = 0.11; // of an egg's weight
+const NOT_EGGS = /\b(?:whites?|yolks?|noodles?|mayo\w*|liquid|boiled|chocolate|easter|pasta|salad|scotch|replacer|custard|tarts?|powder)\b/i;
+const DRAINED = 0.6; // of a can of beans, when its label doesn't say
+
+/**
+ * Grams of one egg from a carton, or null for anything else.
+ * @param {object} product
+ * @param {number|null} grams - What the carton weighs
+ */
+export function eggWeight(product, grams = gramsIn(product)) {
+  const name = product?.name || product?.product_name || '', size = sizeOf(product);
+  const text = `${name} ${size}`, count = /\bdozen\b/i.test(text) ? 12 : Number(/\b(\d+)\s*(?:pack|pk|eggs?)\b/i.exec(text)?.[1] || 0);
+  if (!/\beggs?\b/i.test(name) || NOT_EGGS.test(name) || !(grams > 0) || !(count >= 4)) return null;
+  const each = grams * (1 - SHELL) / count;
+  return each >= 30 && each <= 80 ? each : null;
+}
+
+/** Grams that can be used from a pack. food: what the plan calls it. */
+export function usableGrams(product, grams, food) {
+  if (eggWeight(product, grams)) return grams * (1 - SHELL);
+  const { serving = '', servings = 0 } = product.label || {}, canned = /\b(?:canned|tinned|drained)\b/i.test(food || '');
+  const held = servings * Number(/(\d+(?:\.\d+)?)\s*g\b/i.exec(serving)?.[1] || 0);
+  if ((canned || /\bdrained\b/i.test(serving)) && held >= 0.4 * grams && held <= 0.85 * grams) return held;
+  if (canned && !product.label && /\b(?:chick ?peas?|beans?|lentils?)\b/i.test(food) && !/\b(?:baked|refried)\b/i.test(food)) return grams * DRAINED;
+  return grams;
+}
+
 /** Packs or pieces that cover the amount needed. g and ml are treated as equal. 1 when the weight isn't known. */
 function enoughOf(result, product) {
-  const needed = Math.round(result?.totalGramsRequired || 0);
-  const grams = product?.pack_grams || parsePackSize(sizeOf(product))?.amount; // pack_grams: see utils/loose-produce.js
+  const pack = gramsIn(product), each = result?.eggGrams && eggWeight(product, pack);
+  // Eggs are counted: 12 small ones will do where the plan went by 12 large ones
+  const needed = (result?.totalGramsRequired || 0) * (each ? each / result.eggGrams : 1);
   // What a piece weighs is an estimate, so up to a quarter of one short is near enough
-  return grams ? Math.max(1, Math.ceil(needed / grams - (isSingle(product) ? 0.25 : 0))) : 1;
+  return pack ? Math.max(1, Math.ceil(Math.round(needed) / usableGrams(product, pack, result?.originalIngredient) - (isSingle(product) ? 0.25 : 0.01))) : 1;
 }
 
 /** Packs or pieces to buy: the shopper's own choice if they set one, otherwise enough, or as many as a deal takes when that's cheaper. */

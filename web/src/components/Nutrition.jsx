@@ -4,19 +4,19 @@
 
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
-import { addUp, countedRows, describeAmount, inKcal, inKj, tableRows } from '../helpers/nutrition';
+import { addUp, amountIn, countedRows, describeAmount, inKcal, inKj, isLess, rowKey, tableRows } from '../helpers/nutrition';
 
 const None = () => <span aria-hidden="true">–</span>;
 
 /** Energy goes in twice. Its unit is in the name, which keeps the columns narrow enough for a phone. */
 const linesOf = (row) => (row.id === 'energy'
   ? [{ ...row, name: 'Energy (kcal)', say: inKcal }, { ...row, name: 'Energy (kJ)', say: inKj, again: true, hint: undefined }]
-  : [{ ...row, say: (value) => describeAmount(value, row.unit, row.less) }]);
+  : [{ ...row, say: (value, column) => describeAmount(value, row.unit, isLess(row, column)) }]);
 
 /** Where the two longest names may split when a phone has no room for them. */
 const withSplit = (name) => name.replace(/(mono|poly)(?=unsaturated)/i, '$1\u00ad');
 
-/** columns: [{ head, amount }] or [{ head, percent }], with what a row has there. rows: { id, name, unit, part, hint }. */
+/** columns: [{ head, amount, column }] or [{ head, percent }], with what a row has there. rows: { id, name, unit, part, hint }. */
 const Label = ({ title, about, columns, rows, children }) => (
   <section className="ps-nip">
     <h3 className="ps-nip-title">{title}</h3>
@@ -29,9 +29,9 @@ const Label = ({ title, about, columns, rows, children }) => (
         {rows.flatMap(linesOf).map((line) => (
           <tr key={`${line.id} ${line.name}`} className={line.part || line.again ? `is-part${line.again ? ' is-again' : ''}` : undefined}>
             <th scope="row">{withSplit(line.name)}{line.hint && <small>{line.hint}</small>}</th>
-            {columns.map(({ head, amount, percent }) => {
+            {columns.map(({ head, amount, percent, column }) => {
               const value = (amount || percent)(line), none = value === null || value === undefined;
-              return <td key={head}>{percent && line.again ? null : none ? <None /> : percent ? `${Math.round(value)}%` : line.say(value)}</td>;
+              return <td key={head}>{percent && line.again ? null : none ? <None /> : percent ? `${Math.round(value)}%` : line.say(value, column)}</td>;
             })}
           </tr>
         ))}
@@ -81,7 +81,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
   useEffect(() => { if (label === undefined) onRead?.(); setAsked(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (label === undefined && (!asked || state === 'reading')) return <p className="ps-nip-wait" role="status">Reading the nutrition label...</p>;
 
-  const title = 'Nutrition information', per100 = (unit) => ({ head: `Per 100${unit}`, amount: (row) => row.per100 });
+  const title = 'Nutrition information', per100 = (unit) => ({ head: `Per 100${unit}`, amount: (row) => row.per100, column: 'per100' });
   const inMeals = (picked || !product) && facts && !facts.added;
   const words = label && (
     <>
@@ -99,7 +99,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
     const size = [serving && `One serving is ${serving}`, servings && `${servings} in the pack`].filter(Boolean).join(', ');
     const hasDaily = nutrients.some(({ daily }) => daily !== undefined);
     const columns = [
-      ...(nutrients.some(({ perServing }) => perServing !== null) ? [{ head: 'Per serving', amount: (row) => row.perServing }] : []),
+      ...(nutrients.some(({ perServing }) => perServing !== null) ? [{ head: 'Per serving', amount: (row) => row.perServing, column: 'perServing' }] : []),
       ...(hasDaily ? [{ head: '% of a day', percent: (row) => row.daily }] : []),
       per100(per),
     ];
@@ -117,6 +117,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
     );
   }
 
+  if (facts?.source === 'missing') return <p className="ps-note">There are no nutrition numbers for {name} yet, so your meals don't count it.</p>;
   if (!facts) return <p className="ps-note" role="alert">The nutrition for this product couldn't be looked up. Open it again to retry.</p>;
   const reason = !product || state === 'off' ? '' : label !== undefined ? `${store} has no nutrition numbers for this product.` : "The label couldn't be read just now.";
   return (
@@ -138,7 +139,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
 const withHints = ({ rows, foods }) => rows.map((row) => (row.from < foods ? { ...row, hint: `from ${row.from} of ${foods} foods` } : row));
 const hasGaps = ({ rows, foods }) => rows.some(({ from }) => from < foods);
 const GAPS = 'Where only some of the foods have a number, the real amount can be higher.';
-const FROM = { label: 'from the label', table: "Cheffy's number", estimate: 'an estimate' };
+const FROM = { label: 'from the label', table: "Cheffy's number", estimate: 'an estimate', missing: 'not counted: no numbers for it' };
 
 const TARGETS = { energy: 'calories', protein: 'protein', fat: 'fat', carbs: 'carbs' };
 const targetOf = (targets, id) => (TARGETS[id] && targets?.[TARGETS[id]] > 0 ? targets[TARGETS[id]] * (id === 'energy' ? 4.184 : 1) : null);
@@ -169,7 +170,7 @@ export const MealNutrition = ({ meal, results, targets, describeItem }) => {
       </table>
       <div className="ps-nip-more">
         {hasGaps(sum) && <p>{GAPS}</p>}
-        {sum.parts.some(({ source }) => source !== 'label') && <p>Cheffy uses its own numbers for foods without a label, like most fresh fruit, veg and meat.</p>}
+        {sum.parts.some(({ source }) => source === 'table' || source === 'estimate') && <p>Cheffy uses its own numbers for foods without a label, like most fresh fruit, veg and meat.</p>}
       </div>
     </Label>
   );
@@ -179,9 +180,9 @@ export const MealNutrition = ({ meal, results, targets, describeItem }) => {
 export const DayNutrition = ({ meals, isEaten, results, targets }) => {
   const items = (list) => list.flatMap((meal) => meal.items || []), sum = addUp(items(meals), results);
   if (!sum) return null;
-  const eaten = addUp(items(meals.filter(isEaten)), results), eatenOf = new Map((eaten?.rows || []).map((row) => [`${row.id} ${row.unit}`, row.amount]));
+  const eaten = addUp(items(meals.filter(isEaten)), results), eatenOf = new Map((eaten?.rows || []).map((row) => [rowKey(row), row]));
   const columns = [
-    ...(eaten ? [{ head: 'Eaten', amount: (row) => eatenOf.get(`${row.id} ${row.unit}`) || 0 }] : []),
+    ...(eaten ? [{ head: 'Eaten', amount: (row) => (eatenOf.has(rowKey(row)) ? amountIn(eatenOf.get(rowKey(row)), row.unit) : 0) }] : []),
     { head: 'Planned', amount: (row) => row.amount },
     ...(targets?.calories > 0 ? [{ head: 'Target', amount: (row) => targetOf(targets, row.id) }] : []),
   ];

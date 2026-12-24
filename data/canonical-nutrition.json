@@ -8,6 +8,91 @@
   "ingredients": {
     
     // =====================================================================
+    // Foods that plans asked for and that got a guess (audit of 24 December 2026). Light versions are written "lite".
+    // "source": "Label" and "CoFID" have carbs without the fibre. All the others include it: see tableFacts()
+    // =====================================================================
+    "canned_mackerel": {
+      "kcal": 156, "protein": 23.2, "fat": 6.3, "carbs": 0, "fiber": 0,
+      "source": "USDA", "state": "as_sold", "yield": 1.0, "notes": "jack mackerel, drained"
+    },
+    "smoked_mackerel": {
+      "kcal": 354, "protein": 18.9, "fat": 30.9, "carbs": 0, "fiber": 0,
+      "source": "CoFID", "state": "as_sold", "yield": 1.0
+    },
+    "canned_salmon": {
+      "kcal": 138, "protein": 23.1, "fat": 5.0, "carbs": 0, "fiber": 0,
+      "source": "USDA", "state": "as_sold", "yield": 1.0, "notes": "pink, drained"
+    },
+    "canned_sardine": {
+      "kcal": 177, "protein": 18.8, "fat": 10.5, "carbs": 1.9, "fiber": 0,
+      "source": "Label", "state": "as_sold", "yield": 1.0, "notes": "in springwater"
+    },
+    "canned_peach": {
+      "kcal": 44, "protein": 0.6, "fat": 0, "carbs": 11.6, "fiber": 1.3,
+      "source": "USDA", "state": "as_sold", "yield": 1.0, "notes": "in juice"
+    },
+    "corn_flakes": {
+      "kcal": 357, "protein": 7.5, "fat": 0.4, "carbs": 84.0, "fiber": 3.3,
+      "source": "USDA", "state": "dry", "yield": 1.0
+    },
+    "wheat_biscuit": {
+      "kcal": 356, "protein": 12.4, "fat": 1.3, "carbs": 67.0, "fiber": 11.0,
+      "source": "Label", "state": "dry", "yield": 1.0, "notes": "breakfast biscuits"
+    },
+    "corn_cake": {
+      "kcal": 387, "protein": 8.1, "fat": 2.4, "carbs": 83.4, "fiber": 1.8,
+      "source": "USDA", "state": "as_sold", "yield": 1.0
+    },
+    "wheat_noodle": {
+      "kcal": 356, "protein": 11.4, "fat": 0.8, "carbs": 74.1, "fiber": 4.3,
+      "source": "USDA", "state": "dry", "yield": 1.0, "notes": "udon, ramen and somen, dried"
+    },
+    "black_olive": {
+      "kcal": 116, "protein": 0.8, "fat": 10.9, "carbs": 6.0, "fiber": 1.6,
+      "source": "USDA", "state": "as_sold", "yield": 1.0, "notes": "canned, drained"
+    },
+    "green_olive": {
+      "kcal": 145, "protein": 1.0, "fat": 15.3, "carbs": 3.8, "fiber": 3.3,
+      "source": "USDA", "state": "as_sold", "yield": 1.0, "notes": "in brine, drained"
+    },
+    "hazelnut": {
+      "kcal": 628, "protein": 15.0, "fat": 60.8, "carbs": 16.7, "fiber": 9.7,
+      "source": "USDA", "state": "raw", "yield": 1.0
+    },
+    "cocoa_powder": {
+      "kcal": 228, "protein": 19.6, "fat": 13.7, "carbs": 57.9, "fiber": 37.0,
+      "source": "USDA", "state": "dry", "yield": 1.0
+    },
+    "matcha": {
+      "kcal": 330, "protein": 20.5, "fat": 7.6, "carbs": 26.7, "fiber": 36.9,
+      "source": "Label", "state": "dry", "yield": 1.0, "notes": "powder"
+    },
+    "instant_coffee_powder": {
+      "kcal": 353, "protein": 12.2, "fat": 0.5, "carbs": 75.4, "fiber": 0,
+      "source": "USDA", "state": "dry", "yield": 1.0
+    },
+    "sesame_dressing": {
+      "kcal": 443, "protein": 3.1, "fat": 45.2, "carbs": 8.6, "fiber": 1.0,
+      "source": "USDA", "state": "as_sold", "yield": 1.0
+    },
+    "lite_cream": {
+      "kcal": 180, "protein": 2.7, "fat": 17.5, "carbs": 4.0, "fiber": 0,
+      "source": "Label", "state": "as_sold", "yield": 1.0, "notes": "light cooking and thickened cream"
+    },
+    "lite_cream_cheese": {
+      "kcal": 175, "protein": 8.0, "fat": 14.0, "carbs": 4.5, "fiber": 0,
+      "source": "Label", "state": "as_sold", "yield": 1.0
+    },
+    "lite_sour_cream": {
+      "kcal": 136, "protein": 3.5, "fat": 10.6, "carbs": 7.1, "fiber": 0,
+      "source": "USDA", "state": "as_sold", "yield": 1.0
+    },
+    "lite_cheddar": {
+      "kcal": 328, "protein": 29.0, "fat": 23.5, "carbs": 1.0, "fiber": 0,
+      "source": "Generic", "state": "as_sold", "yield": 1.0, "notes": "25% less fat"
+    },
+    
+    // =====================================================================
     // PROTEINS (Total: 50+) - Covers all meats, seafood, tofu, eggs not in HOT-PATH
     // =====================================================================
     "ground_beef_extra_lean": {
@@ -359,7 +444,7 @@
       "source": "Generic", "state": "as_sold", "yield": 1.0, "notes": "drained, canned"
     },
     "canned_baked_beans": {
-      "kcal": 95, "protein": 5.0, "fat": 1.0, "carbs": 15.0, "fiber": 6.0,
+      "kcal": 95, "protein": 5.0, "fat": 1.0, "carbs": 21.0, "fiber": 6.0,
       "source": "AUSNUT", "state": "as_sold", "yield": 1.0
     },
     "fava_beans": {

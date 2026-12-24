@@ -7,6 +7,7 @@ import { GOAL_LABELS, ACTIVITY_LABELS } from '../constants';
 import { CheffyScale } from '../prep/scale';
 import { Shelves, Tape, Ticket, Tub } from '../prep/pieces';
 import { PlanNutrition } from './Nutrition';
+import { MissingLabels } from './MissingLabels';
 
 // formData stores kg whichever units the user picked
 const formatWeight = (weightKg, units) => {
@@ -20,7 +21,7 @@ const MACROS = [
   { key: 'carbs', label: 'Carbs', drawing: 'rice', kcal: 4 },
 ];
 
-const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, onEditProfile, onSeeMeals }) => {
+const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, onEditProfile, onSeeMeals, onReadLabel }) => {
   const planDays = mealPlan?.length || 0;
   const hasPlan = planDays > 0;
   const calories = Math.round(nutritionalTargets?.calories || 0);
@@ -72,6 +73,8 @@ const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, onEditPro
           />
         </section>
       )}
+
+      <MissingLabels results={results} onReadLabel={onReadLabel} />
 
       <PlanNutrition mealPlan={mealPlan} results={results} targets={nutritionalTargets} />
 

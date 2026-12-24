@@ -23,7 +23,10 @@ const { lookFor, chooseFrom, certainChoice, NOT_FOUND_URL } = require('../../uti
 const { inTurns } = require('../../utils/in-turns');
 const { openShop } = require('../../utils/shop');
 const { productIdIn } = require('../../utils/shop-api');
-const { tableFacts, readFacts, labelForApp, weightsOf } = require('../../utils/nutrition-facts');
+const { tableFacts, weightsOf } = require('../../utils/nutrition-facts');
+const { factsFor } = require('../../utils/product-facts');
+const { eggWeight } = require('../../utils/pack-weight');
+const { parseSize } = require('../../utils/product-checker');
 
 // ============================================================================
 // SETTINGS
@@ -379,8 +382,8 @@ async function chooseMeals(day, { days, formData, targets, perMeal, models, log 
 
 // Cheffy looks for canned and dry lentils in the same way, but that's two things to buy: dry ones have three times the energy
 const isClose = (one, other) => one.state === other.state && Math.abs(one.kcal - other.kcal) <= 0.4 * Math.max(one.kcal, other.kcal);
-// An estimate doesn't say how much there is
-const isAlike = (one, other) => isClose(one, other) || (one.state === other.state && [one, other].some(({ source }) => source === 'estimate'));
+// An estimate doesn't say how much there is, and neither does a food without numbers
+const isAlike = (one, other) => isClose(one, other) || (one.state === other.state && [one, other].some(({ source }) => source !== 'table'));
 
 /**
  * Two days can have another word for the same food: "greek yoghurt" and "plain greek yoghurt". That's one line on the
@@ -388,14 +391,18 @@ const isAlike = (one, other) => isClose(one, other) || (one.state === other.stat
  * @returns {(item: object, table: object) => string} The key for an item, with what Cheffy's own table says about it
  */
 function sharedKeys() {
-    const foods = new Map();
+    const foods = new Map(), taken = new Set();
     return ({ key: name, normalizedKey }, table) => {
         const { same } = termsFor(name), known = foods.get(same) || [], food = known.find(one => isAlike(one.table, table));
         if (!food) {
-            foods.set(same, [...known, { key: normalizedKey, table }]);
-            return normalizedKey;
+            // Light cooking cream and cooking cream have the same normalised name, but not the same numbers
+            let key = normalizedKey;
+            for (let i = 2; taken.has(key); i += 1) key = `${normalizedKey}_${i}`;
+            taken.add(key);
+            foods.set(same, [...known, { key, table }]);
+            return key;
         }
-        if (food.table.source === 'estimate') food.table = table;
+        if (food.table.source !== 'table') food.table = table;
         return food.key;
     };
 }
@@ -444,7 +451,7 @@ function listFoods(dayPlans, facts) {
 }
 
 /** The number a shop has for a product, which its label is asked for with. The searches of before only have it in the link. */
-const idAt = (store, shop, product) => product && (product.product_id || (shop?.open && productIdIn(store, product.url)));
+const idAt = (store, shop, product) => product && (product.product_id || (shop && productIdIn(store, product.url)));
 
 /**
  * Buys one food and reads its label. The app hears about each step.
@@ -475,20 +482,10 @@ async function shopForFood(food, { looking, store, shop, table, log, sendEvent, 
     });
     if (result._matchTrace) sendEvent('ingredient:match_trace', { key: food.originalIngredient, trace: result._matchTrace });
 
-    let facts = table;
-    const id = idAt(store, shop, product);
-    if (id && !isOver()) {
-        try {
-            const label = await shop.label({ id, size: product.size }, food.dayRefs[0]), read = readFacts(label, table, product.name);
-            product.label = labelForApp(label, table, product.name); // null for a product without one
-            facts = read.facts || table;
-            log(`[${food.originalIngredient}] ${read.facts ? 'Nutrition from the label' : `Nutrition from Cheffy's table (label: ${read.why})`}`, 'INFO', 'NUTRITION');
-        } catch (error) {
-            if (shop.open) log(`[${food.originalIngredient}] The label couldn't be read: ${error.message}`, 'WARN', 'NUTRITION');
-        }
-    }
+    const { facts, label, missed } = await factsFor(product, { food: food.originalIngredient, id: idAt(store, shop, product), table, shop, day: food.dayRefs[0], isOver, log });
+    if (label !== undefined) product.label = label; // null for a product without one
     sendEvent('ingredient:label', { key, source: facts.source });
-    return { result, product, facts };
+    return { result, product, facts, missed, eggGrams: product && eggWeight(product, product.pack_grams || parseSize(product.size)?.value) };
 }
 
 /**
@@ -496,7 +493,7 @@ async function shopForFood(food, { looking, store, shop, table, log, sendEvent, 
  * @param {object} food - From listFoods, with the final amount
  * @param {object} table - Cheffy's own numbers for it, for products without a label
  */
-function forApp({ result, product }, food, table, store) {
+function forApp({ result, product, missed, eggGrams }, food, table, store) {
     const { originalIngredient, normalizedKey, stateHint, category, allProducts, currentSelectionURL, source, error } = result;
     return {
         originalIngredient, normalizedKey, dayRefs: food.dayRefs, stateHint, category,
@@ -510,6 +507,8 @@ function forApp({ result, product }, food, table, store) {
         unitPrice: product?.unit_price_per_100 || 0,
         productName: product?.name || originalIngredient,
         facts: table,
+        ...(eggGrams && { eggGrams }), // what one of the eggs weighs that the plan goes by
+        ...(missed && { labelMissed: true }), // the app says so, and can still read it: see web/src/components/MissingLabels.jsx
     };
 }
 
@@ -549,6 +548,7 @@ function finishDay({ dayNumber, meals, totals, validation }) {
                 return {
                     key: item.key, qty: item.qty_value, unit: item.qty_unit, stateHint: item.stateHint,
                     food: item.normalizedKey, amount: weight(eaten), measure, ...(bought !== eaten && { bought: weight(bought) }),
+                    ...(item.unitGrams && { each: item.unitGrams }), // eggs from another carton weigh something else
                 };
             }),
             subtotal_kcal: round(meal.subtotal_kcal),
@@ -662,7 +662,7 @@ module.exports = async (request, response) => {
         // One day can take the AI twice as long as another. While that's going on, the labels are read that will be needed for sure.
         const readAhead = ({ products }, food) => {
             if (days === 1 || shop?.calls?.left < PLENTY_OF_CALLS) return null;
-            const product = certainChoice(products, food.totalGramsRequired, days), id = idAt(store, shop, product);
+            const product = certainChoice(products, food.totalGramsRequired, days, food.originalIngredient), id = idAt(store, shop, product);
             return id && shop.label({ id, size: product.size }, food.dayRefs[0]);
         };
         const startLooking = (foods) => addSearchTerms(foods, store).filter(food => !looking.has(food.normalizedKey)).forEach((food) => {
@@ -681,7 +681,7 @@ module.exports = async (request, response) => {
                     const table = await tableFacts(item.key), key = keyFor(item, table);
                     item.normalizedKey = key;
                     // Real numbers go before an estimate, whichever name of the food they're for
-                    if (tables.has(key) && !(tables.get(key).source === 'estimate' && table.source === 'table')) continue;
+                    if (tables.has(key) && !(tables.get(key).source !== 'table' && table.source === 'table')) continue;
                     tables.set(key, table);
                     facts.set(key, table);
                 }
@@ -718,7 +718,10 @@ module.exports = async (request, response) => {
                     }));
             }
             const plans = await Promise.all(chosenDays.map(async ({ dayNumber, chosen }) => {
-                await Promise.all(chosen.flatMap(meal => meal.items).map(item => bought.get(item.normalizedKey)));
+                await Promise.all(chosen.flatMap(meal => meal.items).map(async (item) => {
+                    const { eggGrams } = await bought.get(item.normalizedKey);
+                    if (eggGrams && /\begg/i.test(item.qty_unit)) item.unitGrams = eggGrams;
+                }));
                 const day = portions(dayNumber, chosen, log);
                 recipes.push(...day.meals.map(writeRecipe));
                 return day;
@@ -745,6 +748,7 @@ module.exports = async (request, response) => {
             ...timings,
             total_items: ingredients.length,
             items_found: ingredients.filter(item => item.source === 'discovery').length,
+            labels_missed: ingredients.filter(item => item.labelMissed).map(item => item.originalIngredient),
             labels_used: [...facts.values()].filter(({ source }) => source === 'label').length,
             ...(shop && { api_calls: shop.used, api_calls_left: shop.calls?.left ?? null, api_problem: shop.problem?.message ?? null, api_ms: shop.times })
         });

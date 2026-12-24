@@ -22,6 +22,7 @@
 
 const { isPreparedProduct, isWholeFood, localName } = require('./ingredient-query-cleaner');
 const { isLookalike } = require('./loose-produce');
+const { usableGrams } = require('./pack-weight');
 
 // ============================================================================
 // SCORING
@@ -180,15 +181,16 @@ function rulesFor(ingredient) {
  *
  * @param {object[]} products - Products that passed, each with _matchScore, unit_price_per_100, and pack_grams if sold loose
  * @param {number} needed - Grams the plan needs
+ * @param {string} [food] - What the plan calls it
  */
-function chooseProduct(products, needed) {
+function chooseProduct(products, needed, food) {
   const score = p => p._matchScore ?? 0;
   const best = Math.max(...products.map(score));
   const close = products.filter(p => best - score(p) <= 0.1 + 1e-9);
-  const cost = p => costToBuy(p, needed);
+  const cost = p => costToBuy(p, needed, food);
   const least = Math.min(...close.map(cost));
   const worthIt = needed > 0 && Number.isFinite(least) ? close.filter(p => cost(p) <= least * 1.1 + 1e-9) : close;
-  const value = p => (p.unit_price_per_100 ?? Infinity) * (p.deal && packsToBuy(p, needed) >= p.deal.buy ? p.deal.for / p.deal.buy / p.price : 1);
+  const value = p => (p.unit_price_per_100 ?? Infinity) * (p.deal && packsToBuy(p, needed, food) >= p.deal.buy ? p.deal.for / p.deal.buy / p.price : 1);
   return worthIt.reduce((chosen, p) => (value(p) < value(chosen) ? p : chosen));
 }
 
@@ -198,14 +200,14 @@ function chooseProduct(products, needed) {
 const costOf = ({ price, deal }, units) => (deal && units >= deal.buy ? Math.round(units * deal.for / deal.buy * 100) / 100 : (price || Infinity) * units);
 
 /** Enough packs or pieces for an amount, or as many as a deal takes when that's cheaper: "3 for $5" instead of two at $3. */
-function packsToBuy(product, needed) {
+function packsToBuy(product, needed, food) {
   const grams = product.pack_grams || parseSize(product.size)?.value;
-  const units = Math.max(1, grams ? Math.ceil((needed || 0) / grams - (product.size === 'each' ? 0.25 : 0)) : 1);
+  const units = Math.max(1, grams ? Math.ceil((needed || 0) / usableGrams(product, grams, food) - (product.size === 'each' ? 0.25 : 0.01)) : 1);
   return units < product.deal?.buy && product.deal.for < costOf(product, units) ? product.deal.buy : units;
 }
 
 /** What enough of a product costs. */
-const costToBuy = (product, needed) => costOf(product, packsToBuy(product, needed));
+const costToBuy = (product, needed, food) => costOf(product, packsToBuy(product, needed, food));
 
 
 // ============================================================================

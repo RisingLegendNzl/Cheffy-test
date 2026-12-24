@@ -278,6 +278,7 @@ const handleEditProfileClean = useCallback(() => {
                 formData={formData}
                 nutritionalTargets={nutritionalTargets}
                 onViewRecipe={handleViewRecipe}
+                onReadLabel={handleReadLabel}
                 showToast={showToast}
             />
         );
@@ -289,6 +290,7 @@ const handleEditProfileClean = useCallback(() => {
         formData, 
         nutritionalTargets, 
         handleViewRecipe, 
+        handleReadLabel,
         onToggleMealEaten, 
         setSelectedDay,
         showToast
@@ -407,6 +409,7 @@ const handleEditProfileClean = useCallback(() => {
                                         results={results}
                                         onEditProfile={() => setIsMenuOpen(true)}
                                         onSeeMeals={() => handleTabChange('meals')}
+                                        onReadLabel={handleReadLabel}
                                     />
                                 )}
 

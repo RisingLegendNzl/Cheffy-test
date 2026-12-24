@@ -3,6 +3,8 @@
 // The numbers come with the plan, on the label of the product that was picked or from Cheffy's own table. The server sets
 // the portions with the same ones, so this has to count the way amountOf in utils/nutrition-facts.js does.
 
+import { eggWeight } from './packs.js';
+
 const KJ_PER_KCAL = 4.184;
 
 // In the order labels are printed in. Anything else a label mentions comes after these.
@@ -18,8 +20,8 @@ const IN_TABLE = [
   { id: 'fibre', name: 'Dietary fibre', unit: 'g', of: ({ fibre }) => fibre },
 ];
 
-/** Cheffy's own numbers per 100g as label rows. */
-export const tableRows = (facts) => IN_TABLE.map(({ of, ...row }) => ({ ...row, per100: of(facts) })).filter(({ per100 }) => typeof per100 === 'number');
+/** Cheffy's own numbers per 100g as label rows. None for a food it knows nothing about: that isn't zero. */
+export const tableRows = (facts) => (facts.source === 'missing' ? [] : IN_TABLE).map(({ of, ...row }) => ({ ...row, per100: of(facts) })).filter(({ per100 }) => typeof per100 === 'number');
 
 export const pickedProduct = (result) => result?.allProducts?.find((product) => product?.url === result.currentSelectionURL) || null;
 
@@ -36,9 +38,23 @@ export function factsOf(result) {
   return table ? { source: table.source, per: table.per, state: table.state, density: table.density || 1, rows: tableRows(table) } : null;
 }
 
-/** How much of an item there is, in what its numbers are per 100 of. */
-function amountOf(item, facts) {
-  const amount = facts.state === 'cooked' ? item.amount : item.bought ?? item.amount;
+/** True when a row's amount in a column ('per100' or 'perServing') is the most it can be. Older labels don't say which column. */
+export const isLess = ({ less }, column) => less === true || less === 'both' || less === column;
+
+const MILLIGRAMS = { g: 1000, mg: 1, 'µg': 0.001 };
+/** A row's amount in another unit, as far as it can be. */
+export const amountIn = ({ amount, unit }, wanted) => (unit === wanted || !MILLIGRAMS[unit] || !MILLIGRAMS[wanted] ? amount : amount * MILLIGRAMS[unit] / MILLIGRAMS[wanted]);
+
+/** The same for amounts that can be added up. */
+export const rowKey = ({ id, unit }) => (MILLIGRAMS[unit] ? id : `${id} ${unit}`);
+
+// Labels from before 24 December 2026 can have these under the shop's own name
+const NOW_CALLED = { 'fat-transfat': { id: 'trans', name: 'Trans', part: true }, transfat: { id: 'trans', name: 'Trans', part: true } };
+
+/** How much of an item there is, in what its numbers are per 100 of. egg: what one weighs from the carton that's picked now. */
+function amountOf(item, facts, egg) {
+  const weighed = facts.state === 'cooked' ? item.amount : item.bought ?? item.amount;
+  const amount = item.each && egg ? weighed * egg / item.each : weighed;
   if (item.measure === facts.per) return amount;
   return facts.per === 'ml' ? amount / facts.density : amount * facts.density;
 }
@@ -55,14 +71,17 @@ function amountOf(item, facts) {
 export function addUp(items, results) {
   const rows = new Map(), foods = new Set(), parts = [];
   for (const item of items || []) {
-    const facts = item?.food && typeof item.amount === 'number' ? factsOf(results?.[item.food]) : null;
+    const result = results?.[item?.food], facts = item?.food && typeof item.amount === 'number' ? factsOf(result) : null;
     if (!facts) return null;
     foods.add(item.food);
-    const share = amountOf(item, facts) / 100, own = {};
-    for (const { id, name, unit, part, less, per100 } of facts.rows) {
-      const amount = share * (less ? per100 / 2 : per100); // "less than 1g" is somewhere in between
-      const key = `${id} ${unit}`, row = rows.get(key) || { id, name, unit, part: Boolean(part), amount: 0, by: new Set() };
-      row.amount += amount;
+    const share = amountOf(item, facts, item.each && eggWeight(pickedProduct(result))) / 100, own = {};
+    for (const printed of facts.rows) {
+      const { id, name, unit, part, per100 } = { ...printed, ...NOW_CALLED[printed.id] };
+      const amount = share * (isLess(printed, 'per100') ? per100 / 2 : per100); // "less than 1g" is somewhere in between
+      // One label has omega 3 in g and another in mg. Together they're in g.
+      const key = rowKey({ id, unit }), row = rows.get(key) || { id, name, unit, part: Boolean(part), amount: 0, by: new Set() };
+      if (MILLIGRAMS[unit] > MILLIGRAMS[row.unit]) { row.amount = amountIn(row, unit); row.unit = unit; }
+      row.amount += amountIn({ amount, unit }, row.unit);
       row.by.add(item.food);
       rows.set(key, row);
       own[id] = (own[id] || 0) + amount;
@@ -93,6 +112,35 @@ export function withNewNutrition(mealPlan, results, food) {
   });
   return { plan, meals };
 }
+
+/**
+ * The plan after a product's label was looked up. It's kept with the product, and when that's the one that's picked, the
+ * meals with the food count with it from then on.
+ * @param {{ mealPlan: object[], results: object }} plan
+ * @param {string} key - The food
+ * @param {string} url - The product's
+ * @param {{ label: object|null, asked: boolean, facts: object }} answer - asked: false when the shop couldn't be asked
+ * @returns {{ mealPlan: object[], results: object, meals: number }} meals: how many come to something else now
+ */
+export function withLabelRead({ mealPlan, results }, key, url, { label, asked, facts }) {
+  const food = results?.[key];
+  if (!food) return { mealPlan, results, meals: 0 };
+  const next = { ...results, [key]: {
+    ...food,
+    facts: food.facts || (facts && { ...facts, added: true }), // the meals of an older plan don't go by them
+    allProducts: (food.allProducts || []).map((product) => (asked && product?.url === url ? { ...product, label } : product)),
+  } };
+  const { plan, meals } = asked && food.currentSelectionURL === url ? withNewNutrition(mealPlan, next, key) : { plan: mealPlan, meals: 0 };
+  return { mealPlan: meals > 0 ? plan : mealPlan, results: next, meals };
+}
+
+const named = ([key, result]) => ({ key, name: result.originalIngredient || key, product: pickedProduct(result) });
+
+/** The foods whose label the shop didn't give when the plan was made, and that nobody read since: [{ key, name, product }] */
+export const missingLabels = (results) => Object.entries(results || {}).filter(([, result]) => result?.labelMissed && pickedProduct(result)?.label === undefined).map(named).filter(({ product }) => product);
+
+/** The foods that count for nothing, because neither a label nor Cheffy's own table has numbers for them. */
+export const withoutNumbers = (results) => Object.entries(results || {}).filter(([, result]) => factsOf(result)?.source === 'missing').map(named);
 
 const inGrams = (value) => (value === 0 ? '0' : value < 0.1 ? '<0.1' : value < 10 ? String(Number(value.toFixed(1))) : Math.round(value).toLocaleString());
 

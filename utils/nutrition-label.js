@@ -8,7 +8,7 @@
  *   per                 'g' or 'ml': what the numbers per 100 are for
  *   nutrients           [{ id, name, unit, per100, perServing, daily }] in the order labels are printed in
  *                       part: it belongs to the one above, like sugars to carbohydrate
- *                       less: the label says "less than" this much
+ *                       less: the label says "less than" this much, in 'per100', 'perServing' or 'both'. Older labels have true.
  *                       daily: percent of an average adult's day in one serving
  *   ingredients, contains, mayContain, claims, stars
  *
@@ -36,6 +36,8 @@ const NUTRIENTS = [
 ];
 const CALORIES = /^(?:energy )?(?:calories|cals?|kcals?)$/; // "Energy (Cal)": the same number again
 
+/** True when a row's amount in a column is the most it can be. */
+const isLess = ({ less }, column) => less === true || less === 'both' || less === column;
 const plain = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const round = (value, digits = 3) => (value === null ? null : Number(value.toPrecision(digits)));
 
@@ -114,13 +116,22 @@ const tidyServing = (text) => String(text || '').trim().replace(/(\d+)\.0+(?=\D|
 const listOf = (value) => (Array.isArray(value) ? value : String(value || '').split(/[,;\n]/)).map((word) => String(word || '').trim()).filter(Boolean);
 const unique = (words) => { const seen = new Set(); return words.filter((word) => !seen.has(word.toLowerCase()) && seen.add(word.toLowerCase())); };
 
+// Said after "less than": "less than 1g", "<0.1g"
+const isRound = (value) => [0.01, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10].includes(value);
+/** Labels from before 25 December 2026 don't say which column "less than" was in. An amount like 3.2g was no "less than". */
+function whichIsLess(row) {
+  if (row.less !== true || isRound(row.per100) === isRound(row.perServing)) return row;
+  return { ...row, less: isRound(row.per100) ? 'per100' : 'perServing' };
+}
+
 /**
  * Now and then a shop has g and mg mixed up in one of its columns: Coles says 54 mg of sodium for a 170 g tub of yoghurt, and
  * 32 g for 100 g of it. The other rows show how the columns should compare. In one that's a thousand times off, the wrong amount
  * is the one that makes no sense in the unit it's usually printed in: too much sodium, or too little protein.
  * @param {object|null} label - From here, or kept from before this was looked at
  */
-function withUnitsRight(label) {
+function withUnitsRight(kept) {
+  const label = kept && { ...kept, nutrients: (kept.nutrients || []).map(whichIsLess) };
   const compared = (label?.nutrients || []).filter(({ per100, perServing }) => per100 > 0 && perServing > 0).map((row) => ({ row, times: row.perServing / row.per100 }));
   if (compared.length < 3) return label;
   const usual = compared.map(({ times }) => times).sort((a, b) => a - b)[Math.floor(compared.length / 2)];
@@ -161,7 +172,7 @@ function labelFrom(rows, { serving, servings, size, ...rest }) {
       perServing: perServing ? round(perServing.value) : null,
       ...(row.daily >= 0 && row.daily !== null && { daily: row.daily }),
       ...((printed?.part || (!printed && row.part)) && { part: true }),
-      ...((per100?.less || perServing?.less) && { less: true }),
+      ...((per100?.less || perServing?.less) && { less: per100?.less && perServing?.less ? 'both' : per100?.less ? 'per100' : 'perServing' }),
     };
     if (CALORIES.test(said)) { calories = entry; continue; }
     const list = printed ? known : others;
@@ -230,7 +241,7 @@ const POLYOLS = /erythritol|xylitol|maltitol|sorbitol|isomalt|polyols?|allulose|
  * @returns {{ kcal: number, protein: number, fat: number, carbs: number }|null}
  */
 function numbersOn(label) {
-  const per100 = (id) => { const row = label?.nutrients.find((nutrient) => nutrient.id === id); return row && row.per100 !== null ? (row.less ? row.per100 / 2 : row.per100) : null; };
+  const per100 = (id) => { const row = label?.nutrients.find((nutrient) => nutrient.id === id); return row && row.per100 !== null ? (isLess(row, 'per100') ? row.per100 / 2 : row.per100) : null; };
   const [energy, protein, fat, carbs] = ['energy', 'protein', 'fat', 'carbs'].map(per100);
   if ([energy, protein, fat, carbs].includes(null) || protein + fat + carbs > 106) return null;
   const polyols = (label.nutrients || []).filter(({ id }) => POLYOLS.test(id)).reduce((sum, { per100: grams }) => sum + (grams || 0), 0);

@@ -7,6 +7,7 @@ import { exportMealPlanToClipboard } from '../utils/mealPlanExporter';
 import { DayDots, Icon, MealPicture, TapeName, Ticket } from '../prep/pieces';
 import { DayScale } from '../prep/scale';
 import { DayNutrition } from './Nutrition';
+import { MissingLabels } from './MissingLabels';
 
 const NO_MEALS = [];
 
@@ -61,6 +62,7 @@ const MealPlanDisplay = ({
     eatenMeals,
     onToggleMealEaten,
     onViewRecipe,
+    onReadLabel,
     showToast,
 }) => {
     const [copying, setCopying] = useState(false);
@@ -115,6 +117,8 @@ const MealPlanDisplay = ({
             )}
 
             <DayScale eaten={totals.eaten} target={target} />
+
+            <MissingLabels results={results} onReadLabel={onReadLabel} />
 
             <ul className="ps-meals">
                 {dayMeals.map((meal, index) => (meal && meal.name ? (

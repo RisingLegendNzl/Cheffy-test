@@ -157,7 +157,7 @@ const YIELDS = {
     quinoa: { dry_to_cooked: 3.0 },     // 1 cup dry quinoa -> 3 cups cooked
     oats: { dry_to_cooked: 2.0 },       // 1 cup dry oats -> 2 cups cooked
     couscous: { dry_to_cooked: 2.5 },
-    lentils: { dry_to_cooked: 2.5 },
+    lentil: { dry_to_cooked: 2.5 },
     chickpea: { dry_to_cooked: 2.2 },
     black_bean: { dry_to_cooked: 2.6 },
     pinto_bean: { dry_to_cooked: 2.6 },
@@ -270,6 +270,9 @@ function normalizeToGramsOrMl(item, log) {
         safeLog(`[Unit Conversion] Converting ${qty}ml of '${key}' to ${qty * density}g using density ${density}.`, 'DEBUG', 'CALC');
         return { value: qty * density, unit: 'g' }; // Convert ml to g for calculation consistency
     }
+
+    // Eggs weigh what the carton that was bought says: see utils/pack-weight.js
+    if (item.unitGrams > 0) return { value: qty * item.unitGrams, unit: 'g' };
 
     // Heuristic unit weights (converts pieces/slices etc. to g)
     // PHASE 2: Use dynamic unit weights with size hints
@@ -430,6 +433,9 @@ function inferHints(item, log) {
     const safeLog = typeof log === 'function' ? log : () => {};
     let { key, stateHint, methodHint } = item;
     const keyLower = (key || '').toLowerCase();
+
+    // "Cooked sushi rice" is weighed cooked, whatever the hint says: the AI often gives "as_pack"
+    if (/(^|[^a-z])cooked([^a-z]|$)/.test(keyLower)) return { stateHint: 'cooked', methodHint };
 
     // If stateHint is provided and valid, trust it.
     const validHints = ["dry", "raw", "cooked", "as_pack"];

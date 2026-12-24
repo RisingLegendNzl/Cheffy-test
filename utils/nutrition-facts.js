@@ -5,11 +5,12 @@
  * (utils/nutrition-label.js). Without a label that can be used, it comes from Cheffy's own table (api/nutrition-search.js).
  *
  * Facts: {
- *   source    'label', 'table', or 'estimate' for a food that isn't in the table
+ *   source    'label', 'table', 'estimate' for a kind of food that isn't in the table, or 'missing' for one Cheffy knows
+ *             nothing about. That one counts for nothing, and the app says so.
  *   per       'g' or 'ml'
  *   state     'cooked' when the numbers are for the food as it's eaten. Otherwise they're for what's bought.
  *   density   grams in a ml
- *   kcal, protein, fat, carbs, and fibre when it's known
+ *   kcal, protein, fat, carbs without the fibre, and fibre when it's known
  * }
  * The app works a meal out again when another product is picked: see web/src/helpers/nutrition.js, which has to count the
  * same way as amountOf() here.
@@ -32,18 +33,24 @@ const DENSITIES = [
 
 const LIQUID = /\b(?:stock|broth|milk|juice|soup|gravy|coffee|tea|cordial|water)\b(?! (?:powder|cubes?|chocolate|biscuits?))/;
 
-/** What Cheffy's own table says about a food. There's always an answer, if only a rough one. */
+// Labels in Australia and Britain have carbohydrate without the fibre in it. The American numbers most of the table has don't.
+const FIBRE_APART = /^(?:label|cofid)$/i;
+
+/** What Cheffy's own table says about a food. For some it's only a rough estimate, and for a few there's nothing. */
 async function tableFacts(food, log = quiet) {
   const found = await lookupIngredientNutrition(food, log), name = String(food).toLowerCase().replace(/_/g, ' ');
   const number = (value) => (Number(value) > 0 ? Number(value) : 0);
-  const protein = number(found.protein), fat = number(found.fat), carbs = number(found.carbs);
+  const guessed = found.source === 'FALLBACK', missing = guessed && found.inferredCategory === 'unknown';
+  const [protein, fat, listed, fibre] = missing ? [0, 0, 0, 0] : [found.protein, found.fat, found.carbs, found.fiber].map(number);
+  const carbs = FIBRE_APART.test(found.originalSource) ? listed : Math.max(0, Number((listed - fibre).toFixed(2)));
   return {
-    source: found.source === 'FALLBACK' ? 'estimate' : 'table',
+    source: missing ? 'missing' : guessed ? 'estimate' : 'table',
     per: 'g',
     state: found.state === 'cooked' ? 'cooked' : found.state === 'dry' ? 'dry' : 'as_sold',
     ...(LIQUID.test(name) && { liquid: true }),
     density: Number(found.density) || DENSITIES.find(([pattern]) => pattern.test(name))?.[1] || 1,
-    kcal: 4 * protein + 9 * fat + 4 * carbs,
+    // As listed: the usual 4, 9 and 4 are too much for vegetables, and leave out the fibre
+    kcal: missing ? 0 : number(found.calories) || 4 * protein + 9 * fat + 4 * carbs + 2 * fibre,
     protein, fat, carbs,
     ...(found.fiber >= 0 && found.source !== 'FALLBACK' && { fibre: Number(found.fiber) }),
   };

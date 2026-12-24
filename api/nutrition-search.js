@@ -483,14 +483,14 @@ const KEY_BY_NAME = new Map([
 function matchToLists(query) {
   const name = query
     .replace(/\btinned\b/gi, 'canned')
-    .replace(/no added salt|(low|reduced)[ -](salt|sodium)|salt[ -]reduced|skin[ -]o(n|ff)|bone[ -]in/gi, '');
+    .replace(/no added salt|(low|reduced)[ -](salt|sodium)|salt[ -]reduced|skin[ -]o(n|ff)|bone[ -]in|\b(short|medium|long)[ -]grain(ed)?\b/gi, '');
   const full = normalizeKey(name);
   // "Beef mince (5% fat), raw" -> "beef_mince"
   const main = normalizeKey(name.replace(/\(.*?\)|\d+ ?%( lean| fat( free)?)?|(,| in ).*$/gi, ' '));
-  // normalizeKey drops "light", but light mayonnaise has its own entry
+  // normalizeKey drops "light", but light mayonnaise and light cream have their own entries
   const lite = normalizeKey(name.replace(/\blight\b/gi, 'lite'));
 
-  for (const key of [lite, full, withoutPrepWords(full), main, withoutPrepWords(main)]) {
+  for (const key of [lite, withoutPrepWords(lite), full, withoutPrepWords(full), main, withoutPrepWords(main)]) {
     const match = KEY_BY_NAME.get(sameWords(key));
     if (match) return match;
   }
@@ -545,6 +545,7 @@ function transformCanonToOutput(canonData, key) {
   return {
     status: 'found',
     source: 'CANON',
+    originalSource: canonData.source,
     servingUnit: '100g',
     usda_link: null,
     calories: canonData.kcal_per_100g,
@@ -891,7 +892,8 @@ async function lookupIngredientNutrition(ingredientKey, log = console.log) {
   pipelineStats.totalQueries++;
   
   // --- TIER 1: HOT-PATH (RFC-002 enforced) ---
-  let out = lookupHotPath(normalizedKey, log);
+  // Not for "light" foods: normalizedKey doesn't have that word, and matchToLists() looks for the light version first
+  let out = /\blight\b/i.test(query) ? null : lookupHotPath(normalizedKey, log);
 
   // --- TIER 2: CANONICAL ---
   if (!out) {

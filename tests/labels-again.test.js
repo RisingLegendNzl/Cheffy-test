@@ -1,0 +1,88 @@
+'use strict';
+// Error 1 of the audit of 24 December 2026: the shop's API hung, and 20 labels were left out without a word
+
+const { answer, quiet } = require('./stand-ins');
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { openShop } = require('../utils/shop');
+const { factsFor } = require('../utils/product-facts');
+
+const UDON = { panels: [
+  { basis: 'Per 100g', nutrients: [['Energy', 610, 'kJ'], ['Protein', 4, 'g'], ['Fat Total', 1, 'g'], ['Carbohydrate', 30, 'g']].map(([name, amount, unit]) => ({ name, amount, unit })) },
+], serving_size: '100g' };
+const table = { source: 'table', per: 'g', state: 'dry', density: 1, kcal: 350, protein: 12, fat: 1, carbs: 72 };
+const product = { name: 'Udon Noodles', size: '200g', url: 'https://x/udon' };
+
+let asked;
+beforeEach(() => { answer.stored.clear(); asked = []; });
+/** A shop that doesn't answer for so many calls. */
+const downFor = (calls) => { answer.axios = async (url) => {
+  asked.push(url);
+  if (asked.length <= calls) throw new Error('timeout of 15000ms exceeded');
+  if (url.endsWith('/products/details')) return { data: { nutrition: UDON }, headers: {} };
+  return { data: { categories: [{ id: 1, name: 'Pantry', children: [], sub_categories: [] }] }, headers: {} };
+}; };
+const visit = (options) => openShop('Coles', { waits: [5, 5], ...options });
+/** What the plan does until the shop is given up on. */
+async function wearOut(shop) { for (const id of [1, 2, 3, 4]) await shop.label({ id }).catch(quiet); }
+
+test('a shop that answers again is used again', async () => {
+  downFor(4);
+  const shop = visit();
+  await wearOut(shop);
+  assert.equal(shop.open, false);
+  assert.equal(await shop.back(), true);
+  assert.equal(shop.open, true);
+});
+
+test('a label that was missed is read once the shop answers again', async () => {
+  downFor(4);
+  const shop = visit();
+  await wearOut(shop);
+  const { facts, label, missed } = await factsFor(product, { food: 'udon noodles', id: 9, table, shop, log: quiet, isOver: () => false });
+  assert.equal(facts.source, 'label');
+  assert.equal(label.used, true);
+  assert.equal(missed, false);
+});
+
+test('a label that stays missing is reported and logged', async () => {
+  downFor(Infinity);
+  const shop = visit(), said = [];
+  await wearOut(shop);
+  const { facts, label, missed } = await factsFor(product, { food: 'udon noodles', id: 9, table, shop, log: (message) => said.push(message), isOver: () => false });
+  assert.equal(facts, table);
+  assert.equal(label, undefined);
+  assert.equal(missed, true);
+  assert.ok(said.some((message) => /udon noodles.*label/i.test(message)));
+});
+
+test('the shop is only waited for once in a plan', async () => {
+  downFor(Infinity);
+  const shop = visit();
+  await wearOut(shop);
+  await Promise.all([shop.back(), shop.back()]);
+  const before = asked.length;
+  assert.equal(await shop.back(), false);
+  assert.equal(asked.length, before);
+});
+
+test('without time left, nobody waits', async () => {
+  downFor(Infinity);
+  const shop = visit({ isOver: () => true });
+  const { missed } = await factsFor(product, { food: 'udon noodles', id: 9, table, shop, log: quiet, isOver: () => true });
+  assert.equal(missed, true);
+  assert.equal(asked.length, 0);
+});
+
+test('a product without a label is not missing one', async () => {
+  answer.axios = async () => ({ data: {}, headers: {} });
+  const { label, missed } = await factsFor(product, { food: 'udon noodles', id: 9, table, shop: visit(), log: quiet, isOver: () => false });
+  assert.equal(label, null);
+  assert.equal(missed, false);
+});
+
+test('an account without a subscription has no labels to miss', async () => {
+  answer.axios = async () => { throw Object.assign(new Error('403'), { response: { status: 403, data: { message: 'You are not subscribed to this API.' } } }); };
+  const { missed } = await factsFor(product, { food: 'udon noodles', id: 9, table, shop: visit(), log: quiet, isOver: () => false });
+  assert.equal(missed, false);
+});

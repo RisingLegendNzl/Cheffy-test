@@ -179,7 +179,7 @@ async function lookFor(ingredient, { store, log, shop = null, before, isLate = (
  */
 function chooseFrom({ products, via, trace, record, answers, outOfTime }, ingredient, { store, log }) {
   const name = ingredient.originalIngredient;
-  const chosen = products.length > 0 ? chooseProduct(products, ingredient.totalGramsRequired) : null;
+  const chosen = products.length > 0 ? chooseProduct(products, ingredient.totalGramsRequired, name) : null;
   if (chosen) trace.setSelection(chosen, 'discovery', via);
   else trace.setFailed(answers > 0 ? 'Nothing found that matches' : outOfTime ? 'Ran out of time' : `${store}'s search didn't answer`);
   log(`[${name}] ${chosen ? `Buying "${chosen.name}" ${chosen.size} $${chosen.price}` : 'Not found'}`, chosen ? 'INFO' : 'WARN', 'MARKET_RUN');
@@ -198,12 +198,13 @@ function chooseFrom({ products, via, trace, record, answers, outOfTime }, ingred
  * much again on any of the other days.
  * @param {object[]} products - From lookFor()
  * @param {number} amount - How much the first day needs
+ * @param {string} food - What the plan calls it
  * @returns {object|null}
  */
-function certainChoice(products, amount, days) {
+function certainChoice(products, amount, days, food) {
   if (products.length === 0) return null;
-  const first = chooseProduct(products, amount);
-  for (let times = 2; times <= days; times += 1) if (chooseProduct(products, amount * times) !== first) return null;
+  const first = chooseProduct(products, amount, food);
+  for (let times = 2; times <= days; times += 1) if (chooseProduct(products, amount * times, food) !== first) return null;
   return first;
 }
 

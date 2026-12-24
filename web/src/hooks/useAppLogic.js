@@ -6,7 +6,7 @@ import usePlanPersistence from './usePlanPersistence';
 import { authMessage } from '../helpers/authErrors';
 import { priceList } from '../helpers/packs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
-import { withNewNutrition } from '../helpers/nutrition';
+import { withLabelRead, withNewNutrition } from '../helpers/nutrition';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
 import {
     cachePlan,
@@ -1037,14 +1037,15 @@ const useAppLogic = ({
             const response = await fetch(`${NUTRITION_API_URL}?${about}`);
             if (!response.ok) throw new Error(`Nutrition API Error ${response.status}`);
             const { label, asked, facts } = await response.json();
-            setResults(prev => (!prev[key] ? prev : {
-                ...prev,
-                [key]: {
-                    ...prev[key],
-                    facts: prev[key].facts || (facts && { ...facts, added: true }), // the meals of an older plan don't go by them
-                    allProducts: (prev[key].allProducts || []).map(p => (asked && p?.url === product.url ? { ...p, label } : p))
-                }
-            }));
+            // Worked out from the plan as it is by now. When it's the product that was picked, its meals change with it.
+            const { meals, ...plan } = withLabelRead(planRef.current, key, product.url, { label, asked, facts });
+            planRef.current = plan; // another label can come in before this one is on the screen
+            if (asked) isChanged.current = true;
+            setResults(plan.results);
+            if (meals > 0) {
+                setMealPlan(plan.mealPlan);
+                showToast(`Nutrition updated in ${meals === 1 ? '1 meal' : `${meals} meals`}`, 'success');
+            }
             say(asked ? 'read' : 'off');
             return asked ? label : undefined;
         } catch (err) {
@@ -1052,7 +1053,7 @@ const useAppLogic = ({
             say('failed');
             return undefined;
         }
-    }, [formData.store]);
+    }, [formData.store, showToast]);
 
     const handleSubstituteSelection = useCallback(async (key, newProduct) => {
         pickedRef.current[key] = newProduct.url;

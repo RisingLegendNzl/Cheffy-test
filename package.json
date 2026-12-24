@@ -4,6 +4,7 @@
   "description": "Unified proxy and orchestrator for Cheffy with direct macro quantification.",
   "private": true,
   "scripts": {
+    "test": "node --test tests/*.test.js",
     "build:canon": "node scripts/build-canon.js",
     "prebuild": "npm run build:canon",
     "build:web": "cd web && npm run build",
