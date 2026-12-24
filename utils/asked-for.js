@@ -13,7 +13,7 @@ const { DISH_WORDS } = require('./dish-check');
 const { notAllowed } = require('./food-needs');
 
 // Not something anyone asks for by itself: "spicy", "with herbs". What it takes is up to the dish.
-const NOT_ASKED = new Set(['spicy', 'herbs', 'spices', 'salt', 'pepper', 'oil', 'butter', 'stock', 'sugar', 'garlic', 'onion']);
+const NOT_ASKED = new Set(['spicy', 'herbs', 'spices', 'salt', 'pepper', 'oil', 'butter', 'stock', 'sugar', 'garlic', 'onion', 'wine', 'breadcrumbs']);
 // A dish can be called a steak when it's tuna. Someone who asks for steak wants beef.
 const MEANT = { steak: /\b(?:beef|steaks?|sirloin|rump|porterhouse|scotch fillet|eye fillet|rib ?eye|t[- ]bone)\b(?!.*(?:mince|stock|jerky|sausage))/i };
 const WORDS = DISH_WORDS.filter(({ word }) => !NOT_ASKED.has(word)).map((one) => ({ ...one, foods: MEANT[one.word] || one.foods }));

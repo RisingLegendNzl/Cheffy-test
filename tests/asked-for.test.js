@@ -19,6 +19,7 @@ test('a food in the text is asked for, whatever the shop calls it', () => {
   assert.deepEqual(askedOf('Clean high-protein — grilled salmon, chicken stir-fry, fresh bowls', 'white rice', 'salmon fillets', 'chicken thigh', 'chicken breast'), ['salmon fillets', 'chicken thigh']);
   assert.deepEqual(askedOf('spicy comfort food with herbs', 'white rice', 'fresh parsley', 'chilli flakes'), []);
   assert.deepEqual(askedOf('', 'sirloin steak'), []);
+  assert.deepEqual(notListed(list('white rice'), 'something for a dinner with a glass of wine'), []);
 });
 test('what they do not want is not asked for', () => {
   for (const text of ['No steak please', "I don't like steak", 'Italian, without steak or mushrooms', "allergic to steak", 'anything but steak']) assert.deepEqual(askedOf(text, 'sirloin steak', 'mushrooms'), [], text);

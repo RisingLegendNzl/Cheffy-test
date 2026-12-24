@@ -36,6 +36,8 @@ const SAID = [
   // What dishes are seasoned with. It has to be on the shopping list too.
   ['salt', SALT, `${SALT}|salted (?:boiling )?water`], ['pepper', `${PEPPER}(?:corns?)?`, PEPPER], ['oil', '\\w*oil(?: spray)?|cooking spray', 'oil'], ['butter', `${BUTTER}|margarine|ghee`, BUTTER],
   ['soy sauce', 'soy sauce|tamari|kecap manis'], ['oyster sauce'], ['hoisin', 'hoisin(?: sauce)?'], ['worcestershire'], ['ketchup', 'ketchup|tomato sauce'], ['mustard'], ['mayonnaise', 'mayo(?:nnaise)?|aioli', 'mayo(?:nnaise)?'],
+  ['wine', '(?<!vinegar )wine(?! vinegar)|sherry|marsala|sake|mirin', 'wine(?! vinegar)'], ['cream', 'cream|cr[eè]me fra[iî]che', 'cream(?! cheese)'], ['capers', 'capers?'], ['anchovies', 'anchov(?:y|ies)|fish sauce', 'anchov(?:y|ies)'], ['harissa'], ['gochujang'],
+  ['breadcrumbs', '\\w*bread ?crumbs?|panko|\\w*bread|sourdough|rolls?|baguette|ciabatta', 'bread ?crumbs?|panko'],
   ['vinegar'], ['stock', 'stock|broth|bouillon', '(?:stock|broth)(?! ?pots?)'], ['sugar', `${SUGAR}|sweetener|stevia`, SUGAR], ['syrup'], ['cornflour', 'corn ?flour|corn ?starch', 'corn ?flour|corn ?starch'],
   ...'paprika|cumin|turmeric|oregano|thyme|rosemary|sage|nutmeg|cardamom|garam masala|za\'atar|sumac|chives'.split('|').map((word) => [word, `${word}|mixed herbs|italian (?:herbs|seasoning)|spice mix|seasoning`, word]),
   ['herbs', HERBS, 'herbs?'], ['spices', `${HOT}|cinnamon|nutmeg|turmeric|cardamom|coriander|ginger|seasoning|\\w+ powder`, 'spices'],

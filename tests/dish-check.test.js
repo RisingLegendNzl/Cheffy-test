@@ -28,6 +28,11 @@ test('words that are also something else are not taken for a food', () => {
   const meal = { name: 'Nutty Oats', items: items('almonds', 'rolled oats') };
   assert.deepEqual(recipeProblems({ description: 'Nice', instructions: ['Toast the almonds.', 'Wrap the bowl, and soak the oats overnight.'] }, meal), []);
 });
+test('what richer recipes reach for is found too, when it was never bought', () => {
+  const said = (text, ...keys) => notInIt(text, items('chicken thigh', 'olive oil', 'garlic', ...keys), { isSteps: true });
+  for (const [text, word] of [['Pour in a splash of white wine and let it bubble.', 'wine'], ['Stir in the cream.', 'cream'], ['Scatter over the capers.', 'capers'], ['Melt in two anchovies.', 'anchovies'], ['Stir in a spoon of harissa.', 'harissa'], ['Add the gochujang.', 'gochujang'], ['Top with panko.', 'breadcrumbs']]) assert.deepEqual(said(text), [word], text);
+  for (const [text, ...keys] of [['Add the wine.', 'shaoxing wine'], ['Add the red wine vinegar.', 'red wine vinegar'], ['Stir in the cream.', 'coconut cream'], ['Whisk until creamy and smooth.'], ['Spread over the cream cheese.', 'cream cheese', 'tasty cheese'], ['Scatter over the crumbs.', 'wholemeal bread'], ['Fry the breadcrumbs until golden.', 'sourdough bread'], ['Stir in the crème fraîche.', 'creme fraiche']]) assert.deepEqual(said(text, ...keys), [], text);
+});
 test('blueberries are not any berry, and sweet potato is not potato', () => {
   assert.deepEqual(notInIt('Strawberry Oats', items('rolled oats', 'frozen blueberries')), ['strawberry']);
   assert.deepEqual(notInIt('Sweet Potato Mash', items('potatoes')), ['sweet potato']);
