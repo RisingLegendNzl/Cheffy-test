@@ -69,7 +69,8 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
 
   // 1. Global banned
   const ownName = originalIngredient.toLowerCase(); // a word from it is fine: "olive oil spray" can be a spray
-  const banned = bannedKeywords.find(kw => productNameLower.includes(kw) && !ownName.includes(kw))
+  const saidOnPack = productNameLower.replace(/\bocean spray\b/g, ''); // a brand of cranberries
+  const banned = bannedKeywords.find(kw => saidOnPack.includes(kw) && !ownName.includes(kw))
     || BANNED_WHOLE_WORDS.find(kw => wordPattern(kw).test(productNameLower) && !ownName.includes(kw));
   if (banned) {
     return fail(`not food: "${banned}"`);
