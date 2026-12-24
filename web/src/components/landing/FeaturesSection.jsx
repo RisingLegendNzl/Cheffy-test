@@ -1,6 +1,6 @@
 // web/src/components/landing/FeaturesSection.jsx
 import React from 'react';
-import { DayDots, MealTray, Ticket, Tub } from '../../prep/pieces';
+import { DayDots, MealPicture, Ticket, Tub } from '../../prep/pieces';
 import { Needle } from '../wizard/stepIcons';
 
 const BOWL = { name: 'Chicken rice broccoli', items: [{ key: 'chicken' }, { key: 'rice' }, { key: 'broccoli' }] };
@@ -10,7 +10,7 @@ const FEATURES = [
   {
     title: 'AI Meal Generation',
     description: 'Intelligent suggestions shaped by your preferences, restrictions, and nutritional targets — no two plans are the same.',
-    picture: <><MealTray meal={BOWL} /><MealTray meal={PASTA} /></>,
+    picture: <><MealPicture meal={BOWL} /><MealPicture meal={PASTA} /></>,
   },
   {
     title: 'Precision Macro Tracking',

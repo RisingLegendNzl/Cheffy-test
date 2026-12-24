@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { exportMealPlanToClipboard } from '../utils/mealPlanExporter';
-import { DayDots, Icon, MealTray, TapeName, Ticket } from '../prep/pieces';
+import { DayDots, Icon, MealPicture, TapeName, Ticket } from '../prep/pieces';
 import { DayScale } from '../prep/scale';
 import { DayNutrition } from './Nutrition';
 
@@ -32,7 +32,7 @@ const MealCard = ({ meal, index, eaten, onOpen, onToggle }) => {
         <li className="ps-card ps-meal">
             <button type="button" className="ps-meal-open" onClick={onOpen} aria-label={`${slot}: ${meal.name}. Open recipe`}>
                 <span className="ps-meal-tray">
-                    <MealTray meal={meal} eaten={eaten} />
+                    <MealPicture meal={meal} eaten={eaten} />
                     <Ticket size={14} className="is-tight ps-meal-kcal">{Math.round(meal.subtotal_kcal || 0).toLocaleString()} kcal</Ticket>
                 </span>
                 <span className="ps-meal-text">

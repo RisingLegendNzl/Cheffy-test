@@ -1,5 +1,5 @@
 // web/src/prep/food.js
-// Which drawing in /public/food goes with an ingredient, and which three foods to show in a meal's tray.
+// Which drawing in /public/food goes with an ingredient. How a whole meal looks is in dishes.js.
 
 // Checked from the top, so the more exact names come first.
 const RULES = [
@@ -137,32 +137,6 @@ export const foodSrc = (drawing) => `/food/${drawing}.svg`;
 
 /** The name of an ingredient in a plan, whichever shape it arrives in. */
 export const itemName = (item) => (typeof item === 'string' ? item : item?.key || item?.name || item?.ingredient || item?.originalIngredient || '');
-
-/** Its amount in the plan, in g or ml. */
-export const itemAmount = (item) => Number(item?.qty_value ?? item?.qty ?? item?.quantity ?? 0) || 0;
-
-// Used in small amounts, so never what a meal looks like
-const SMALL_PARTS = new Set(['oil', 'spices', 'stock', 'soy-sauce', 'garlic', 'flour', 'lemon', 'honey', 'curry-paste', 'butter', 'seeds']);
-
-/**
- * Up to three drawings for a meal's tray, the main food first.
- * Foods in the meal's name come in the order it names them, then the heavier ones.
- */
-export function trayFor(meal) {
-  const title = String(meal?.name || '').toLowerCase();
-  const seen = new Set(), foods = [];
-  for (const item of meal?.items || []) {
-    const name = itemName(item), drawing = foodFor(name);
-    if (!drawing || seen.has(drawing)) continue;
-    seen.add(drawing);
-    const places = name.toLowerCase().split(/[\s_]+/).filter((word) => word.length > 3 && !/^(protein|powder|whole|fresh|light|lean|mixed|with)$/.test(word)).map((word) => title.indexOf(word.replace(/e?s$/, ''))).filter((at) => at >= 0);
-    const small = SMALL_PARTS.has(drawing);
-    foods.push({ drawing, small, rank: (small ? -1000 : 0) + (places.length ? 900 - Math.min(...places, 300) : Math.min(itemAmount(item), 500)) });
-  }
-  foods.sort((a, b) => b.rank - a.rank);
-  const main = foods.filter((f) => !f.small);
-  return (main.length ? main : foods).slice(0, 3).map((f) => f.drawing);
-}
 
 // Words that describe the pack or the cut, dropped where there's only room for a short name
 const EXTRA_WORDS = /\b(fresh|raw|dry|dried|cooked|uncooked|skinless|boneless|trimmed|free range|organic|extra virgin|reduced fat|low fat|fat free|no added salt|salt reduced|unsalted|salted|large|medium|small|whole ?meal|plain|natural|baby|sliced|diced|chopped|grated|shredded|minced|ripe|fillets?|florets?|cloves?|breast|canned|tinned|frozen|lean)\b/gi;

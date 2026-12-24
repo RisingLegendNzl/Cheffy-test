@@ -1,7 +1,7 @@
 // web/src/prep/pieces.jsx
-// The kitchen things every screen is built from: tape labels, price tickets, tubs, meal trays, shelves, day dots.
-import React, { useId, useLayoutEffect, useRef, useState } from 'react';
-import { foodFor, foodSrc, trayFor } from './food';
+// The kitchen things every screen is built from: tape labels, price tickets, tubs, meal pictures, shelves, day dots.
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { foodFor, foodSrc } from './food';
 import { LogoMark } from './brand';
 
 /** An id that is safe inside url(#…). */
@@ -132,19 +132,31 @@ export const Tub = ({ name, drawing, w = 80, h = 72, level = 1, scale = 0.95, gh
   );
 };
 
-/** A black meal-prep tray seen from above, with up to three foods. `eaten` empties it. */
-export const MealTray = ({ meal, eaten = false, big = false, className, children }) => {
-  const foods = trayFor(meal);
+// The dishes load next to the app, so they never hold up its start
+let dishes = null, loading = null;
+const loadDishes = () => {
+  loading = loading || import('./dishes').then((module) => { dishes = module; }, () => { loading = null; });
+  return loading;
+};
+loadDishes();
+
+/**
+ * What a meal looks like: the dish it is, with its own ingredients on it. `eaten` leaves the empty plate,
+ * `big` is the wide one on a recipe, with the ingredients beside the dish.
+ */
+export const MealPicture = ({ meal, eaten = false, big = false, className, children }) => {
+  const [ready, setReady] = useState(Boolean(dishes));
+  useEffect(() => {
+    if (ready) return undefined;
+    let live = true;
+    loadDishes().then(() => { if (live && dishes) setReady(true); });
+    return () => { live = false; };
+  }, [ready]);
+  const picture = useMemo(() => (ready ? dishes.pictureOf(meal, { wide: big }) : null), [ready, meal, big]);
   return (
-    <span className={cx('ps-tray', big && 'ps-tray-big', eaten && 'is-eaten', className)} data-cells={Math.max(foods.length, 1)}>
-      {(foods.length ? foods : [null]).map((food, i) => {
-        const whole = food === 'chicken' && i === 0;
-        return (
-          <span key={food || i} className="ps-tray-cell">
-            {food && <span className={cx('ps-tray-food', whole && 'is-whole')} style={{ backgroundImage: `url(${foodSrc(whole ? 'chicken-breast' : food)})` }} />}
-          </span>
-        );
-      })}
+    <span className={cx('ps-dish', big && 'ps-dish-big', eaten && 'is-eaten', className)} data-dish={picture?.kind}>
+      {picture && <img src={picture.dish} alt="" draggable={false} />}
+      {picture?.food && <img src={picture.food} alt="" draggable={false} className="ps-dish-food" />}
       {children}
     </span>
   );

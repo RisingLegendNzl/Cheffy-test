@@ -1,12 +1,12 @@
 // web/src/components/RecipeModal.jsx
-// One meal's recipe: the tray, its calories and macros, the ingredients in tubs with their amounts, the steps, and
+// One meal's recipe: its picture, its calories and macros, the ingredients in tubs with their amounts, the steps, and
 // everything else that's in it. Tapping a step marks where you're up to.
 
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize.js';
 import VoiceCookingButton from './voice/VoiceCookingButton.jsx';
 import { shortName } from '../prep/food';
-import { Icon, MealTray, Shelves, Tape, TapeName, Ticket, Tub } from '../prep/pieces';
+import { Icon, MealPicture, Shelves, Tape, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
 import { MealNutrition } from './Nutrition';
 
@@ -49,7 +49,7 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
     <Sheet label={meal.name} onClose={onClose} zIndex={MODAL_Z} banner>
       <div className="ps-screen">
         <div className="ps-recipe-top">
-          <MealTray meal={meal} big />
+          <MealPicture meal={meal} big />
           <TapeName as="h2" name={meal.name} size={24} smallSize={20} className="ps-recipe-name" />
         </div>
 

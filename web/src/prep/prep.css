@@ -73,8 +73,6 @@
   --ps-stitch: rgba(247, 240, 223, .62);
   --ps-tray: #1c2527;
   --ps-tray-edge: #526268;
-  --ps-tray-cell: #2c383b;
-  --ps-tray-dip: #0f1617;
   --ps-shelf: #fbf5e6;
   --ps-shelf-ink: #17221d;
   --ps-shelf-soft: #4a5568;
@@ -158,8 +156,6 @@
     --ps-stitch: rgba(247, 240, 223, .42);
     --ps-tray: #0f1722;
     --ps-tray-edge: #4d6079;
-    --ps-tray-cell: #263548;
-    --ps-tray-dip: #0b111a;
     --ps-shelf: #223043;
     --ps-shelf-ink: #e9eff6;
     --ps-shelf-soft: #b1bfd0;
@@ -326,26 +322,16 @@ path.ps-tub-ghost[fill="none"] { fill: none; }
 .ps-tub-food.is-filling { transform: translateY(24px); animation: ps-fill 1.8s ease-in-out infinite alternate; }
 @keyframes ps-fill { from { transform: translateY(40px); } to { transform: translateY(12px); } }
 
-/* ── Meal tray ── */
-.ps-tray {
-  --food: 114px;
-  position: relative; display: grid; box-sizing: border-box; width: 104px; height: 80px; padding: 6px; gap: 5px;
-  grid-template: 1fr 1fr / 1.17fr 1fr;
+/* ── Meal pictures ── */
+.ps-dish {
+  position: relative; display: block; box-sizing: border-box; overflow: hidden; width: 108px; height: 90px;
   border-radius: 14px; background: var(--ps-tray); box-shadow: inset 0 0 0 1.5px var(--ps-tray), inset 0 0 0 3px var(--ps-tray-edge), 0 3px 4px rgba(23, 34, 29, .26);
 }
-.ps-tray-cell { position: relative; overflow: hidden; border-radius: 8px; background: var(--ps-tray-cell); box-shadow: inset 0 1.6px var(--ps-tray-dip); }
-.ps-tray-cell:first-of-type { grid-row: 1 / 3; }
-.ps-tray[data-cells="1"] { grid-template: 1fr 0 / 1fr; }
-.ps-tray[data-cells="1"] { grid-template: 1fr / 1fr; }
-.ps-tray[data-cells="1"] .ps-tray-cell { grid-row: auto; }
-.ps-tray[data-cells="2"] { grid-template: 1fr / 1.17fr 1fr; }
-.ps-tray[data-cells="2"] .ps-tray-cell { grid-row: auto; }
-.ps-tray-food { position: absolute; inset: 1px; border-radius: 7px; background: 50% 50% / var(--food) auto; transition: opacity .35s; }
-.ps-tray-food.is-whole { inset: 5%; background-size: contain; background-repeat: no-repeat; }
-.ps-tray.is-eaten .ps-tray-food { opacity: 0; }
-.ps-tray-big { --food: 194px; width: 100%; height: auto; aspect-ratio: 350 / 164; padding: 10px; gap: 8px; border-radius: 24px; }
-.ps-tray-big .ps-tray-cell { border-radius: 14px; }
-.ps-tray-big .ps-tray-food { border-radius: 13px; }
+.ps-dish img { position: absolute; left: 4px; top: 4px; width: calc(100% - 8px); height: calc(100% - 10px); object-fit: contain; user-select: none; }
+.ps-dish-food { transition: opacity .35s; }
+.ps-dish.is-eaten .ps-dish-food { opacity: 0; }
+.ps-dish-big { width: 100%; height: auto; aspect-ratio: 350 / 196; border-radius: 24px; }
+.ps-dish-big img { left: 6px; top: 8px; width: calc(100% - 12px); height: calc(100% - 38px); }
 
 /* ── Shelves ── */
 .ps-shelves { display: flex; flex-direction: column; gap: 12px; }
@@ -593,7 +579,7 @@ button.ps-cook-step.is-done .ps-cook-num { background: var(--ps-basil); color: #
 @media (prefers-reduced-motion: reduce) {
   .curl-l, .curl-r, .ps-tremble, .ps-in { animation: none; }
   .ps-tub-food.is-filling { animation: none; }
-  .ps-tub-food, .ps-dial-band, .ps-dial-hand, .ps-tray-food, .ps-apron-cloth, .ps-label { transition: none; }
+  .ps-tub-food, .ps-dial-band, .ps-dial-hand, .ps-dish-food, .ps-apron-cloth, .ps-label { transition: none; }
 }
 
 @media print {
@@ -918,7 +904,7 @@ button.ps-logs-btn.is-icon { padding: 0; }
   .ps-tabs-bar { padding-left: 14px; padding-right: 14px; }
   .ps-sheet-scroll, .ps-voice-scroll { padding-left: 14px; padding-right: 14px; }
   .ps-meal, .ps-meal-open { gap: 10px; }
-  .ps-meal .ps-tray { --food: 100px; width: 92px; height: 71px; }
+  .ps-meal .ps-dish { width: 94px; height: 80px; }
   button.ps-tick { width: 44px; height: 44px; }
   .ps-item-open { gap: 9px; }
 }
@@ -926,7 +912,7 @@ button.ps-logs-btn.is-icon { padding: 0; }
   .ps-page, .ps-tabs-bar, .ps-sheet-scroll, .ps-voice-scroll { padding-left: 11px; padding-right: 11px; }
   .ps-meal { padding-left: 8px; padding-right: 9px; }
   .ps-meal, .ps-meal-open { gap: 8px; }
-  .ps-meal .ps-tray { --food: 86px; width: 78px; height: 60px; padding: 5px; gap: 4px; border-radius: 12px; }
+  .ps-meal .ps-dish { width: 80px; height: 70px; border-radius: 12px; }
   .ps-meal-kcal { font-size: 12px !important; }
   .ps-macros { font-size: 12px; }
   .ps-macros span { padding: 0 5px; }
