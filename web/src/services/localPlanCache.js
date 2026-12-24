@@ -26,6 +26,7 @@ const KEYS = {
     FORM_DATA:    'cheffy:cache:form_data',
     TARGETS:      'cheffy:cache:targets',
     NEEDS:        'cheffy:cache:needs',          // diet, allergies and foods to leave out, for before the profile is there
+    RECENT:       'cheffy:cache:recent',         // the dishes and flavours of the last plans, see helpers/recentDishes.js
 };
 
 const MAX_LOG_ENTRIES = 500;
@@ -241,6 +242,10 @@ export function getCachedMeta() {
  */
 export const keepNeeds = ({ diet, allergies, avoid }) => writeStorage(localStorage, KEYS.NEEDS, { diet, allergies, avoid });
 export const keptNeeds = () => readStorage(localStorage, KEYS.NEEDS, null) || {};
+
+/** The dishes and flavours of the last plans, so the next one has others. */
+export const keepRecent = (recent) => writeStorage(localStorage, KEYS.RECENT, recent);
+export const keptRecent = () => readStorage(localStorage, KEYS.RECENT, null);
 
 /** Remembers that this device was cleared, so the plan that's open in the account doesn't come straight back. */
 export function markCleared() {

@@ -20,7 +20,7 @@ const { budgetFor, shopSizeFor } = require('../../utils/budget');
 const { ideasFor, weekPrompt, swapPrompt, mealPlanPrompt, mealsFor } = require('../../utils/plan-prompts');
 const { levelsIn, levelOf } = require('../../utils/complexity');
 const { recentIn } = require('../../utils/flavour-styles');
-const { seasoned, orderOfTastes } = require('../../utils/seasoning');
+const { measured, seasoned, orderOfTastes } = require('../../utils/seasoning');
 const { tidyWeek, withStaples, matcherFor, atHomeIn } = require('../../utils/week-list');
 const { fillShop, foodsPerDay, stepsWith, stepFor, whyNot } = require('../../utils/plan-shop');
 const { needsIn } = require('../../utils/food-needs');
@@ -370,8 +370,8 @@ async function chooseMeals(day, { days, formData, targets, perMeal, foods, findF
     const { meals: chosen, names, forgotten } = usable(answer), snacks = slots.filter(slot => slot === 'Snack').length;
     // The second snack is the last dish on the menu
     const dishFor = ({ type }) => dishes[/^Snack \d/.test(type) ? slots.length - snacks + Number(type.slice(6)) - 1 : slots.indexOf(type)];
-    const meals = chosen.map(meal => {
-        const level = levelOf(levels, meal.type), next = seasoned(meal, dishFor(meal), { find: findFood, level });
+    const meals = chosen.map(({ items, ...rest }) => {
+        const meal = { ...rest, items: measured(items) }, level = levelOf(levels, meal.type), next = seasoned(meal, dishFor(meal), { find: findFood, level });
         if (next !== meal) log(`Day ${day}: ${next.items.slice(meal.items.length).map(({ key }) => key).join(', ')} back in "${meal.name}"`, 'INFO', 'FLAVOUR');
         return { ...next, level };
     });

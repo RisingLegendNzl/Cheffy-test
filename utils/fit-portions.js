@@ -19,8 +19,8 @@
 
 // With one of these in its name it's a food of its own: garlic bread, chilli tuna, ginger biscuits
 const A_FOOD = new RegExp(`\\b(?:${[
-  'chicken|beef|pork|lamb|turkey|duck|fillets?|salmon|tuna|prawns?|mince|sausages?|burgers?|bacon|ham|meatballs?', 'bread|rolls?|buns?|wraps?|naan|roti|pizza|pasta|noodles?|couscous|quinoa|rice(?! (?:wine|vinegar))|oats?|muesli|granola|cereal|flakes(?<!chill?i flakes)|crackers?|chips|cakes?|biscuits?|cookies?',
-  'beans?|chickpeas?|lentils?|tofu|tempeh|eggs?|cheese|fett?a|hall?oumi|butter|milk|cream|yogh?urt|custard|hummus|dip|soup|cashews?|almonds?|peanuts?|nuts|potato(?:es)?|kumara|pumpkin|capsicums?|oil|tea|beer|protein|pesto|tahini|salsa|passata|mayo(?:nnaise)?|aioli|dressing|chocolate',
+  'chicken|beef|pork|lamb|turkey|duck|fillets?|salmon|tuna|prawns?|mince|sausages?|burgers?|bacon|ham|meatballs?', 'bread|rolls?|buns?|wraps?|naan|roti|pizza|pasta|noodles?|couscous|quinoa|rice(?! (?:wine|vinegar))|oats?|muesli|granola|cereal|puffs|flakes(?<!(?:chill?i|salt|yeast) flakes)|crackers?|chips|cakes?|biscuits?|cookies?',
+  'beans?|chickpeas?|lentils?|tofu|tempeh|eggs?|cheese|fett?a|hall?oumi|butter|milk|cream|yogh?urt|custard|hummus|dip|soup|cashews?|almonds?|peanuts?|nuts|potato(?:es)?|kumara|pumpkin|capsicums?|greens|salad|con carne|oil|tea|beer|protein|pesto|tahini|salsa|passata|mayo(?:nnaise)?|aioli|dressing|chocolate',
 ].join('|')})\\b`);
 // Used by the pinch, the teaspoon, the clove or the sprig
 const SEASONING = new RegExp(`\\b(?:${[
@@ -40,6 +40,8 @@ const SPOONFULS = [
   [/\b(?:soy|soya|fish|oyster|hoisin|worcestershire|teriyaki|chill?i|hot|black bean|plum|bbq|barbecue|tomato|peri[- ]peri|mint|horseradish|ponzu|buffalo|steak|sriracha|sweet and sour) sauce\b|\b(?:ketchup|tamari|kecap manis|sriracha|sambal(?: oelek)?|gochujang|harissa|chipotle|tabasco|mirin|vinegar|mustard|wasabi|horseradish|miso|tamarind|balsamic|relish|chutney|gherkins?|pickled ginger)\b|\b(?:curry|tomato|miso|tikka|masala|korma|laksa|tom yum|massaman|vindaloo|tandoori|chill?i|garlic|ginger|tamarind|anchovy) paste\b/, [2, 45]],
 ];
 
+const LESS_SALT = /\b(?:(?:no|without) added|reduced|low|less) salt\b|\bsalt[- ]reduced\b/g; // that's no salt
+
 /** For a food that's there for its taste: [least, most] in a meal, or null when it's used by the pinch. Undefined for any other food. */
 function tasteOf(name) {
   if (PINCH.test(name)) return null;
@@ -47,7 +49,7 @@ function tasteOf(name) {
   if (spoons) return spoons[1];
   return SEASONING.test(name) && !A_FOOD.test(name) ? null : undefined;
 }
-const isForTaste = (name) => tasteOf(String(name || '').toLowerCase().replace(/_/g, ' ')) !== undefined;
+const isForTaste = (name) => tasteOf(String(name || '').toLowerCase().replace(/_/g, ' ').replace(LESS_SALT, ' ')) !== undefined;
 
 // ── The rest ──
 
@@ -112,7 +114,7 @@ const isCounted = (unit) => !/^(?:g|ml|kg|l|grams?|millilit(?:er|re)s?)$/i.test(
  * @returns {[number, number]|null} Null for seasoning: that's there for flavour
  */
 function plateFor(name, mealKcal, isCooked = false) {
-  const taste = tasteOf(name);
+  const taste = tasteOf(name.replace(LESS_SALT, ' '));
   if (taste === null) return null;
   const rule = taste ? [null, taste] : PLATE.find(([pattern]) => pattern.test(name));
   let [least, most] = typeof rule?.[1] === 'function' ? rule[1](name, mealKcal) : rule?.[1] || ANYTHING;

@@ -86,6 +86,6 @@ test('a thickener, a cereal and a squeeze of lemon have a size of their own', ()
   assert.ok(plateFor('anchovies', 600)[1] <= 60 && plateFor('capers', 600)[1] <= 60);
 });
 test('what\'s only there for its taste is known as that', () => {
-  for (const name of ['soy sauce', 'garlic', 'lemon', 'chicken stock', 'dijon mustard', 'honey', 'red wine vinegar', 'gochujang', 'worcestershire sauce']) assert.equal(isForTaste(name), true, name);
-  for (const name of ['chicken breast', 'canned diced tomatoes', 'passata', 'light coconut milk', 'olive oil', 'brown onion', 'pesto', 'tahini', 'parmesan', 'peanut butter', 'almonds']) assert.equal(isForTaste(name), false, name);
+  for (const name of ['soy sauce', 'garlic', 'lemon', 'chicken stock', 'dijon mustard', 'honey', 'red wine vinegar', 'gochujang', 'worcestershire sauce', 'sea salt flakes', 'reduced salt soy sauce', 'salt reduced chicken stock']) assert.equal(isForTaste(name), true, name);
+  for (const name of ['chicken breast', 'canned diced tomatoes', 'passata', 'light coconut milk', 'olive oil', 'brown onion', 'pesto', 'tahini', 'parmesan', 'peanut butter', 'almonds', 'mustard greens', 'honey puffs', 'herb salad mix', 'chilli con carne', 'no added salt diced tomatoes', 'corn flakes', 'garlic bread']) assert.equal(isForTaste(name), false, name);
 });

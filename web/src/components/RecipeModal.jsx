@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize.js';
 import { amountOf, describeWater, nameOf, tagOf } from '../helpers/amounts.js';
+import { effortText } from '../helpers/complexity.js';
 import { canPutBack, canSwap, swapsIn } from '../helpers/swap.js';
 import VoiceCookingButton from './voice/VoiceCookingButton.jsx';
 import { shortName } from '../prep/food';
@@ -60,7 +61,7 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
   if (meal.water > 0) items.push({ name: 'Water', amount: describeWater(meal.water) }); // not one of the plan's foods, but it's in the recipe
   const canPick = items.some(({ food }) => food), place = placeOf(mealPlan, meal);
   const steps = meal.instructions || [];
-  const kcal = Math.round(meal.subtotal_kcal || 0);
+  const kcal = Math.round(meal.subtotal_kcal || 0), effort = effortText(meal);
   const readouts = [
     [kcal.toLocaleString(), 'kcal'],
     [`${Math.round(meal.subtotal_protein || 0)}g`, 'Protein'],
@@ -77,7 +78,12 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
           <TapeName as="h2" name={meal.name} size={24} smallSize={20} className="ps-recipe-name" />
         </div>
 
-        {meal.description && <p className="ps-recipe-about">{meal.description}</p>}
+        {(meal.description || effort) && (
+          <div className="ps-recipe-intro">
+            {meal.description && <p className="ps-recipe-about">{meal.description}</p>}
+            {effort && <p className="ps-recipe-effort"><Icon name="clock" size={17} strokeWidth={2.4} />{effort}</p>}
+          </div>
+        )}
 
         {kcal > 0 && (
           <section aria-label="Nutrition" className="ps-enamel ps-readouts">

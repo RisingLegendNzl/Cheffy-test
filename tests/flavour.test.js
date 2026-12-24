@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { openKitchen, makePlan, cook, LIST } = require('./stand-ins/kitchen');
 const { STYLES, BREAKFASTS, pickStyles, pickBreakfasts, describeStyles, describeRecent, recentIn } = require('../utils/flavour-styles');
-const { spoonful, tastesIn, seasoned, orderOfTastes } = require('../utils/seasoning');
+const { spoonful, measured, tastesIn, seasoned, orderOfTastes } = require('../utils/seasoning');
 const { tidyWeek, matcherFor } = require('../utils/week-list');
 const { needsIn, notAllowed } = require('../utils/food-needs');
 const { weekPrompt, mealPlanPrompt, recipePrompt } = require('../utils/plan-prompts');
@@ -147,6 +147,14 @@ test('a spoonful is about what one person\'s dish takes', () => {
   for (const [food, least, most] of [['garlic', 3, 10], ['ground cumin', 1, 3], ['dried oregano', 1, 2], ['fresh coriander', 5, 15], ['soy sauce', 8, 20], ['chicken stock', 150, 300], ['red curry paste', 15, 30], ['lemon', 10, 30], ['curry powder', 3, 6], ['chicken stock cubes', 2, 6], ['mustard seeds', 1, 3], ['fresh thyme', 1, 4]]) assert.ok(spoonful(food) >= least && spoonful(food) <= most, `${food}: ${spoonful(food)}`);
   for (const { jars, more } of STYLES) for (const food of [...jars, ...more]) { const plate = plateFor(food, 600); if (plate && isForTaste(food)) assert.ok(spoonful(food) >= plate[0] && spoonful(food) <= plate[1], food); }
 });
+test('an amount of a seasoning that can\'t be meant becomes what a dish takes', () => {
+  const amounts = (...rows) => measured(rows.map(([key, qty_value, qty_unit = 'g']) => ({ key, qty_value, qty_unit }))).map(({ qty_value }) => qty_value);
+  assert.deepEqual(amounts(['garlic', 1], ['lemon', 1], ['ground cumin', 0.2]), [5, 20, 2]); // "1 lemon", said in grams
+  assert.deepEqual(amounts(['garlic', 100], ['salt', 10], ['smoked paprika', 20], ['honey', 60]), [15, 3, 6, 24]);
+  const fine = [['garlic', 10], ['lemon', 30], ['salt', 2], ['black pepper', 0.5], ['fresh basil', 3], ['chicken stock', 300, 'ml'], ['soy sauce', 5, 'ml'], ['chicken stock cubes', 1]];
+  assert.deepEqual(amounts(...fine), fine.map(([, amount]) => amount));
+  assert.deepEqual(amounts(['chicken thigh', 1], ['garlic', 2, 'clove'], ['garlic bread', 80], ['baking powder', 1], ['parmesan', 60]), [1, 2, 80, 1, 60]); // not a seasoning, not in grams, or not known
+});
 const meal = (type, name, ...keys) => ({ type, name, items: keys.map((key) => ({ key, normalizedKey: key, qty_value: 50, qty_unit: 'g' })) });
 const SHOP = matcherFor([...FOODS, row('ground cumin', 'flavour', 5), row('smoked paprika', 'flavour', 5)].map((food) => ({ ...food, normalizedKey: food.key, unit: /sauce/.test(food.key) ? 'ml' : 'g' })));
 test('a dish that lost its seasonings gets them back, and only its own', () => {
@@ -180,6 +188,13 @@ test('every budget and every length keeps enough seasonings, and every lunch and
       assert.ok(tastes.length >= (type === 'Dinner' ? 2 : 1), `${name}: ${type} on day ${dayNumber} only has ${tastes.join(', ') || 'salt and pepper'}`);
     }
   }
+});
+test('nobody is told to use 1g of lemon, or 10g of salt', async () => {
+  openKitchen({ extra: SHELF, list: TASTY, menu: menuOf(1), cook: (prompt) => { const { meals } = cook(prompt); return { meals: meals.map((one) => ({ ...one, items: one.items.map((item) => (item.key === 'salt' ? { ...item, qty_value: 10 } : JARS.some(([jar]) => jar === item.key) ? { ...item, qty_value: 1 } : item)) })) }; } });
+  const { mealPlan: [{ meals }] } = await makePlan({ costPriority: 'Quality Focus', days: '1' }, TARGETS), items = meals.flatMap((one) => one.items), of = (food) => items.filter(({ key }) => key === food).map(({ qty }) => qty);
+  assert.ok(of('lemon').length > 0 && of('lemon').every((qty) => qty >= 10), `lemon ${of('lemon')}`);
+  assert.ok(of('garlic').length > 0 && of('garlic').every((qty) => qty >= 3), `garlic ${of('garlic')}`);
+  assert.ok(of('salt').length > 0 && of('salt').every((qty) => qty <= 5), `salt ${of('salt')}`);
 });
 test('the plan remembers its flavours, for the next one to go for others', async () => {
   const { asked: prompts } = openKitchen(), { about } = await makePlan({ days: '3' }, TARGETS);

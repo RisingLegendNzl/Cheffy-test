@@ -12,6 +12,7 @@ const { LEVELS } = require('./complexity');
 
 // About how much one person's dish takes, in grams or ml. The first that fits
 const SPOONFULS = [
+  [/^(?:(?:sea|table|rock|cooking|pink|himalayan|iodised|fine|flaky) )*salt(?: flakes)?$|^(?:(?:black|white|ground|cracked|freshly) )*pepper(?:corns?)?$/, 1],
   [/\b(?:stock|broth|bouillon) (?:cubes?|powder|pots?)\b/, 4], [/\b(?:stock|broth|dashi)\b/, 200], [/\bwine\b(?! vinegar)|\bsake\b|\bsherry\b/, 40],
   [/\bsaffron\b|\bbay\b|\b(?:lime|curry) leaves\b|\bchill?i flakes\b|\bcayenne\b|\bcloves?\b(?<!garlic cloves?)|\bnutmeg\b|\bcardamom\b|\ballspice\b|\bstar anise\b/, 1],
   [/\bcurry powder\b|\bseasoning\b|\bdukkah\b|\bza'?atar\b|\bras el hanout\b|\bspice mix\b/, 4], [/\b(?:garlic|onion|mustard|ginger|chill?i) powder\b|\bground ginger\b|\bseeds?\b(?<!sesame seeds?)/, 2],
@@ -22,8 +23,17 @@ const SPOONFULS = [
 ];
 const USUAL = 10;
 const plain = (name) => String(name || '').toLowerCase().replace(/_/g, ' ').trim();
+const usualFor = (name) => SPOONFULS.find(([pattern]) => pattern.test(plain(name)))?.[1];
 /** @returns {number} */
-const spoonful = (name) => SPOONFULS.find(([pattern]) => pattern.test(plain(name)))?.[1] || USUAL;
+const spoonful = (name) => usualFor(name) || USUAL;
+
+const TOO_LITTLE = 0.25, TOO_MUCH = 3; // spoonfuls
+/** The items of a meal, with what can't be meant put right: 1g of lemon, 10g of salt. Only for seasonings that are known. */
+const measured = (items) => items.map((item) => {
+  const one = isForTaste(item.key) && /^(?:g|ml)$/.test(item.qty_unit) && usualFor(item.key);
+  if (!one || (item.qty_value >= one * TOO_LITTLE && item.qty_value <= one * TOO_MUCH)) return item;
+  return { ...item, qty_value: item.qty_value < one ? one : one * TOO_MUCH };
+});
 
 const NOT_COUNTED = /^(?:(?:sea|table|rock|cooking|black|white|ground|cracked|freshly) )*(?:salt|pepper(?:corns?)?)$|\bolive oil\b/;
 // Foods with enough of a taste to season a dish with
@@ -73,4 +83,4 @@ function seasoned(meal, dish, { find, level }) {
   return { ...meal, items: [...meal.items, ...added.map(({ key, normalizedKey, unit = 'g' }) => ({ key, normalizedKey, qty_value: spoonful(key), qty_unit: unit, stateHint: 'as_pack' }))] };
 }
 
-module.exports = { spoonful, tastesIn, seasoned, orderOfTastes };
+module.exports = { spoonful, measured, tastesIn, seasoned, orderOfTastes };

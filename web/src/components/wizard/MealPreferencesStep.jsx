@@ -1,9 +1,24 @@
 // web/src/components/wizard/MealPreferencesStep.jsx
 import React from 'react';
-import { Field, Select } from '../../prep/form';
+import { Field, Segment, Select } from '../../prep/form';
 import { budgetHint, budgetOptions } from '../../helpers/budget';
+import { LEVEL_OPTIONS, levelHints, levelsOf } from '../../helpers/complexity';
 import { FOCUS_OPTIONS, FOCUS_PARTS, MOST_PARTS, flipPart, focusHint, isAdult } from '../../helpers/focus';
 import DayPicker from './DayPicker';
+
+/** How involved breakfast, lunch and dinner are, each by itself. */
+const Complexity = ({ formData, onChange }) => (
+  <fieldset className="ps-levels" aria-describedby="levels-note">
+    <legend className="ps-legend">Meal complexity</legend>
+    {levelsOf(formData).map(({ meal, name, level }) => (
+      <div key={name} className="ps-level">
+        <span className="ps-level-meal" aria-hidden="true">{meal}</span>
+        <Segment label={meal} options={LEVEL_OPTIONS} value={level} onChange={(value) => onChange({ target: { name, value } })} />
+      </div>
+    ))}
+    <p className="ps-field-hint" id="levels-note">{levelHints(formData).map((text) => <span key={text} className="ps-hint-part">{text}</span>)}</p>
+  </fieldset>
+);
 
 /** What the menu is about, for adults. Their own mix has up to three things. */
 const Focus = ({ formData: { focus = '', focusParts = [] }, onChange }) => (
@@ -39,6 +54,8 @@ const MealPreferencesStep = ({ formData, onChange }) => (
       ]}
     />
 
+    <Complexity formData={formData} onChange={onChange} />
+
     <Select
       label="Grocery store"
       name="store"
@@ -59,8 +76,8 @@ const MealPreferencesStep = ({ formData, onChange }) => (
       hint={budgetHint(formData.costPriority, formData.days)}
     />
 
-    <Field label="Already at home" optional hint="Cheffy cooks with these and leaves them off the shopping list.">
-      {(box) => <input {...box} type="text" name="pantry" value={formData.pantry || ''} onChange={onChange} placeholder="Olive oil, soy sauce, rice" maxLength={300} autoComplete="off" />}
+    <Field label="Already at home" optional hint="Cheffy cooks with these and leaves them off the shopping list. Every plan has olive oil, salt and pepper in it, so name those too if you have them.">
+      {(box) => <input {...box} type="text" name="pantry" value={formData.pantry || ''} onChange={onChange} placeholder="Olive oil, salt, pepper, rice" maxLength={300} autoComplete="off" />}
     </Field>
 
     <Select

@@ -720,7 +720,10 @@ button.ps-step-btn:disabled { opacity: .4; cursor: not-allowed; }
 @media print { .ps-aisle-list.is-shut { display: block; } }
 .ps-recipe-top { position: relative; padding-bottom: 14px; }
 .ps-recipe-name { position: absolute; left: 12px; bottom: 0; width: calc(100% - 24px); }
+.ps-recipe-intro { display: flex; flex-direction: column; gap: 8px; }
 .ps-recipe-about { margin: 0; font-size: 15px; line-height: 22px; color: var(--ps-muted); }
+.ps-recipe-effort { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 15px; line-height: 22px; font-weight: 700; color: var(--ps-ink); }
+.ps-recipe-effort svg { flex: none; color: var(--ps-muted); }
 
 /* ── Hands-free cooking ── */
 .ps-voice { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; overflow: hidden; }
@@ -780,6 +783,17 @@ textarea.ps-input { padding: 12px 14px; line-height: 23px; resize: vertical; }
 .ps-segment button[aria-checked="true"] { background: var(--ps-on); color: var(--ps-on-ink); font-weight: 800; box-shadow: 0 1.5px 3px rgba(23, 34, 29, .28); }
 .ps-segment.is-small { padding: 3px; border-radius: 11px; margin: -8px 0 0; }
 .ps-segment.is-small button { min-height: 40px; min-width: 52px; border-radius: 9px; font-size: 14px; }
+.ps-levels { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ps-level { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 5px 10px; }
+.ps-level + .ps-level { margin-top: 8px; }
+.ps-level-meal { font-size: 15px; line-height: 20px; font-weight: 600; }
+.ps-level .ps-segment { grid-auto-flow: row; grid-template-columns: 1fr 1.4fr 1.15fr; }
+.ps-level .ps-segment button { padding: 0 2px; }
+@media (max-width: 479px) {
+  .ps-level { grid-template-columns: minmax(0, 1fr); }
+  .ps-level + .ps-level { margin-top: 12px; }
+}
+@media (max-width: 359px) { .ps-level .ps-segment button { font-size: 14px; } }
 .ps-options { display: flex; flex-direction: column; gap: 8px; }
 button.ps-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px 10px 12px; border: 0; border-radius: 14px; background: var(--ps-field); color: var(--ps-ink); box-shadow: inset 0 0 0 1.6px var(--ps-line); font-family: var(--ps-body); text-align: left; cursor: pointer; }
 button.ps-option[aria-checked="true"] { background: var(--ps-basil-wash); box-shadow: inset 0 0 0 2.4px var(--ps-basil); }

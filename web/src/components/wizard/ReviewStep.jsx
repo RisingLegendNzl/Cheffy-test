@@ -4,6 +4,7 @@ import MacroPreviewCard from './MacroPreviewCard';
 import { budgetFor } from '../../helpers/budget';
 import { ALLERGIES, DIETS } from '../../helpers/needs';
 import { focusName, isAdult } from '../../helpers/focus';
+import { levelsText } from '../../helpers/complexity';
 
 // Human-readable label maps
 const ACTIVITY_LABELS = {
@@ -87,6 +88,7 @@ const ReviewStep = ({ formData, measurementUnits = 'metric' }) => (
       rows={[
         ['Length', `${formData.days} day${formData.days > 1 ? 's' : ''}`],
         ['Meals per day', formData.eatingOccasions],
+        ['Complexity', levelsText(formData)],
         ['Store', formData.store],
         ['Budget', budgetText(formData)],
         ...(formData.pantry?.trim() ? [['At home', formData.pantry.trim()]] : []),

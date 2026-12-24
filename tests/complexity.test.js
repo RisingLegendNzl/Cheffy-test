@@ -127,3 +127,26 @@ test('a more involved dinner gets more seasonings bought, inside the same budget
     assert.ok(rich.cost <= rich.to && plain.cost <= plain.to, `${costPriority}: $${rich.cost}`);
   }
 });
+
+// ── What the app says about it ──
+test('the setup form says what the chosen levels mean, each once, and what else there is to know', async () => {
+  const { levelHints, levelsText } = await web;
+  assert.deepEqual(levelHints({ dinnerLevel: 'advanced', costPriority: 'Best Value', eatingOccasions: '3' }).map((text) => text.split(':')[0]), ['Simple', 'Advanced']);
+  assert.deepEqual(levelHints({ breakfastLevel: 'simple', lunchLevel: 'simple', dinnerLevel: 'simple' }).length, 1);
+  assert.match(levelHints({ dinnerLevel: 'advanced', costPriority: 'Extreme Budget' }).join(' '), /Low budget.*technique/i);
+  assert.doesNotMatch(levelHints({ dinnerLevel: 'intermediate', costPriority: 'Extreme Budget' }).join(' '), /Low budget/i);
+  assert.match(levelHints({ eatingOccasions: '4' }).join(' '), /snack.*simple/i);
+  assert.equal(levelsText({ dinnerLevel: 'advanced' }), 'Simple breakfast and lunch, advanced dinner');
+  assert.equal(levelsText({ breakfastLevel: 'simple', lunchLevel: 'intermediate', dinnerLevel: 'advanced' }), 'Simple breakfast, intermediate lunch, advanced dinner');
+  assert.equal(levelsText({ breakfastLevel: 'advanced', lunchLevel: 'simple', dinnerLevel: 'advanced' }), 'Simple lunch, advanced breakfast and dinner');
+  assert.equal(levelsText({ breakfastLevel: 'simple', lunchLevel: 'simple', dinnerLevel: 'simple' }), 'All simple');
+});
+test('a recipe says how long it takes and how involved it is, when that\'s known', async () => {
+  const { effortText } = await web;
+  assert.equal(effortText({ minutes: 33, level: 'intermediate' }), 'About 35 min, intermediate');
+  assert.equal(effortText({ minutes: 75, level: 'advanced' }), 'About 1 hr 15 min, advanced');
+  assert.equal(effortText({ minutes: 7, level: 'simple' }), 'About 7 min, simple');
+  assert.equal(effortText({ minutes: 60 }), 'About 1 hr');
+  assert.equal(effortText({ minutes: null, level: 'simple' }), 'Simple');
+  assert.equal(effortText({}), ''); // a plan from before
+});

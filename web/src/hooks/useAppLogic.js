@@ -11,12 +11,15 @@ import { needsOf } from '../helpers/needs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
 import { withLabelRead, withNewNutrition } from '../helpers/nutrition';
 import { placesOf, putBack, swapMade, swapQuestion, withSwap } from '../helpers/swap';
+import { withPlan } from '../helpers/recentDishes';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
 import {
     cachePlan,
     getCachedPlan,
     keepChanges,
     keepNeeds,
+    keepRecent,
+    keptRecent,
     markEdited,
     cacheLogs,
     getCachedLogs,
@@ -725,6 +728,8 @@ const useAppLogic = ({
         abortControllerRef.current = new AbortController();
         currentRunIdRef.current = null;
         const signal = abortControllerRef.current.signal;
+        const recent = withPlan(keptRecent(), { mealPlan, about }); // the plan on screen makes room for one with other dishes
+        keepRecent(recent);
 
         setLoading(true);
         setError(null);
@@ -796,7 +801,8 @@ const useAppLogic = ({
                     body: JSON.stringify({
                         formData,
                         nutritionalTargets: targets,
-                        preferredModel: selectedModel
+                        preferredModel: selectedModel,
+                        recent
                     }),
                     signal: signal,
                 });
@@ -1025,7 +1031,7 @@ const useAppLogic = ({
                  setTimeout(() => setLoading(false), 2000);
             }
         
-    }, [formData, isLogOpen, recalculateTotalCost, selectedModel, showToast, nutritionalTargets, error, pollForCompletedPlan, getResponseErrorDetails]);
+    }, [formData, isLogOpen, mealPlan, about, recalculateTotalCost, selectedModel, showToast, nutritionalTargets, error, pollForCompletedPlan, getResponseErrorDetails]);
 
     planRef.current = { mealPlan, results, uniqueIngredients, budget, about };
     const { planChanged } = planPersistence;
