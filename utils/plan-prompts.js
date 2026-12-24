@@ -53,9 +53,9 @@ THE LIST
 - "pack" and "price": the usual pack at that store in grams or ml, and about what it costs in Australian dollars.
 - "asked": true for a food they ask for, or that a dish they name can't be made without: the steak and the mushrooms for "steak with mushroom sauce". Those always stay on the list. Leave it out for all others. A style of cooking, such as "Mediterranean", doesn't make its foods asked for.
 - The order matters. First what the calories, protein, carbs and fat rest on, together with a few vegetables and fruits. Last what's nice to have.
-- The foods have to reach the targets without anything else: enough starchy foods for the carbs, no more meat, fish and dairy than the protein needs, and enough oil, nuts, nut butter, avocado, cheese or eggs for the fat. Plenty of fibre, and vegetables and fruit in different colours.
-- A recipe can only use what's on the list, so put on it what the dishes are cooked and seasoned with too: the oil they're fried in, and their sauces, herbs and spices. Choose ones that go in several dishes. Nothing is at home, unless they say so.
-- Leave out water and ice. Salt and black pepper are added to the list for you.
+- The foods have to reach the targets without anything else: enough starchy foods for the carbs, no more meat, fish and dairy than the protein needs, and enough nuts, nut butter, avocado, cheese or eggs next to the olive oil for the fat. Plenty of fibre, and vegetables and fruit in different colours.
+- A recipe can only use what's on the list, so put on it what the dishes are seasoned with too: their sauces, herbs and spices. Choose ones that go in several dishes. Nothing is at home, unless they say so.
+- Leave out water and ice. Olive oil, salt and black pepper are added to the list for you, and olive oil is what the dishes are cooked in. Only put another oil on the list for its taste, such as sesame oil.
 
 Answer with one line of JSON and nothing else:
 {"menu":[["Berry Overnight Oats","..."]],"foods":[{"key":"rolled oats","role":"carbs","amount":700,"days":[1,2,4,6],"pack":750,"price":1.7}]}`;
@@ -80,7 +80,7 @@ THE MEALS
 THE FOODS
 - Use only the foods on the list for the day. There's nothing else in the kitchen. "key" is the food's name exactly as it's on the list.
 - 3 to 7 items in a main meal, 2 to 4 in a snack, not counting what's for flavour. A food can be in more than one meal, but only once in each.
-- The recipe can only use the meal's own items, so give each meal everything it's cooked and seasoned with: oil for what's fried, salt and pepper for a savoury dish, and the sauces, herbs and spices that suit it. Weigh those too: about 1g of salt, pepper or a spice, 10 to 20ml of a sauce.
+- The recipe can only use the meal's own items, so give each meal everything it's cooked and seasoned with: olive oil for what's fried, roasted or dressed, salt and pepper for a savoury dish, and the sauces, herbs and spices that suit it. Weigh those too: about 1g of salt, pepper or a spice, 10 to 20ml of a sauce.
 - Leave out water and ice.
 - "name": names only foods that are among the meal's own items. A dish they chose can have a food in its name that isn't on the list, because it was left out of the shop. Give that dish another name.
 

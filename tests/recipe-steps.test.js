@@ -91,10 +91,10 @@ test('the ones that are in it are fine, and so are words that only look like the
     assert.deepEqual(own, [], step);
   }
 });
-test('salt and pepper are on every list, once', () => {
+test('olive oil, salt and pepper are on every list, once', () => {
   const { foods } = withStaples({ menu: [], foods: [{ key: 'rolled oats', role: 'carbs', days: [1] }] }, { days: 2 });
-  assert.deepEqual(foods.map(({ key, role, days, atHome }) => [key, role, days, atHome]), [['rolled oats', 'carbs', [1], undefined], ['salt', 'flavour', [1, 2], false], ['black pepper', 'flavour', [1, 2], false]]);
-  assert.deepEqual(withStaples({ menu: [], foods: [] }, { days: 1, pantry: 'salt and pepper, rice' }).foods.map(({ atHome }) => atHome), [true, true]);
+  assert.deepEqual(foods.map(({ key, role, days, atHome }) => [key, role, days, atHome]), [['rolled oats', 'carbs', [1], undefined], ['olive oil', 'fat', [1, 2], false], ['salt', 'flavour', [1, 2], false], ['black pepper', 'flavour', [1, 2], false]]);
+  assert.deepEqual(withStaples({ menu: [], foods: [] }, { days: 1, pantry: 'salt and pepper, rice' }).foods.map(({ atHome }) => atHome), [false, true, true]);
 });
 test('salt is not taken for soy sauce with less salt', () => {
   const find = matcherFor(['salt', 'black pepper', 'soy sauce'].map((key) => ({ key })));

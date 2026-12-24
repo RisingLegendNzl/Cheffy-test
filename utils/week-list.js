@@ -27,6 +27,8 @@ const FRESH = new Set(['meat', 'seafood', 'deli', 'dairy', 'bakery', 'veg', 'fru
 
 const number = (value) => (typeof value === 'number' ? value : Number(String(value ?? '').replace(/[^0-9.]/g, ''))) || 0;
 const unitOf = (name) => (IN_ML.test(name) ? 'ml' : 'g');
+// "No olive oil" and "out of rice" are said there too
+const NOT_THERE = /^\s*(?:no|not|without|(?:ran |we're |i'm )?out of|need|need to buy)\b/i;
 const singular = (text) => text.split(/[^a-z0-9&']+/).filter(Boolean).map((word) => word.replace(/([^s])s$/, '$1'));
 /** The words of a food's name, the way a shop would write it. */
 const wordsOf = (name) => singular(tidyName(name));
@@ -37,10 +39,14 @@ function usualPack({ key, pack, price }) {
   return grams > 0 && dollars > 0 ? { price: dollars, size: size ? pack.trim() : `${grams}${unitOf(key)}`, pack_grams: grams } : null;
 }
 
+// Made from a food, so having that doesn't mean having this: olives and olive oil, tomatoes and tomato paste
+const MADE_OF_IT = /^(?:oil|paste|sauce|stock|broth|powder|juice|vinegar|flour|syrup|jam|noodle|cracker|cake|chip|soup|seasoning|extract)$/;
+const SHORT_FOR_IT = /^(?:soy|curry|bbq|barbecue|worcestershire|hoisin|teriyaki|oyster|balsamic|cocoa|cacao|baking|protein|maple|vanilla)$/; // "soy" is the sauce
+
 /** Gives a function that says whether the user has a food at home. "Rice" is any rice, but olive oil isn't sesame oil. */
 function atHomeIn(pantry) {
-  const isPart = (some, all) => some.length > 0 && some.every((word) => all.includes(word)), asWritten = (text) => singular(text.toLowerCase());
-  const there = String(pantry || '').split(/[,;.\n&]|\band\b/i).filter((text) => text.trim());
+  const isPart = (some, all) => some.length > 0 && some.every((word) => all.includes(word)) && (some.some((word) => SHORT_FOR_IT.test(word)) || !all.some((word) => MADE_OF_IT.test(word) && !some.includes(word))), asWritten = (text) => singular(text.toLowerCase());
+  const there = String(pantry || '').replace(/\bevoo\b/gi, 'extra virgin olive oil').split(/[,;.\n&]|\band\b/i).filter((text) => text.trim() && !NOT_THERE.test(text));
   return (name) => there.some((one) => [wordsOf, asWritten].some((words) => isPart(words(one), words(name)) || isPart(words(name), words(one))));
 }
 
@@ -77,10 +83,27 @@ const STAPLES = [
   { key: 'black pepper', aDay: 3, usual: { price: 3, size: '50g', pack_grams: 50 } },
 ];
 
-/** The list with salt and pepper at the end. They're bought like the rest, unless they're at home. */
+// And this is what Cheffy cooks with. It's in every plan, whatever the budget, unless it's at home or they can't have it.
+const OIL = { key: 'olive oil', aDay: 12, usual: { price: 8.5, size: '500ml', pack_grams: 500 } };
+const OLIVE_OIL = /\bolive oil\b(?! spray)/i;
+// Other oils that are only for frying. One oil for that is enough, so olive oil takes their place.
+const FRYING_OIL = /^(?:(?:light|extra|virgin|pure|refined|neutral|cold[- ]pressed|high oleic|organic) )*(?:(?:canola|rapeseed|vegetable|sunflower|safflower|soy ?bean|rice bran|grape ?seed|corn|cottonseed|blended|cooking|frying|salad|olive) )?(?:oil(?: spray)?|cooking spray)$/i;
+
+/** The olive oil of a plan, and the list without it and what it takes the place of. A frying oil that's at home or asked for stays. */
+function takeOil(foods, { days, every, isAtHome }) {
+  const olive = foods.filter(({ key }) => OLIVE_OIL.test(key)), instead = foods.filter(({ key, asked, atHome }) => !OLIVE_OIL.test(key) && FRYING_OIL.test(key) && !asked && !atHome);
+  const { key, usual, asked, focus } = olive[0] || OIL, amount = [...olive, ...instead].reduce((sum, food) => sum + food.amount, 0);
+  return {
+    oil: { key, role: 'fat', amount: Math.max(OIL.aDay * days, amount), days: every, usual: usual || OIL.usual, atHome: isAtHome(key), ...(asked && { asked }), ...(focus && { focus }), staple: true },
+    rest: foods.filter((food) => !olive.includes(food) && !instead.includes(food)),
+  };
+}
+
+/** The list with olive oil, salt and pepper at the end. They're bought like the rest, unless they're at home. */
 function withStaples({ menu, foods }, { days, pantry, limits }) {
-  const isAtHome = atHomeIn(pantry), every = Array.from({ length: days }, (_, i) => i + 1);
-  return { menu, foods: [...foods, ...STAPLES.filter(({ key }) => !(limits && notAllowed(key, limits))).map(({ key, aDay, usual }) => ({ key, role: 'flavour', amount: aDay * days, days: every, usual, atHome: isAtHome(key), staple: true }))] };
+  const isAtHome = atHomeIn(pantry), every = Array.from({ length: days }, (_, i) => i + 1), isFine = ({ key }) => !(limits && notAllowed(key, limits));
+  const { oil, rest } = isFine(OIL) ? takeOil(foods, { days, every, isAtHome }) : { oil: null, rest: foods };
+  return { menu, foods: [...rest, ...(oil ? [oil] : []), ...STAPLES.filter(isFine).map(({ key, aDay, usual }) => ({ key, role: 'flavour', amount: aDay * days, days: every, usual, atHome: isAtHome(key), staple: true }))] };
 }
 
 // Words that say little about a food by themselves: butter isn't peanut butter, and milk isn't coconut milk
@@ -94,11 +117,13 @@ const TOO_LITTLE = /^(?:salt|butter|milk|cream|cheese|sauce|paste|powder|stock|s
  */
 function matcherFor(foods) {
   const known = foods.map((food) => ({ food, plain: food.key.toLowerCase().trim(), words: wordsOf(food.key), same: termsFor(food.key).same }));
+  const oil = foods.find(({ key, staple }) => staple && OLIVE_OIL.test(key));
   return (name) => {
     const plain = String(name || '').replace(/_/g, ' ').toLowerCase().trim(), words = wordsOf(plain);
     if (words.length === 0) return null;
     const { same } = termsFor(plain), exact = known.find((one) => one.plain === plain) || known.find((one) => one.same === same);
     if (exact) return exact.food;
+    if (oil && FRYING_OIL.test(plain)) return oil; // "oil" is the one they cook with
     const isPart = (some, all) => some.every((word) => all.includes(word)) && !(some.length === 1 && TOO_LITTLE.test(some[0]));
     const like = known.filter((one) => isPart(words, one.words) || isPart(one.words, words));
     return like.length === 1 ? like[0].food : null;
@@ -107,6 +132,7 @@ function matcherFor(foods) {
 
 const A_PORTION = 0.35;                         // between the least worth using and the most anyone would want
 const A_DAY = 1.7;                              // plates of one food in a day, at most
+const A_SPLASH = 5;                             // ml of olive oil a day at least
 const OFTEN = { protein: 1, carbs: 1 }, REST = 1.4; // what goes with a meal can be there more often than what it's about
 
 /**
@@ -120,14 +146,15 @@ const OFTEN = { protein: 1, carbs: 1 }, REST = 1.4; // what goes with a meal can
  * @returns {{ per: object, unit: string, want: number, least: number, most: number, leastADay: number, mostADay: number, fresh: boolean }}
  *   per: the kcal, p, f and c of one g or ml. want, least and most: for all days together.
  */
-function needsOf({ key, role, amount, asked }, { facts, days, mealKcal, perDay }) {
+function needsOf({ key, role, amount, asked, focus, staple, days: on = [] }, { facts, days, mealKcal, perDay }) {
   const name = key.toLowerCase().replace(/_/g, ' '), unit = unitOf(name), plate = role === 'flavour' ? null : plateFor(name, mealKcal);
   const { kcal, p, f, c } = macrosOf({ key, qty_value: 1000, qty_unit: unit, stateHint: facts.state === 'dry' ? 'dry' : 'as_pack' }, facts);
   const about = { per: { kcal: kcal / 1000, p: p / 1000, f: f / 1000, c: c / 1000 }, unit, fresh: FRESH.has(termsFor(key).kind) && !KEEPS.test(name) };
   if (!plate) return { ...about, want: amount, least: amount, most: amount, leastADay: 1, mostADay: amount };
   const most = plate[1] * Math.max(1, days * perDay * (OFTEN[role] || REST)), portion = plate[0] + A_PORTION * (plate[1] - plate[0]);
-  const want = Math.min(asked ? Math.max(amount, portion) : amount, most), leastADay = asked ? Math.min(want, portion) : plate[0]; // what they asked for is a proper portion
-  return { ...about, want, least: Math.min(want, Math.max(leastADay, plate[0] * Math.min(2, days))), most, leastADay, mostADay: Math.min(most, plate[1] * A_DAY) };
+  const want = Math.min(asked ? Math.max(amount, portion) : amount, most), leastADay = asked ? Math.min(want, portion) : staple ? A_SPLASH : plate[0]; // what they asked for is a proper portion
+  // The focus of a menu is on so many days, and olive oil on all of them
+  return { ...about, want, least: Math.min(want, Math.max(leastADay * (focus ? on.length : 1), staple ? A_SPLASH * days : plate[0] * Math.min(2, days))), most, leastADay, mostADay: Math.min(most, plate[1] * A_DAY) };
 }
 
 module.exports = { tidyWeek, withStaples, needsOf, matcherFor, atHomeIn };

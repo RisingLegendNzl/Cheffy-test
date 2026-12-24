@@ -318,6 +318,16 @@ function putIn(meals, { key: normalizedKey, name, amount, unit }) {
     meal.items.unshift({ key: name, normalizedKey, qty_value: isEgg ? Math.max(1, Math.round(amount / 50)) : Math.round(amount), qty_unit: isEgg ? 'egg' : unit });
 }
 
+const A_SPLASH = 5, A_POUR = 15; // ml of olive oil in a dish
+const FRIED_IN = /\b(?:oil|butter|ghee|margarine)\b(?! (?:beans?|chicken|lettuce))/i;
+
+/** Olive oil is in every day. When no meal has any, it goes in the last main meal, or in one that has nothing to cook with yet. */
+function cookWith(meals, { key: normalizedKey, name, amount }) {
+    const main = meals.filter(({ type }) => !/breakfast|snack/i.test(type)), dry = main.filter(({ items }) => !items.some(({ key }) => FRIED_IN.test(key)));
+    const meal = dry.at(-1) || main.at(-1) || meals.at(-1);
+    meal.items.push({ key: name, normalizedKey, qty_value: Math.min(A_POUR, Math.max(A_SPLASH, Math.round(amount))), qty_unit: 'ml', stateHint: 'as_pack' });
+}
+
 /**
  * Asks for one day of meals and puts the answer in order.
  * @param {object[]} options.foods - The day's part of the shop, from foodsPerDay(). findFood: from matcherFor(), for all of the shop
@@ -352,6 +362,7 @@ async function chooseMeals(day, { days, formData, targets, perMeal, foods, findF
 
     const { meals, names, forgotten } = usable(answer);
     forgotten.forEach(food => putIn(meals, food));
+    foods.filter(({ key, staple }) => staple && !meals.some(({ items }) => items.some(item => item.normalizedKey === key))).forEach(oil => cookWith(meals, oil));
     if (names.length > 0) log(`Day ${day}: left out what isn't in the shop: ${names.join(', ')}`, 'WARN', 'LLM');
     for (const meal of meals) {
         meal.items.forEach(item => normalizeStateHintForItem(item, log));

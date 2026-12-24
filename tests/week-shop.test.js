@@ -88,6 +88,12 @@ test('some of what gives the food its taste stays too, and salt always does', ()
   assert.ok(cheapest.includes('salt'), cheapest.join(', '));
   assert.ok(flavours.length >= 3 && flavours.length <= 5, flavours.join(', '));
 });
+test('what they asked for never has so few packs that there isn\'t enough of it', () => {
+  const tin = { want: 240, least: 220, steps: priceSteps([product(1.5, '110g')], 'sardines', 600) }, list = (asked) => [{ key: 'sardines', role: 'protein', per: { kcal: 1.8, p: 0.19, f: 0.1, c: 0 }, most: 600, ...tin, asked }, ...listOf(ALL)];
+  const packsOf = (asked) => choose({ aim: 0 }, list(asked)).foods.find(({ key }) => key === 'sardines')?.units || 0;
+  assert.ok(packsOf(true) >= 2, `${packsOf(true)} tins`);
+  assert.ok(packsOf(false) < 2, 'the test needs a shop that would do with less');
+});
 test('there is a reasonable amount of vegetables and fruit, also when that costs more', () => {
   const grams = ({ foods }, role) => foods.reduce((sum, { key, amount }) => sum + (FOODS[key][0] === role ? amount : 0), 0);
   const bare = choose({ aim: 0 }), healthy = choose({ aim: 0, goal: { ...goalFor(7), veg: 1750, fruit: 1050 } });

@@ -90,6 +90,7 @@ function solverFor(foods, goal) {
 const fewestOf = (role, foods) => ({ protein: Math.max(2, Math.round(foods * 0.2)), carbs: Math.max(2, Math.round(foods * 0.2)), veg: Math.max(2, Math.round(foods * 0.2)), fruit: Math.max(1, Math.round(foods * 0.1)), fat: 1, flavour: Math.round(foods * 0.18) }[role] || 0);
 
 const WORTH_IT = 0.2;    // dollars. For less than that, the list stays as it is.
+const ENOUGH = 0.95;     // of the least there has to be of what they asked for
 const HELPERS = 4;       // foods that are tried to make up for another one
 const PLACE = 20;        // dollars a place on the list is worth, between the first food and none at all
 
@@ -156,7 +157,7 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, loyalty
       const level = state.levels[i], { cost } = food.steps[level] || {};
       if (level < 0 || food.staple || (isFull ? food.asked : cost === 0)) return;
       const tries = [
-        ...(!isFull && level > 0 ? [level - 1] : []), // a pack less
+        ...(!isFull && level > 0 && (!food.asked || food.steps[level - 1].upTo >= ENOUGH * food.least) ? [level - 1] : []), // a pack less
         ...(!food.asked && (isFull || inShop.length > fewestFoods) && inShop.filter(({ role }) => role === food.role).length > fewestOf(food.role, fewestFoods) ? [-1] : []),
       ];
       for (const to of tries) {
