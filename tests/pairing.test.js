@@ -109,7 +109,8 @@ test('a food in the same meal can be swapped for one with vitamin C, when the se
   assert.match((await together(await day(lunch, dinner))).ideas[0].text, /Capsicum instead of the cucumber would/);
   assert.match((await together(await day(lunch, dinner), { avoid: 'capsicum' })).ideas[0].text, /A squeeze of lemon or some tomatoes would/);
   assert.match((await together(await day(['Lunch', { 'dried brown lentils': 60, 'frozen mixed vegetables': 30 }], dinner))).ideas[0].text, /A squeeze of lemon/); // too little to make up for it
-  for (const [, to, has, names] of WITH_VITAMIN_C) {
+  for (const [, to, has, names, avoid] of WITH_VITAMIN_C) {
+    assert.ok(avoid.test(to), to);
     assert.ok(has <= (await tableFacts(to)).micros.vitaminC, to);
     for (const name of names) assert.ok(substitutesFor(name, {}).options.some((option) => option.name === to), `${name} to ${to}`);
   }
@@ -128,6 +129,13 @@ test('little fibre: the white rice, pasta or bread can be swapped', async () => 
   const idea = ideas.find(({ id }) => id === 'fibre');
   assert.deepEqual(idea.swap, { key: 'jasmine_rice', index: 1, wish: 'brown rice' }); // the most of it
   assert.match(idea.text, /^The day comes to about \d+g of fibre, and 30g is suggested\. Brown rice at lunch instead of jasmine rice would add some\.$/);
+});
+test('no idea has a food they leave out', async () => {
+  const dinner = ['Dinner', { 'chicken breast': 180, 'jasmine rice': 90, cucumber: 80 }], breakfast = ['Breakfast', { 'rolled oats': 80, 'low fat milk': 300, 'frozen mixed berries': 140 }];
+  const ideas = async (avoid) => (await together(await day(breakfast, dinner), { avoid })).ideas.map(({ text }) => text).join(' ');
+  assert.match(await ideas(''), /Strawberries instead.*Brown rice/);
+  assert.doesNotMatch(await ideas('strawberry, brown rice'), /strawberr|brown rice/i);
+  assert.doesNotMatch(await ideas('Berries and kiwi'), /strawberr|kiwi/i);
 });
 test('the server has the swaps for more fibre', async () => {
   const { WITH_FIBRE } = await pairing, { substitutesFor } = require('../utils/substitutes');

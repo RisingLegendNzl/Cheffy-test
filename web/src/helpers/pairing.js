@@ -131,10 +131,10 @@ const atMeal = (meal) => (isSnack(meal) ? 'in your snack' : `at ${meal.slot.toLo
 const sum = (foods, kind) => Math.round(total(foods, (food) => food[kind]));
 
 // What to have instead of a food with little vitamin C: [the food, what instead, mg in 100 g of that the way it's eaten, foods to check it
-// with]. The server has all of these: see utils/substitute-table.js.
+// with, not for who leaves this out]. The server has all of these: see utils/substitute-table.js.
 export const WITH_VITAMIN_C = [
-  [/\b(?:mixed berries|blueberries)\b/, 'strawberries', 53, ['frozen mixed berries', 'blueberries']], [/\bapples?\b/, 'oranges', 50, ['apples']],
-  [/\b(?:cucumbers?|zucchini|celery|eggplants?)\b/, 'capsicum', 120, ['cucumber', 'zucchini', 'celery', 'eggplant']], [/\b(?:mixed vegetables|peas)\b/, 'broccoli', 44, ['frozen mixed vegetables', 'frozen peas']],
+  [/\b(?:mixed berries|blueberries)\b/, 'strawberries', 53, ['frozen mixed berries', 'blueberries'], /berr/], [/\bapples?\b/, 'oranges', 50, ['apples'], /orange|citrus/],
+  [/\b(?:cucumbers?|zucchini|celery|eggplants?)\b/, 'capsicum', 120, ['cucumber', 'zucchini', 'celery', 'eggplant'], /capsicum|pepper/], [/\b(?:mixed vegetables|peas)\b/, 'broccoli', 44, ['frozen mixed vegetables', 'frozen peas'], /broccoli/],
 ];
 
 // Fruit that's as good next to a meal as by itself
@@ -165,14 +165,14 @@ const IDEAS = [
     const fruit = !isSnack(meal) && meals.filter(isSnack).flatMap(({ foods }) => foods).find(({ name, has }) => WITH_A_MEAL.test(name) && has.vitaminC >= LEAST_C);
     if (fruit) return { id: 'iron', text: `Have the ${fruit.name} from your snack with ${slot}. Its vitamin C helps your body take in more of the iron in ${helped}.` };
     const missing = `${capital(slot)} has iron from ${helped}, but little vitamin C to go with it.`, left = String(avoid || '').toLowerCase();
-    const [swap] = [...meal.foods].sort((a, b) => b.grams - a.grams).flatMap((food) => WITH_VITAMIN_C.filter(([pattern, to, has]) => pattern.test(food.name) && !left.includes(to.slice(0, -1)) && has * food.grams / 100 >= LEAST_C).map(([, to]) => ({ food, to })));
+    const [swap] = [...meal.foods].sort((a, b) => b.grams - a.grams).flatMap((food) => WITH_VITAMIN_C.filter(([pattern, , has, , not]) => pattern.test(food.name) && !not.test(left) && has * food.grams / 100 >= LEAST_C).map(([, to]) => ({ food, to })));
     if (swap) return { id: 'iron', text: `${missing} ${capital(swap.to)} instead of the ${swap.food.name} ${would}`, swap: { key: swap.food.key, index: meal.index, wish: swap.to } };
     return { id: 'iron', text: `${missing} ${twoOf(isSnack(meal) || meal.slot === 'Breakfast' ? SWEET : SOUR, avoid)} ${would}` };
   },
   // White rice, pasta or bread on a day with little fibre
-  (meals, { fibre }) => {
+  (meals, { fibre, avoid }) => {
     if (fibre.grams >= fibre.aim - FIBRE_ROOM) return null;
-    const white = meals.flatMap((meal) => meal.foods.map((food) => ({ ...food, meal, instead: WITH_FIBRE.find(([pattern, not]) => pattern.test(food.name) && !not.test(food.name))?.[2] }))).filter(({ instead }) => instead).sort((a, b) => b.grams - a.grams)[0];
+    const white = meals.flatMap((meal) => meal.foods.map((food) => ({ ...food, meal, instead: WITH_FIBRE.find(([pattern, not, to]) => pattern.test(food.name) && !not.test(food.name) && !String(avoid || '').toLowerCase().includes(to))?.[2] }))).filter(({ instead }) => instead).sort((a, b) => b.grams - a.grams)[0];
     return white ? { id: 'fibre', text: `The day comes to about ${fibre.grams}g of fibre, and ${fibre.aim}g is suggested. ${capital(white.instead)} ${atMeal(white.meal)} instead of ${white.name} would add some.`, swap: { key: white.key, index: white.meal.index, wish: white.instead } } : null;
   },
   // Most of the protein in one meal
