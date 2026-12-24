@@ -102,3 +102,17 @@ test('part of a day can be put in the unit of the whole day', async () => {
   near(amountIn({ amount: 250, unit: 'mg' }, 'g'), 0.25);
   assert.equal(amountIn({ amount: 3, unit: 'g' }, 'g'), 3);
 });
+test('a total is never shown as "less than"', async () => {
+  const { isLess } = await web;
+  assert.equal(isLess({ amount: 161 }, undefined), false);
+  assert.equal(isLess({ less: 'per100' }, undefined), false);
+});
+test('"nil" without a unit is in the same row as the others', async () => {
+  const { addUp, rowKey } = await web;
+  for (const units of [['', 'g'], ['mg', '']]) {
+    const { rows } = addUp([item('x', 100), item('y', 100)], { x: foodWith(labelOf(nutrient('gluten', units[0], 0))), y: foodWith(labelOf(nutrient('gluten', units[1], 0))) });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].unit, units[0] || units[1]);
+  }
+  assert.equal(rowKey({ id: 'gluten', unit: '' }), rowKey({ id: 'gluten', unit: 'g' }));
+});

@@ -39,14 +39,14 @@ export function factsOf(result) {
 }
 
 /** True when a row's amount in a column ('per100' or 'perServing') is the most it can be. Older labels don't say which column. */
-export const isLess = ({ less }, column) => less === true || less === 'both' || less === column;
+export const isLess = ({ less }, column) => less === true || less === 'both' || (Boolean(less) && less === column);
 
 const MILLIGRAMS = { g: 1000, mg: 1, 'µg': 0.001 };
 /** A row's amount in another unit, as far as it can be. */
 export const amountIn = ({ amount, unit }, wanted) => (unit === wanted || !MILLIGRAMS[unit] || !MILLIGRAMS[wanted] ? amount : amount * MILLIGRAMS[unit] / MILLIGRAMS[wanted]);
 
 /** The same for amounts that can be added up. */
-export const rowKey = ({ id, unit }) => (MILLIGRAMS[unit] ? id : `${id} ${unit}`);
+export const rowKey = ({ id, unit }) => (MILLIGRAMS[unit] || !unit ? id : `${id} ${unit}`);
 
 // Labels from before 24 December 2026 can have these under the shop's own name
 const NOW_CALLED = { 'fat-transfat': { id: 'trans', name: 'Trans', part: true }, transfat: { id: 'trans', name: 'Trans', part: true } };
@@ -80,6 +80,7 @@ export function addUp(items, results) {
       const amount = share * (isLess(printed, 'per100') ? per100 / 2 : per100); // "less than 1g" is somewhere in between
       // One label has omega 3 in g and another in mg. Together they're in g.
       const key = rowKey({ id, unit }), row = rows.get(key) || { id, name, unit, part: Boolean(part), amount: 0, by: new Set() };
+      row.unit = row.unit || unit; // "nil" is printed without one
       if (MILLIGRAMS[unit] > MILLIGRAMS[row.unit]) { row.amount = amountIn(row, unit); row.unit = unit; }
       row.amount += amountIn({ amount, unit }, row.unit);
       row.by.add(item.food);
