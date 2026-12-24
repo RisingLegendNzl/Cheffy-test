@@ -3,8 +3,8 @@
  * ================
  * Asks an AI model for JSON, with other models as backup.
  *
- * The next model starts while the first is still busy, and whichever has a good answer first is used. What a model writes is read
- * while it comes in, so work can start on the first part of an answer (onText).
+ * When a model has nothing to say for a while the next one is asked too, and whichever has a good answer first is used. What a model
+ * writes is read while it comes in, so work can start on the first part of an answer (onText), and one that's writing gets more time.
  */
 
 'use strict';
@@ -21,6 +21,7 @@ const noLane = new Set(); // models without a fast lane for it
 const forgetWhatWorks = () => { gone.clear(); noLane.clear(); };
 const IS_GONE = /does not exist|do(?:es)? not have access|not (?:have )?access|deprecated|shut ?down|decommissioned|not found|must be verified/i;
 
+const WHILE_WRITING = 2; // times as long again, for a model that has begun
 const final = (message) => Object.assign(new Error(message), { final: true });
 
 /** Everything a model writes, as it comes in. onText hears all there is so far, each time there's more. */
@@ -86,29 +87,33 @@ async function askModel(model, payload, { task, timeoutMs, signal, log, label, o
 
 /**
  * @param {object} question
- * @param {string[]} question.models - The first is asked right away, the next once it fails or hasn't answered in backupAfterMs
+ * @param {string[]} question.models - The first is asked right away, the next once it fails or hasn't said anything in backupAfterMs
  * @param {object} question.payload - In Gemini's shape, see utils/llm-provider.js
  * @param {string} question.task - What it's for: sets how much it may write
  * @param {(answer: object) => void} question.check - Throws if the answer can't be used
  * @param {number} question.timeoutMs - The most any one model gets
  * @param {number} question.backupAfterMs
- * @param {(text: string) => void} [question.onText] - Hears what's there so far of an answer that isn't finished. It can come from any
- *   of the models, and it can still turn out to be no good
+ * @param {(text: string, model: string) => void} [question.onText] - Hears what's there so far of an answer that isn't finished. It can
+ *   come from any of the models, and it can still turn out to be no good
  * @returns {Promise<object>} The first usable answer
  */
 function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, label, onText }) {
   const all = [...new Set(models.filter(Boolean))], known = all.filter((model) => !gone.has(model)), queue = known.length > 0 ? known : all;
   return new Promise((resolve, reject) => {
-    const asked = [], problems = []; let waiting = 0, done = false, timer = null;
+    const asked = [], problems = [], isWriting = new Set(); let waiting = 0, done = false, timer = null;
     const askNext = () => {
       clearTimeout(timer);
       const model = queue.shift(), stop = new AbortController();
       asked.push(stop); waiting += 1;
-      if (queue.length > 0) {
-        timer = setTimeout(() => { log(`${label}: ${model} is taking a while. Asking ${queue[0]} too.`, 'WARN', 'LLM_FALLBACK'); askNext(); }, backupAfterMs);
-      }
+      const wait = (ms, isLast) => {
+        timer = setTimeout(() => {
+          if (isWriting.has(model) && !isLast) { wait(WHILE_WRITING * backupAfterMs, true); return; }
+          log(`${label}: ${model} is taking a while. Asking ${queue[0]} too.`, 'WARN', 'LLM_FALLBACK'); askNext();
+        }, ms);
+      };
+      if (queue.length > 0) wait(backupAfterMs);
       log(`${label}: asking ${model}`, 'INFO', 'LLM');
-      askModel(model, payload, { task, timeoutMs, signal: stop.signal, log, label, onText: (text) => { if (!done) onText?.(text); } })
+      askModel(model, payload, { task, timeoutMs, signal: stop.signal, log, label, onText: (text) => { isWriting.add(model); if (!done) onText?.(text, model); } })
         .then((answer) => { check(answer); return answer; })
         .then((answer) => {
           if (done) return;

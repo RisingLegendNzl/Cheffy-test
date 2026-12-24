@@ -51,6 +51,13 @@ test('a slow model gets company, and the first good answer counts', async () => 
   answer.openai = ({ model }) => (model === 'gpt-6-luna' ? new Promise((resolve) => { setTimeout(() => resolve(answer.stream('{"from":"slow"}')), 400); }) : answer.stream('{"from":"backup"}'));
   assert.deepEqual(await ask({ backupAfterMs: 30 }), { from: 'backup' });
 });
+test('a model that\'s writing gets the time to finish', async () => {
+  const slowly = async function* pour(text) { for (const part of text) { yield Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`); await new Promise((resolve) => { setTimeout(resolve, 12); }); } yield Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`); };
+  const asked = [];
+  answer.openai = ({ model }) => { asked.push(model); return { ok: true, status: 200, body: slowly('{"a":1}') }; };
+  assert.deepEqual(await ask({ backupAfterMs: 50 }), { a: 1 }); // it takes some 85 ms
+  assert.deepEqual(asked, ['gpt-6-luna']);
+});
 test('an answer that was cut off or fails the check goes to the next model', async () => {
   answer.openai = ({ model }) => (model === 'gpt-6-luna' ? answer.stream('{"dishes":[', 1, 'length') : answer.stream('{"dishes":[1]}'));
   assert.deepEqual(await ask(), { dishes: [1] });

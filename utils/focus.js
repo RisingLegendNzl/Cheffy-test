@@ -42,7 +42,7 @@ const GROUPS = {
 const PARTS = {
   circulation: { name: 'heart and circulation', groups: ['oilyFish', 'greens'], more: ['beans', 'nuts', 'grains'], rules: ['plenty of vegetables', 'olive oil or avocado more than butter and cream', 'little salt and processed meat'] },
   minerals: { name: 'zinc and magnesium', groups: ['zinc', 'nuts'], more: ['beans', 'grains', 'greens', 'cocoa'], rules: ['something with zinc and something with magnesium every day'] },
-  dense: { name: 'nutrient-dense foods', groups: ['greens', 'colour'], more: ['beans', 'nuts', 'grains'], rules: ['as many different vegetables and fruits as the list has room for', 'little that\'s fried or mostly sugar'] },
+  dense: { name: 'nutrient-dense foods', groups: ['greens', 'colour'], more: ['beans', 'nuts', 'grains'], rules: ['many different vegetables and fruits', 'little that\'s fried or mostly sugar'] },
   wellbeing: { name: 'general wellbeing', groups: ['grains', 'beans'], more: ['greens', 'colour', 'nuts'], rules: ['some protein, a whole grain or a starchy vegetable, two handfuls of vegetables and a little good fat in each main meal'] },
   omega3: { name: 'oily fish', groups: ['oilyFish'], more: ['plantOmega'], rules: ['fish that\'s baked, grilled or straight from the tin'] },
   fruit: { name: 'colourful fruit and cocoa', groups: ['colour', 'cocoa'], more: [], rules: ['fruit as it is, not as juice or jam'] },
@@ -90,17 +90,16 @@ const saidOf = ({ id, foods }, limits) => (limits.any && [...GROUPS[id].good, GR
 /**
  * What the AI hears about it. An empty text without a focus.
  * @param {object} focus - From focusIn()
- * @param {{ limits?: object, formData?: object, days?: number, isDay?: boolean }} about - isDay: for the meals of one day, when the shopping is done
+ * @param {{ limits?: object, formData?: object, days?: number }} about
  */
-function describeFocus(focus, { limits = needsIn(), formData, days = WEEK, isDay = false } = {}) {
+function describeFocus(focus, { limits = needsIn(), formData, days = WEEK } = {}) {
   if (!focus.any) return '';
   const rules = focus.parts.flatMap((id) => PARTS[id].rules).filter((rule) => !limits.any || !notAllowed(rule, limits)), about = { limits, form: formData };
   const intro = `The focus of the menu is ${nameOf(focus)}${rules.length > 0 ? `. That means ${rules.join('; ')}` : ''}.`;
-  if (isDay) return `${intro} Do that as far as the foods on the list allow, in dishes people love. Don't mention the focus or anybody's health in a name.`;
   const groups = groupsOf(focus.parts.flatMap((id) => PARTS[id].groups), about), more = groupsOf(focus.parts.flatMap((id) => PARTS[id].more), about).filter(({ id }) => !groups.some((one) => one.id === id));
   return [
     intro,
-    groups.length > 0 && `It has to have ${groups.map((group) => `${saidOf(group, limits)}${everyTime(daysFor(group.id, days), days) ? ` ${everyTime(daysFor(group.id, days), days)}` : ''} (${group.foods.slice(0, 3).join(', ')})`).join('; ')}.`,
+    groups.length > 0 && `All meals together have ${groups.map((group) => `${saidOf(group, limits)}${everyTime(daysFor(group.id, days), days) ? ` ${everyTime(daysFor(group.id, days), days)}` : ''} (${group.foods.slice(0, 3).join(', ')})`).join('; ')}.`,
     more.length > 0 && `Welcome too: ${more.map((group) => saidOf(group, limits)).join('; ')}.`,
     'This comes after what they can\'t eat, the dishes they ask for, the targets and the budget, and only in dishes people love. No alcohol. Don\'t mention the focus or anybody\'s health in a name.',
   ].filter(Boolean).join(' ');

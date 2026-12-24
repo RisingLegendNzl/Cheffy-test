@@ -66,4 +66,4 @@ function askedButNot(text, foods, limits) {
     .map((group) => { const { say, why } = notAllowed(group[0].word, limits); return { food: group.map(as).join(' or '), say, why }; });
 }
 
-module.exports = { markAsked, notListed, askedButNot, wantedIn, notWantedIn };
+module.exports = { markAsked, notListed, askedButNot, groupsIn, wantedIn, notWantedIn };

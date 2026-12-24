@@ -4,7 +4,7 @@
 require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { budgetFor, shopSizeFor, CHOICES, WEEK } = require('../utils/budget');
+const { budgetFor, menuSizeFor, CHOICES, WEEK } = require('../utils/budget');
 
 const web = import('../web/src/helpers/budget.js');
 
@@ -27,39 +27,34 @@ test('a choice that is not known counts as the middle one, which the form starts
   assert.equal(budgetFor('Something else').tier, 'Mid');
 });
 
-const sizes = (more) => CHOICES.map((choice) => shopSizeFor(choice, { variety: 'Balanced Variety', days: 7, ...more }));
+const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'], sizes = (more) => CHOICES.map((choice) => menuSizeFor(choice, { variety: 'Balanced Variety', days: 7, meals: MEALS, ...more }));
 
-test('a dearer tier has more different foods, and so has a plan that hardly repeats', () => {
-  const [low, mid, high] = sizes().map(({ mostFoods }) => mostFoods);
-  assert.ok(low < mid && mid < high);
-  for (const choice of CHOICES) {
-    const [often, normal, hardly] = ['High Repetition', 'Balanced Variety', 'Low Repetition'].map((variety) => shopSizeFor(choice, { variety, days: 7 }));
-    assert.ok(often.mostFoods < normal.mostFoods && normal.mostFoods < hardly.mostFoods, choice);
-    assert.ok(often.perDay > normal.perDay && normal.perDay > hardly.perDay, choice);
-    assert.deepEqual([often.repeats, normal.repeats, hardly.repeats], [[7, 4], [3, 2], [1, 1]]); // the same breakfast, and the same lunch or dinner
+test('how many different dishes there are goes by the variety and the days, and there are more to choose from', () => {
+  for (const choice of CHOICES) for (const days of [1, 3, 7]) {
+    const [often, normal, hardly] = ['High Repetition', 'Balanced Variety', 'Low Repetition'].map((variety) => menuSizeFor(choice, { variety, days, meals: MEALS }).repeats);
+    for (const type of MEALS) {
+      assert.ok(often[type].kinds <= normal[type].kinds && normal[type].kinds <= hardly[type].kinds, `${choice}, ${days} days, ${type}`);
+      for (const { kinds, most, ask } of [often[type], normal[type], hardly[type]]) assert.ok(kinds >= 1 && kinds <= days && kinds * most >= days && ask > kinds, `${type}: ${kinds} kinds, ${most} times, ${ask} written`);
+    }
   }
+  const { repeats } = menuSizeFor('Best Value', { variety: 'Low Repetition', days: 7, meals: MEALS });
+  assert.deepEqual(MEALS.map((type) => repeats[type].kinds), [7, 7, 7, 7]); // no dish twice
+  assert.deepEqual(menuSizeFor('Extreme Budget', { variety: 'High Repetition', days: 3, meals: MEALS }).repeats, { Breakfast: { kinds: 2, most: 3, ask: 3 }, Lunch: { kinds: 2, most: 2, ask: 3 }, Dinner: { kinds: 2, most: 2, ask: 4 }, Snack: { kinds: 2, most: 3, ask: 3 } });
 });
-test('more foods are asked for than are bought, and a short plan needs fewer', () => {
-  for (const { wished, mostFoods, fewestFoods } of sizes()) assert.ok(wished > mostFoods && mostFoods > fewestFoods);
-  const [week] = sizes(), [day] = sizes({ days: 1 });
-  assert.ok(day.mostFoods < week.mostFoods && day.fewestFoods + day.fewestFlavours >= 8);
+test('two snacks a day take more of them', () => {
+  const { Snack } = menuSizeFor('Best Value', { variety: 'Low Repetition', days: 7, meals: [...MEALS, 'Snack'] }).repeats;
+  assert.ok(Snack.kinds * Snack.most >= 14);
 });
-test('low goes for the cheapest shop, and the others stay inside their range', () => {
+test('low goes for the cheapest menu, and the others stay inside their range', () => {
   const [low, mid, high] = sizes();
   assert.equal(low.aim, 0);
   assert.equal(low.top, 0); // nothing is swapped for something better
   for (const [{ aim, top }, choice] of [[mid, 'Best Value'], [high, 'Quality Focus']]) { const { from, to } = budgetFor(choice); assert.ok(from <= aim && aim < top && top < to, choice); }
-  assert.ok(low.loyalty < mid.loyalty && mid.loyalty < high.loyalty); // to what matters most, next to its price
-});
-test('variety goes before low passes its low end, or another tier its top', () => {
-  const [low, mid, high] = sizes();
-  assert.deepEqual([low.limit, mid.limit, high.limit], [80, mid.top, high.top]);
-  assert.deepEqual([low.forDishes, mid.forDishes, high.forDishes], [90, mid.top, high.top]); // what it may cost when dishes would be spoiled otherwise
-  assert.ok(low.aDish < mid.aDish && mid.aDish < high.aDish);
-  for (const { leanFoods, fewestFoods, leanFlavours, fewestFlavours } of [low, mid, high]) assert.ok(leanFoods < fewestFoods && leanFlavours >= 4 && leanFlavours < fewestFlavours);
+  assert.ok(low.aDish < mid.aDish && mid.aDish < high.aDish); // what a better dish is worth
+  assert.ok(low.below > mid.below && mid.below > high.below); // and how much a dollar counts
 });
 test('a shorter plan spends its share', () => {
-  const { aim, top } = shopSizeFor('Best Value', { variety: 'Balanced Variety', days: 3 }), { from, to } = budgetFor('Best Value', 3);
+  const { aim, top } = menuSizeFor('Best Value', { variety: 'Balanced Variety', days: 3, meals: MEALS }), { from, to } = budgetFor('Best Value', 3);
   assert.ok(from <= aim && aim < top && top < to);
 });
 

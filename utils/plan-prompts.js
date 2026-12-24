@@ -1,17 +1,18 @@
 /**
  * utils/plan-prompts.js
  * ======================
- * What the AI is asked while a plan is made: the shopping list for all days, which foods are worth a better product, the
- * meals for one day, and the recipe for one meal. All in Gemini's shape. utils/llm-provider.js translates it for OpenAI's
- * models.
+ * What the AI is asked while a plan is made: the dishes to choose from, which foods are worth a better product, and the recipe for one
+ * dish. All in Gemini's shape. utils/llm-provider.js translates it for OpenAI's models.
+ *
+ * The dishes are asked for in two questions at once, breakfasts with snacks and lunches with dinners, since that's twice as quick.
  */
 
 'use strict';
 
 const { describeItem } = require('./amounts');
-const { budgetFor, shopSizeFor } = require('./budget');
-const { needsIn, describeNeeds } = require('./food-needs');
-const { LEVELS, levelsIn, levelOf, describeLevels, levelRules } = require('./complexity');
+const { budgetFor, menuSizeFor } = require('./budget');
+const { needsIn, notAllowed, describeNeeds } = require('./food-needs');
+const { LEVELS, levelsIn, levelOf } = require('./complexity');
 const { pickStyles, pickBreakfasts, describeStyles, describeBreakfasts, describeRecent } = require('./flavour-styles');
 const { focusIn, describeFocus } = require('./focus');
 const { withoutPrivate } = require('./claims');
@@ -28,55 +29,52 @@ const SHOPPING = {
   'Best Value': 'a sensible balance of cost, quality and nutrition. Cheap staples where a better one adds little, such as oats, rice, pasta, canned beans and frozen vegetables. Better proteins, dairy and fresh produce where they clearly add to the meals or the nutrition. Neither the cheapest nor the dearest as a rule',
   'Quality Focus': 'the best food and nutrition for the money. Quality, variety and enjoying the meals come first, the price second. Fresh fish and seafood, good cuts of meat, good dairy and eggs, whole and lightly processed foods, and plenty of fresh fruit, vegetables and herbs. Plain staples where a better one makes no difference, and nothing that is only dearer for its brand',
 };
-const VARIETY = {
-  'High Repetition': 'easy to prep. Two or three breakfasts, lunches and dinners that come back on other days, each worth eating again',
-  'Balanced Variety': 'a good mix. A breakfast can come back twice, and a lunch or a dinner once at most. When a main food comes back it\'s cooked another way, with other flavours',
-  'Low Repetition': 'as varied as these foods allow. No dish twice, no main food twice in a day, and every dinner cooked another way, with other flavours, than the one before',
-};
 const said = (choices, choice, usual) => choices[choice] || choices[usual];
 
-// How food gets its taste. For the AI that thinks of the dishes and for the one that puts them together.
-const TASTE = `- A lunch or a dinner has something savoury and deep (browned onion, garlic, spices, soy sauce, tomato paste, parmesan), something sour (lemon, lime, vinegar, yoghurt, tomatoes), and something fresh, creamy or crunchy. A sweet dish has a spice, citrus, cocoa or honey, and something toasted.
-- All the seasonings in a dish come from one kitchen: never soy sauce with oregano, or curry powder with parmesan.`;
+// Cheap foods that go in many dishes. Both questions have them, so the breakfasts and the dinners share what's bought.
+const BASICS = {
+  'Extreme Budget': ['rolled oats', 'full cream milk', 'free range eggs', 'wholemeal bread', 'peanut butter', 'bananas', 'apples', 'potatoes', 'carrots', 'brown onion', 'frozen peas', 'frozen spinach', 'canned diced tomatoes', 'tasty cheese', 'jasmine rice', 'pasta', 'canned beans or lentils', 'chicken thigh fillets', 'beef mince'],
+  'Best Value': ['rolled oats', 'low fat milk', 'free range eggs', 'wholemeal bread', 'greek yoghurt', 'bananas', 'potatoes', 'carrots', 'brown onion', 'frozen vegetables', 'canned diced tomatoes', 'tasty cheese', 'rice', 'pasta', 'canned beans', 'chicken', 'beef mince'],
+  'Quality Focus': ['free range eggs', 'milk', 'wholegrain bread', 'greek yoghurt', 'seasonal fruit', 'potatoes', 'onions', 'rice', 'pasta'],
+};
 
-const SHOPPER = `You are an expert dietitian and a chef people love to eat with, and you know what groceries cost. You plan what one person eats for a number of days, and write one shopping list for all of it. An app then looks up what each food costs at the store today, leaves out the dishes that are too dear for the budget, puts spare ones in their place, and works out the exact amounts. Each day's recipes are written from what's left.
+const COOK = `You are a chef who cooks for real people at home, and you know what groceries cost. You think up the dishes for one person's meal plan. An app then looks up what every food costs at their supermarket today, picks the dishes that fit the budget and the targets best, sets the exact portions and has the recipes written.
 
-THE MENU
-- "menu" has one list per day, with a dish for each meal asked for, in that order.
-- "dish": what a good cafe would call it, in 2 to 7 words: how it's cooked or seasoned, the main food, and what comes with it.
-- "made_of": the 2 to 5 foods it can't do without, by their "key" on your list, the one it's about first. The app buys a dish whole or not at all, so be exact. Leave out its seasonings and the olive oil.
-- "taste": the seasonings, sauces, herbs, citrus and strong cheese that give this dish its taste, by their "key" on your list. As many as its level has. Salt, pepper and olive oil go without saying.
-- What they ask for comes first. A dish or a food they name is on the menu, with the foods for it on the list, whatever the budget is. The rest of the plan is cheaper then.
-- Start each dish from an idea for its taste, and choose foods that belong in it. It's a dish people really make and look forward to, not foods that happen to be on the list.
-${TASTE}
-- Mix the kinds of dishes: something from the oven, a stir-fry, a curry or a stew, a soup, pasta or noodles, a salad that's a meal, something in a wrap or on toast. Not one bowl after another, and no main food cooked the same way twice in a row.
-- Fresh food that's bought for one dish is mostly wasted, so use it in two or three, each time in another way. Seasonings and sauces last for weeks: a few of them turn the same chicken and rice into very different dishes.
-- "spares": more lunches and dinners, as many as asked for, to take the place of a dish that turns out too dear. Each is as good as the others and has a taste of its own, but it's made of cheap foods that are on your list for other dishes anyway. Nothing goes on the list for a spare alone, so write them last.
-- Look at each day as a whole: protein in every main meal, fibre in every meal, and vegetables and fruit in different colours over the day. Give a dish with iron from plants, such as lentils, beans, tofu, oats or spinach, something with vitamin C: capsicum, tomatoes, broccoli, lemon, kiwi fruit or berries. Give orange and dark green vegetables a little fat. Do that in dishes people love, or not at all.
+A DISH
+- Start from a dish that people really make and love, with a name of its own, and then write down what goes in it. Never the other way around: foods that are cheap, healthy or left over don't make a dish. If you've never seen it on a table or in a cafe, leave it out.
+- Everything in it has a job: the main thing, what goes with it, the sauce, the crunch, the freshness. It all tastes good together.
+- "name": what a good cafe would call it, in 2 to 7 words: how it's cooked or seasoned, the main food, and what comes with it. Only foods that are in it. No "healthy", "power" or "protein".
+- "foods": everything that goes in it for one person and one meal, the main thing first and its seasonings last, with how much of each: grams, or ml for liquids. Rice, pasta, oats and lentils dry, meat and fish raw, canned beans drained. Whole eggs, slices of bread, wraps and pieces of fruit by how many: "free range eggs":2, "wholemeal bread":2, "bananas":1.
+- Name a food the way its supermarket label does: "chicken thigh fillets", "low fat milk", "canned chickpeas", "ground cumin". The same food has the same name in every dish.
+- Each dish is complete: pasta with its sauce, a salad with its dressing, meat with its side, a pie with its topping, porridge with three times as much milk as oats. "olive oil" is what it's fried, roasted or dressed in. Leave out water, salt and pepper, they go without saying. Nobody has anything else at home, unless they say so.
 
-HOW INVOLVED EACH MEAL IS
-They choose that for breakfast, lunch and dinner apart, and it decides what kind of dish it is, not only how long it takes:
-${levelRules({ withNumbers: true })}
-A simple dish has fewer things in it, not less taste.
+HOW IT GETS ITS TASTE
+- A savoury dish has something deep (browned onion, garlic, spices, soy sauce, tomato paste, parmesan), something sour (lemon, lime, vinegar, yoghurt, tomatoes) and something fresh, creamy or crunchy. A sweet one has a spice, citrus, cocoa or honey.
+- All the seasonings in a dish come from one kitchen: never soy sauce with oregano, or curry powder with parmesan.
+- For one person: garlic 5 (a clove), fresh ginger 5, a ground spice 1 to 3, a dried herb 1, fresh herbs 5 to 15, soy or fish sauce 10 to 15, lemon, lime or vinegar 10 to 25, curry paste 25, tomato paste 15, stock 150 to 400.
+- Seasonings last for weeks, so a few of them can turn the same basics into very different dishes.`;
 
-WHAT THEY CAN'T EAT
-- When they say so, that comes before everything else: before what they ask for, the variety and the budget. Nothing on the menu or the list has it in it, also not a little of it in a sauce, a stock, a paste or a spice mix.
-- Where a food usually has it, name the kind without: "gluten free penne", "tamari", "dairy free margarine", "gluten free vegetable stock". When there's no good one, choose another dish.
+const EARLY = `
+BREAKFASTS
+- What people here really eat in the morning: porridge, overnight oats, yoghurt with muesli, eggs or beans on toast, an omelette, pancakes, a breakfast wrap.
+- Sweet or savoury, never both. There's no cheese, garlic, onion or oil in porridge, a smoothie, or anything else with fruit in it.
 
-THE LIST
-- "key": one food, in the words on its supermarket label: "chicken breast", "low fat milk", "canned chickpeas", "ground cumin". Never two foods in one line, never one food in two lines.
-- "role": what it's there for: "protein", "carbs", "veg", "fruit", "dairy", "fat" or "flavour". "flavour" is for what's only there for its taste, such as garlic, ginger, lemon, herbs, spices, stock, soy sauce, mustard, vinegar and curry paste.
-- "amount": how many grams (ml for liquids) all the days together use, the way it's bought: rice, pasta and oats dry, meat and fish raw. A dish for one takes about 5g of garlic, 2g of a ground spice, 1g of a dried herb or 10ml of a sauce.
-- "days": the numbers of the days it's used on.
-- "pack" and "price": the usual pack at that store in grams or ml, and about what it costs in Australian dollars.
-- "asked": true for a food they ask for, or that a dish they name can't be made without: the steak and the mushrooms for "steak with mushroom sauce". Those always stay on the list. Leave it out for all others. A style of cooking, such as "Mediterranean", doesn't make its foods asked for.
-- The order matters. First what the calories, protein, carbs and fat rest on, together with a few vegetables and fruits. Last what's nice to have. The flavours have a place of their own in the shop, so they aren't left out for the others.
-- The foods have to reach the targets without anything else: enough starchy foods for the carbs, no more meat, fish and dairy than the protein needs, and enough nuts, nut butter, avocado, cheese or eggs next to the olive oil for the fat. Plenty of fibre, and vegetables and fruit in different colours.
-- A recipe can only use what's on the list, so everything a dish is seasoned with is on it. Choose seasonings that go in several dishes. Nothing is at home, unless they say so.
-- Leave out water and ice. Olive oil, salt and black pepper are added to the list for you, and olive oil is what the dishes are cooked in. Only put another oil on the list for its taste, such as sesame oil.
+SNACKS
+- One simple idea with 2 to 4 foods that's ready in 10 minutes or made ahead: fruit with nut butter, yoghurt with fruit and nuts, toast with a topping, a smoothie, cheese with an apple and crackers, vegetable sticks with a dip, boiled eggs on toast, a toasted sandwich. What anybody would be happy to have at four in the afternoon.
+- Fruit goes on bread or in a wrap only with something that holds it, such as peanut butter or ricotta. Never two kinds of fruit in a wrap, and never fruit with a hard cheese in one.
+- It isn't what's left over from the other meals.`;
 
-Answer with one line of JSON and nothing else:
-{"menu":[[{"dish":"...","made_of":["...","..."],"taste":["...","..."]}]],"foods":[{"key":"rolled oats","role":"carbs","amount":700,"days":[1,2,4,6],"pack":750,"price":1.7}],"spares":[{"meal":"Dinner","dish":"...","made_of":["...","..."],"taste":["...","..."]}]}`;
+const MAINS = `
+LUNCHES AND DINNERS
+- Each is a proper meal with protein, something starchy such as potatoes, rice, pasta, noodles or bread, plenty of vegetables, and a sauce, gravy or dressing. Oats are for breakfast.
+- Mix the kinds of dishes: something from the oven, a stir-fry, a curry or a stew, a soup, pasta or noodles, a salad that's a meal, something in a wrap or on toast. No main food cooked the same way twice.
+- Fresh food that's bought for one dish only is mostly wasted, so use it in two or three, each time in another way.`;
+
+const ANSWER = `
+Answer with one line of JSON and nothing else. "asked": true only for a dish they ask for by name, or that's made of a food they ask for; leave it out for all others:
+{"dishes":[{"meal":"Breakfast","name":"...","foods":{"rolled oats":80,"low fat milk":250,"...":1},"asked":true}]}`;
+
+const levelLine = (type, level) => { const { menu, foods, tastes } = LEVELS[level], isEarly = type === 'Breakfast'; return `${type} is ${level}: ${menu}. ${foods.join(' to ')} foods and ${isEarly ? Math.floor(tastes[0] / 2) : tastes[0]} to ${tastes[1]} seasonings.`; };
 
 const SWAPPER = `You are an expert dietitian and a careful shopper. Someone's shopping is worked out with the cheapest product for every food. There's some money left, and you decide which foods are worth a better one.
 
@@ -87,44 +85,6 @@ const SWAPPER = `You are an expert dietitian and a careful shopper. Someone's sh
 
 Answer with one line of JSON and nothing else. No swaps at all is fine too:
 {"swaps":[{"food":3,"option":2,"why":"..."}]}`;
-
-const MEAL_PLANNER = `You are an expert dietitian and a chef people love to eat with. The shopping is done, and you make one day of meals from it. An app then fine-tunes the portions and writes the recipes.
-
-THE MEALS
-- Return exactly the meals asked for, in the order asked, with that word as "type".
-- A dish they chose says what it's made of and what gives it its taste. All of that goes in, with what else it needs from the list. When something it's made of isn't on the list for the day, use what's closest to it there.
-- "name" is what a good cafe would call the dish, in 2 to 7 words: how it's cooked or seasoned, the main food, and what comes with it. Never just "Breakfast" or "Snack", and never the same name twice.
-- Each meal is a dish people really make at home, not a pile of foods that adds up. Everything in it has a job: the main thing, what goes with it, the sauce, the crunch, the freshness. A food without a job goes in another meal.
-
-THE TASTE
-- Give every meal the seasonings its dish comes with, and what else on the list belongs in it.
-${TASTE}
-- Weigh them for one person: garlic 5g a clove, fresh ginger 5g, a ground spice 1 to 3g, curry powder 3 to 5g, a dried herb 1g, fresh herbs 5 to 15g, salt 1 to 2g, black pepper 1g, soy sauce or fish sauce 5 to 15ml, vinegar 10 to 15ml, lemon or lime 15 to 30g, mustard, honey or tomato paste 5 to 20g, curry paste 20 to 30g, and stock 150 to 400ml when something is cooked in it.
-
-HOW INVOLVED EACH MEAL IS
-${levelRules({ withNumbers: true })}
-A snack has 2 to 4 foods. Salt, pepper and olive oil don't count.
-
-THE FOODS
-- Use only the foods on the list for the day. There's nothing else in the kitchen. "key" is the food's name exactly as it's on the list.
-- A food can be in more than one meal, but only once in each.
-- The recipe can only use the meal's own items, so give each meal everything it's cooked and seasoned with: olive oil for what's fried, roasted or dressed, salt and pepper for a savoury dish, and all of its seasonings. Olive oil is in at least one meal of the day.
-- Leave out water and ice.
-- "name": names only foods that are among the meal's own items. A dish they chose can have a food in its name that isn't on the list, because it was left out of the shop. Give that dish another name.
-
-THE AMOUNTS
-- The amounts on the list are for the whole day, and come to the day's targets. Share them out over the meals so that about all of each food is used.
-- "qty_value" and "qty_unit": foods in "g", liquids in "ml", eggs in "egg", sliced bread in "slice". Weigh everything else in "g", fruit, wraps and rolls too.
-- "stateHint" says how that amount is weighed: "dry" for rice, pasta, oats and other grains before cooking, "raw" for meat, fish, eggs, fruit and vegetables, "as_pack" for dairy, bread, canned and other packaged foods, and "cooked" only for something bought cooked.
-- Each portion is what one person would eat in one meal.
-
-THE DAY AS A WHOLE
-- Spread the protein over the main meals, about as much in each, and have fibre in every meal: vegetables, fruit, beans or whole grains.
-- Some foods on the list say what's good in them. Put one with "plant iron" in the same meal as one with "vitamin C", and one with "vitamin A" in the same meal as a food with some fat, as far as the list goes.
-- The dish comes first. Never put foods together that don't taste good together.
-
-Answer with one line of JSON and nothing else:
-{"meals":[{"type":"Breakfast","name":"...","items":[{"key":"rolled oats","qty_value":60,"qty_unit":"g","stateHint":"dry"}]}]}`;
 
 /** The rules for a recipe, for how involved it is. Without a level it's written like an intermediate one, with nothing said about the time. */
 const chefFor = (level) => `You are an expert chef who writes clear recipes for home cooks, for food they want to make again.
@@ -191,32 +151,48 @@ function ideasFor({ days, formData, recent = { dishes: [], styles: [] }, random 
   return { styles: pickStyles({ days, formData, limits, recent, random }), breakfasts: pickBreakfasts({ days, formData, limits, random, level: levelsIn(formData).Breakfast }), recent };
 }
 
+const EARLY_MEALS = ['Breakfast', 'Snack'], MOST_IN_ONE = 10; // dishes in one answer: more take too long to write
+const NAMES = { Breakfast: ['breakfast', 'breakfasts'], Lunch: ['lunch', 'lunches'], Dinner: ['dinner', 'dinners'], Snack: ['snack', 'snacks'] };
+const countOf = (type, count) => `${count} ${NAMES[type][count === 1 ? 0 : 1]}`;
+
+/** The questions a menu is asked in, as the kinds of meal in each: [['Breakfast', 'Snack'], ['Lunch', 'Dinner']], or each by itself for a long plan. */
+function menuParts(repeats) {
+  const types = Object.keys(repeats), sum = (list) => list.reduce((all, type) => all + repeats[type].ask, 0);
+  return [types.filter((type) => EARLY_MEALS.includes(type)), types.filter((type) => !EARLY_MEALS.includes(type))].flatMap((part) => (sum(part) > MOST_IN_ONE ? part.map((type) => [type]) : [part])).filter((part) => part.length > 0);
+}
+
 /**
- * Asks for the dishes and the shopping list for all days together.
- * @param {{ days: number, formData: object, targets: object, ideas?: object, now?: Date }} ask - targets: a day's { calories, protein,
- *   fat, carbs }. ideas: from ideasFor()
+ * Asks for some of the dishes to choose from.
+ * @param {object} ask
+ * @param {string[]} ask.types - The kinds of meal, from menuParts()
+ * @param {number} ask.days
+ * @param {object} ask.formData
+ * @param {{ main: object, snack: object, dinner?: object }} ask.perMeal - What one main meal and one snack come to, and a lighter dinner
+ * @param {object} [ask.ideas] - From ideasFor(): what makes this plan another one than the last
+ * @param {string[]} [ask.wishes] - What they ask for that belongs in these meals, in their words
+ * @param {boolean} [ask.isElsewhere] - What they ask for is all for the other meals
  */
-function weekPrompt({ days, formData, targets, recent, random, ideas = ideasFor({ days, formData, recent, random }), now = new Date() }) {
-  const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), { from } = budgetFor(costPriority, days), levels = levelsIn(formData), meals = mealsFor(parseInt(formData.eatingOccasions, 10));
-  const { wished, mostFlavours, aim, spares } = shopSizeFor(costPriority, { variety: mealVariety, days, levels });
-  const all = Object.fromEntries(Object.entries(targets).map(([kind, value]) => [kind, value * days]));
-  return payload(SHOPPER, [
-    `${days === 1 ? '1 day' : `${days} days`}, with these meals: ${meals.join(', ')}.`,
-    `Each day: ${amounts(targets)}.${days > 1 ? ` All ${days} days: ${amounts(all)}.` : ''}`,
-    describeNeeds(needsIn(formData)),
-    cuisine && `They ask for: ${cuisine}`,
-    describeLevels(levels, { meals, isSmall: costPriority === 'Extreme Budget' }),
-    describeStyles(ideas.styles, { days, formData }),
-    describeBreakfasts(ideas.breakfasts),
+function menuPrompt({ types, days, formData, perMeal, ideas = ideasFor({ days, formData }), wishes = [], isElsewhere = false, now = new Date() }) {
+  const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), levels = levelsIn(formData), limits = needsIn(formData), isEarly = types.some((type) => EARLY_MEALS.includes(type)), isSmall = costPriority === 'Extreme Budget';
+  const { repeats } = menuSizeFor(costPriority, { variety: mealVariety, days, meals: mealsFor(parseInt(formData.eatingOccasions, 10)) }), { from, to } = budgetFor(costPriority, days), main = types.filter((type) => type !== 'Snack');
+  const basics = said(BASICS, costPriority, 'Best Value').filter((food) => !notAllowed(food, limits)), size = (type) => amounts(type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main);
+  return payload(`${COOK}${isEarly ? EARLY : MAINS}${ANSWER}`, [
+    `Write ${types.map((type) => countOf(type, repeats[type].ask)).join(' and ')} to choose from, your best ideas first. Each is another dish.`,
+    ...types.map((type) => `One ${NAMES[type][0]}: about ${size(type)}.`),
+    'The app sets the exact portions, so the balance matters more than the numbers.',
+    describeNeeds(limits),
+    wishes.length > 0 && `They ask for: ${wishes.join('; ')}. Every one of those is a dish here, whatever the budget is, made the way people know and love it.`,
+    cuisine && !isElsewhere && `What they said they feel like eating: "${cuisine}". The rest suits that too.`,
+    ...main.map((type) => levelLine(type, levelOf(levels, type))),
+    isSmall && main.some((type) => levels[type] === 'advanced') && 'On this budget an advanced dish is about technique, time and spices, and not about dearer foods.',
+    types.includes('Snack') && 'Snacks are always simple.',
+    isEarly ? types.includes('Breakfast') && describeBreakfasts(ideas.breakfasts) : describeStyles(ideas.styles, { days, formData }),
     describeRecent(ideas.recent),
-    describeFocus(focusIn(formData), { limits: needsIn(formData), formData, days }),
-    pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits. Put that on the list too, with "home":true.`,
-    `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. The whole shop should come to about $${Math.round(aim || from)}.`,
-    `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
-    `The list: ${wished} foods, and ${mostFlavours} more that are only there for their taste.`,
-    `Spares: ${spares} ${spares === 1 ? 'more lunch or dinner' : 'more lunches and dinners'}.`,
+    describeFocus(focusIn(formData), { limits, formData, days }),
+    pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits.`,
+    `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. All food for ${days === 1 ? 'the day' : `the ${days} days`} comes to $${from} to $${to}, and only whole packs are sold. So the dishes share what they're made of, with these other meals too: ${basics.join(', ')}. ${isSmall ? 'Nearly everything comes from that list, with one or two other foods in a dish at most.' : 'Add what makes each dish good.'}`,
     `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,
-  ].filter(Boolean).join('\n'), 0.6);
+  ].filter(Boolean).join('\n'), 0.7);
 }
 
 /**
@@ -235,50 +211,6 @@ function swapPrompt({ formData, room, foods }) {
       ...options.map(({ product, extra }, j) => `   ${j + 1}. ${named(product)}: ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'more'}`),
     ]),
   ].join('\n'), 0.3);
-}
-
-const EGG = 50; // grams, as in utils/transforms.js
-const round = (amount) => (amount < 20 ? Math.max(1, Math.round(amount)) : amount < 200 ? Math.round(amount / 5) * 5 : Math.round(amount / 10) * 10);
-/** "rolled oats: 90g", "free range eggs: 3 eggs", "canned chickpeas: 160g (plant iron)" */
-function onTheList({ key, amount, unit, good }) {
-  const eggs = /\beggs?\b(?! (?:whites?|yolks?|noodles?))/i.test(key) && Math.max(1, Math.round(amount / EGG));
-  return `- ${key}: ${eggs ? `${eggs} ${eggs === 1 ? 'egg' : 'eggs'}` : `${round(amount)}${unit}`}${good?.length > 0 ? ` (${good.join(', ')})` : ''}`;
-}
-
-/** A dish on the menu, as one line for the AI. The one without a name is for it to think of. */
-const dishLine = ({ name, needs = [], taste }) => (name ? `${name}${needs.length > 0 ? `, made of ${needs.join(' + ')}` : ''}${taste.length > 0 ? `, with ${taste.join(', ')}` : ''}` : "your choice. A dish people really cook with the foods for the day, unlike the day's others");
-
-/**
- * Asks for one day of meals.
- * @param {object} ask
- * @param {number} ask.day
- * @param {number} ask.days
- * @param {object} ask.formData
- * @param {object} ask.targets - The day's { calories, protein, fat, carbs }
- * @param {{ main: object, snack: object, dinner?: object }} ask.perMeal - The same for one main meal and one snack, and for a lighter dinner
- * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit, asked, good }]. good: see goodFor() in utils/nutrients.js
- * @param {{ name: string, needs?: string[], taste: string[] }[]} [ask.dishes] - What the menu has for the day, what each dish is made
- *   of, and what gives it its taste
- */
-function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes = [] }) {
-  const { mealVariety } = formData, cuisine = withoutPrivate(formData.cuisine), meals = mealsFor(parseInt(formData.eatingOccasions, 10)), levels = levelsIn(formData);
-  const flavours = foods.filter(({ role }) => role === 'flavour'), main = foods.filter((food) => !flavours.includes(food)), asked = foods.filter((food) => food.asked);
-  return payload(MEAL_PLANNER, [
-    `Meals: ${meals.join(', ')}.`,
-    `The day: ${amounts(targets)}.`,
-    `Each main meal: about ${amounts(perMeal.main)}.${perMeal.dinner ? ` Dinner is lighter: about ${amounts(perMeal.dinner)}.` : ''}`,
-    meals.includes('Snack') && `Each snack: about ${amounts(perMeal.snack)}.`,
-    `The foods for the day:\n${main.map(onTheList).join('\n')}`,
-    flavours.length > 0 && `For flavour, as much as a dish needs: ${flavours.map(({ key }) => key).join(', ')}.`,
-    asked.length > 0 && `They asked for ${asked.map(({ key }) => key).join(', ')}, so each of those has to be in a meal today, in a proper portion.`,
-    describeNeeds(needsIn(formData)),
-    describeFocus(focusIn(formData), { limits: needsIn(formData), formData, days, isDay: true }),
-    dishes.length > 0 ? `The dishes they chose. Keep to these as far as the foods allow, and change what they don't:\n${dishes.map((dish, i) => `- ${meals[i]} (${levelOf(levels, meals[i])}): ${dishLine(dish)}`).join('\n')}` : describeLevels(levels, { meals }),
-    cuisine && `They feel like eating: ${cuisine}`,
-    `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
-    `For: ${aboutThem(formData)}.`,
-    days > 1 && `This is day ${day} of ${days}.`,
-  ].filter(Boolean).join('\n'), 0.6);
 }
 
 /** missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js. formData: for what they can't eat */
@@ -330,4 +262,4 @@ function swapRecipePrompt(meal, { from, to, how }, { missing = [], problems = []
   ].filter(Boolean).join('\n'), 0.3);
 }
 
-module.exports = { swapCoachPrompt, swapRecipePrompt, ideasFor, weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn };
+module.exports = { swapCoachPrompt, swapRecipePrompt, ideasFor, menuParts, menuPrompt, swapPrompt, recipePrompt, mealsFor, seasonOn };

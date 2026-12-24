@@ -28,7 +28,7 @@ const isHardCheese = (food) => CHEESE.test(food) && !SOFT_CHEESE.test(food);
 const EGGS = any('eggs?(?! ?plants?| noodles?)'), OATS = any('oats|muesli|granola|oat bran'), OIL = any('oils?|butter|margarine|ghee');
 const BREAD = any('\\w*bread|toast|sourdough|rolls?|buns?|bagels?|muffins?|baguettes?|ciabatta|crumpets?|pitas?|naan|roti|raisin toast|loaf|crisp ?breads?'), WRAPS = any('wraps?|tortillas?|flat ?breads?'), CRACKERS = any('crackers?|rice cakes?|corn thins?|crisp ?breads?');
 const VEG = any(`onions?|shallots?|leeks?|capsicums?|tomato(?:es)?|broccoli\\w*|cauliflowers?|cabbages?|zucchinis?|eggplants?|mushrooms?|celery|peas|beans?|corn|asparagus|lettuce|rocket|spinach|kale|silverbeet|cucumbers?|carrots?|potato(?:es)?|pumpkins?|beetroots?
-  |mixed vegetables|stir[- ]fry vegetables|greens|salad(?: leaves| mix)?|coleslaw|olives?|avocados?`);
+  |mixed vegetables|stir[- ]fry vegetables|greens|salad(?: leaves| mix)?|coleslaw|olives?(?! oil)|avocados?`);
 const PULSES = any('lentils?|chickpeas?|(?:kidney|black|cannellini|butter|white|borlotti|navy|pinto|mixed|baked|broad) beans?|split peas?|hummus|tofu|tempeh|edamame|falafel');
 const STARCH = any('rice(?! cakes?| crackers?)|pasta|penne|spaghetti|macaroni|fusilli|noodles?|couscous|quinoa|gnocchi|polenta|bulgur|barley');
 const SAVOURY_TASTE = any(`garlic|stock|broth|soy sauce|tamari|fish sauce|oyster sauce|hoisin|worcestershire(?: sauce)?|tomato (?:paste|sauce)|passata|mustard|vinegar|curry (?:powder|paste|leaves)|garam masala|cumin|paprika|oregano|thyme|rosemary|sage|parsley|coriander|chives|dill
@@ -72,7 +72,7 @@ function clashIn(dish) {
   const oats = isMain(dish) && find((food) => OATS.test(food));
   if (oats && !BOUND_WITH_OATS.test(name)) return `${oats} as a main meal`;
   const fruit = find((food) => FRUIT.test(food));
-  if (fruit && !FRUIT_ASIDE.test(name)) {
+  if (fruit && !(FRUIT_ASIDE.test(name) && !BOWL.test(name) && !foods.some((food) => OATS.test(food)))) {
     // Bananas and berries only go with what's sweet. The others are also good in a salad, a curry or with cheese.
     const strict = find((food) => FRUIT.test(food) && !IN_SAVOURY.test(food)), odd = strict && find((food) => isHardCheese(food) || SAVOURY_TASTE.test(food) || (isFlesh(food)) || PULSES.test(food));
     if (odd && !SOFT_CHEESE.test(odd)) return `${strict} with ${odd}`;
