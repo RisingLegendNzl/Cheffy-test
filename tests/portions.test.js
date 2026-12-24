@@ -36,3 +36,56 @@ test('nor does what is counted', () => {
   assert.ok(fit(items)[1] >= 3);
   assert.equal(fit(items, { mostOf: ({ key }) => (key === 'eggs' ? 2.6 : Infinity) })[1], 2);
 });
+
+// ── What a dish tastes of stays the way the cook meant it ──
+const { portionDay } = require('../utils/portion-day');
+const { tableFacts } = require('../utils/nutrition-facts');
+const { normalizeKey } = require('../scripts/normalize.js');
+const { isForTaste } = require('../utils/fit-portions');
+
+const as = (key, qty_value, qty_unit = 'g', stateHint = 'as_pack') => ({ key, normalizedKey: normalizeKey(key), qty_value, qty_unit, stateHint });
+const BREAKFAST = { type: 'Breakfast', name: 'Oats', items: [as('rolled oats', 80, 'g', 'dry'), as('low fat milk', 250, 'ml'), as('banana', 120)] };
+/** A day with one dish that matters, and by how much each of its foods changed. */
+async function changed(items, targets = { calories: 2400, protein: 140, fat: 75, carbs: 290 }) {
+  const day = [BREAKFAST, { type: 'Lunch', name: 'Chicken and Rice', items: [as('chicken breast', 180, 'g', 'raw'), as('jasmine rice', 100, 'g', 'dry'), as('broccoli', 150), as('olive oil', 10, 'ml')] }, { type: 'Dinner', name: 'The Dish', items }];
+  const facts = new Map(); for (const { key, normalizedKey } of day.flatMap((meal) => meal.items)) facts.set(normalizedKey, await tableFacts(key));
+  const part = (share) => Object.fromEntries(Object.entries(targets).map(([kind, value]) => [kind, value * share]));
+  const { meals, totals } = portionDay(1, day, { facts, targets, perMeal: { main: part(1 / 3), snack: part(0) }, log() {} });
+  return { by: Object.fromEntries(meals[2].items.map(({ key, qty_value }, i) => [key, qty_value / items[i].qty_value])), off: Math.abs(totals.calories / targets.calories - 1) };
+}
+const RISOTTO = [as('arborio rice', 85, 'g', 'dry'), as('chicken stock', 350, 'ml'), as('chicken thigh', 150, 'g', 'raw'), as('mushrooms', 100), as('brown onion', 50), as('parmesan', 20), as('olive oil', 12, 'ml'), as('dried thyme', 1)];
+const CURRY = [as('beef strips', 150, 'g', 'raw'), as('potatoes', 200), as('light coconut milk', 140, 'ml'), as('red curry paste', 25), as('jasmine rice', 70, 'g', 'dry'), as('oyster sauce', 10, 'ml'), as('fish sauce', 8, 'ml'), as('garam masala', 2), as('brown sugar', 5), as('lime', 20)];
+
+test('a risotto keeps the stock it\'s cooked in, and a curry its paste and sauces', async () => {
+  const risotto = await changed(RISOTTO), curry = await changed(CURRY);
+  assert.ok(risotto.by['chicken stock'] > 0.75 && risotto.by['chicken stock'] < 1.6, `stock × ${risotto.by['chicken stock']}`);
+  for (const key of ['red curry paste', 'oyster sauce', 'fish sauce', 'garam masala', 'brown sugar', 'lime']) assert.ok(curry.by[key] >= 0.5 && curry.by[key] <= 1.6, `${key} × ${curry.by[key]}`);
+  assert.ok(risotto.off < 0.03 && curry.off < 0.03, `${risotto.off}, ${curry.off}`);
+});
+test('sauces and sugar aren\'t there to reach the protein or the carbs', async () => {
+  const dish = [as('firm tofu', 150), as('jasmine rice', 70, 'g', 'dry'), as('soy sauce', 15, 'ml'), as('honey', 8), as('tomato paste', 10)];
+  const { by } = await changed(dish, { calories: 2400, protein: 190, fat: 60, carbs: 270 });
+  for (const key of ['soy sauce', 'honey', 'tomato paste']) assert.ok(by[key] <= 1.7, `${key} × ${by[key]}`); // 1.6, in round numbers
+});
+test('far too much of a sauce comes down to what a dish can take', async () => {
+  const { by } = await changed([as('chicken breast', 180, 'g', 'raw'), as('jasmine rice', 80, 'g', 'dry'), as('soy sauce', 150, 'ml'), as('broccoli', 150)]);
+  assert.ok(by['soy sauce'] * 150 <= 95, `${by['soy sauce'] * 150} ml`);
+});
+test('spices, herbs and what\'s used by the teaspoon are seasoning, however they are written', () => {
+  for (const name of ['garam masala', 'nutmeg', 'ground cardamom', 'cloves', 'saffron', 'sumac', 'za\'atar', 'ras el hanout', 'dukkah', 'dried oregano', 'dried thyme', 'fresh thyme', 'fresh rosemary', 'chives', 'bay leaves', 'cumin seeds', 'mustard seeds', 'fennel seeds', 'sichuan peppercorns', 'lemongrass', 'kaffir lime leaves',
+    'chicken stock cubes', 'vegetable stock powder', 'vanilla essence', 'nutritional yeast', 'cajun seasoning', 'chinese five spice', 'ginger', 'red chilli', 'sea salt', 'black pepper', 'smoked paprika', 'curry powder', 'baking powder']) assert.equal(plateFor(name, 600), null, name);
+});
+test('foods with a seasoning in their name are still food', () => {
+  for (const name of ['garlic bread', 'chilli tuna', 'herb and garlic chicken', 'lemon pepper tuna', 'salt reduced chickpeas', 'peppermint tea', 'vanilla yoghurt', 'ginger biscuits', 'cinnamon granola', 'garlic butter', 'basil pesto', 'herb mayonnaise', 'red capsicum', 'chilli beans', 'coriander naan']) assert.ok(plateFor(name, 600), name);
+});
+test('a thickener, a cereal and a squeeze of lemon have a size of their own', () => {
+  assert.ok(plateFor('cornflour', 600)[1] <= 30);
+  assert.ok(plateFor('corn flakes', 600)[0] <= 30);
+  assert.ok(plateFor('lemon', 600)[1] <= 100 && plateFor('lime juice', 600)[1] <= 100);
+  assert.ok(plateFor('chicken stock', 600)[1] >= 400);
+  assert.ok(plateFor('anchovies', 600)[1] <= 60 && plateFor('capers', 600)[1] <= 60);
+});
+test('what\'s only there for its taste is known as that', () => {
+  for (const name of ['soy sauce', 'garlic', 'lemon', 'chicken stock', 'dijon mustard', 'honey', 'red wine vinegar', 'gochujang', 'worcestershire sauce']) assert.equal(isForTaste(name), true, name);
+  for (const name of ['chicken breast', 'canned diced tomatoes', 'passata', 'light coconut milk', 'olive oil', 'brown onion', 'pesto', 'tahini', 'parmesan', 'peanut butter', 'almonds']) assert.equal(isForTaste(name), false, name);
+});
