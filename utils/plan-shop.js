@@ -17,11 +17,13 @@ const { priceSteps, chooseFoods } = require('./week-shop');
 const { factsFor } = require('./product-facts');
 const { productIdIn } = require('./shop-api');
 const { shareOut } = require('./share-out');
+const { needsIn, notAllowed, checkProduct } = require('./food-needs');
 
 const VEG = 250, FRUIT = 150;    // grams a day at least, on any budget
 const SEARCHES_AT_ONCE = 5;      // without the new APIs. Those shops answer one search in about a second, but ten at once took over five each.
 const FIRST_IN_LINE = 8;         // foods that are looked for at a time, the most important ones first
 const IS_SHUT = 0.3;             // with fewer of the foods found than this, it's the shop that doesn't answer
+const MOST_LABELS = 4;           // products of one food that can turn out to have something in them they can't have, before it's left out
 const AT_HOME = [{ upTo: Infinity, cost: 0, product: null, units: 0 }];
 
 /** What an amount takes of a food: one of its steps, or the last one when that isn't enough. */
@@ -42,15 +44,30 @@ function ownKeys() {
   };
 }
 
+/**
+ * Why someone can't have a product, by its label: { say: 'gluten and wheat' }. Null when they can.
+ * Of a food that can go either way, like stock, there has to be a label that says what's in it.
+ */
+async function whyNot(product, { name, table }, { limits, store, shop, isLate, log }) {
+  const { label } = await factsFor(product, { food: name, id: product.product_id || productIdIn(store, product.url), table, shop, isOver: isLate, log });
+  const { problem, open } = checkProduct({ name: product.name, food: name }, label, limits);
+  return problem || (open.length > 0 ? { say: open[0] } : null);
+}
+
 /** Looks for a food and puts down what it costs. */
-async function findFood(food, search, { store, shop, ready, before, isLate, log, sendEvent, needs }) {
+async function findFood(food, search, { store, shop, ready, before, isLate, log, sendEvent, amountsFor, limits }) {
   const { key, name, want, most } = food;
   sendEvent('ingredient:searching', { key });
   Object.assign(food, { search, steps: [] });
   try {
     await ready;
     food.found = await lookFor(search, { store, log, shop, before, isLate });
-    food.steps = priceSteps(food.found.products, name, most);
+    const fine = food.found.products.filter((product) => !notAllowed(product.name, limits));
+    if (fine.length < food.found.products.length) {
+      if (fine.length === 0) food.ruledOut = notAllowed(food.found.products[0].name, limits);
+      food.found = { ...food.found, products: fine };
+    }
+    food.steps = priceSteps(fine, name, most);
   } catch (error) {
     food.error = error.message;
     log(`Looking for "${name}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
@@ -59,7 +76,7 @@ async function findFood(food, search, { store, shop, ready, before, isLate, log,
   // Not in Cheffy's table: then what's on the pack says what it comes to. Without that there's nothing to plan with.
   if (food.table.source === 'missing' && food.role !== 'flavour' && product) {
     const { facts } = await factsFor(product, { food: name, id: product.product_id || productIdIn(store, product.url), table: food.table, shop, isOver: isLate, log });
-    if (facts.source === 'label') Object.assign(food, needs(food, facts), { isKnown: true });
+    if (facts.source === 'label') Object.assign(food, amountsFor(food, facts), { isKnown: true });
   }
   sendEvent('ingredient:priced', { key, found: Boolean(product), price: product?.price ?? null, size: product?.size ?? null, pack_grams: product?.pack_grams ?? null, deal: product?.deal ?? null, needed: want });
 }
@@ -86,17 +103,19 @@ function withoutTwins(foods) {
  * @param {number} ask.mealKcal - What a main meal comes to
  * @param {object|null} ask.shop - From openShop() in utils/shop.js, and ready: a promise for when it can be asked
  * @param {() => boolean} ask.isLate - True once there's no time left for new searches
- * @returns {Promise<{ foods: object[], cost: number, needed: number|null, reached: boolean, leftOut: string[], notThere: string[] }>}
+ * @param {object} [ask.limits] - What they can't have, from needsIn() in utils/food-needs.js
+ * @returns {Promise<{ foods: object[], cost: number, needed: number|null, reached: boolean, leftOut: string[], notThere: string[], unsure: object[] }>}
  *   foods: { key, name, role, unit, days, table, per, amount: planned for all days, there: how much is bought, product, products,
  *     cost, steps, ... }
  *   needed: the least the calories and macros take. Null when these foods can't reach them (reached: false).
  *   leftOut: important foods that cost too much. notThere: foods the shop doesn't have. asked: what they asked for and gets.
  *   noNumbers: foods nobody has the nutrition of, not the label and not Cheffy's table. They're only used when they were asked for.
+ *   unsure: [{ food, say }] foods no product was found for that's sure to be without something they can't have.
  */
-async function fillShop({ listed, days, size, targets, mealKcal, store, shop, ready, isLate, log, sendEvent }) {
+async function fillShop({ listed, days, size, targets, mealKcal, store, shop, ready, isLate, log, sendEvent, limits = needsIn() }) {
   const ownKey = ownKeys(), known = await Promise.all(listed.map(async (food) => ({ food, table: await tableFacts(food.key) })));
-  const needs = ({ name, ...food }, facts) => needsOf({ ...food, key: name }, { facts, days, mealKcal, perDay: size.perDay });
-  const foods = known.map(({ food, table }) => ({ ...food, name: food.key, key: ownKey(food.key), table, ...needs({ ...food, name: food.key }, table) }));
+  const amountsFor = ({ name, ...food }, facts) => needsOf({ ...food, key: name }, { facts, days, mealKcal, perDay: size.perDay });
+  const foods = known.map(({ food, table }) => ({ ...food, name: food.key, key: ownKey(food.key), table, ...amountsFor({ ...food, name: food.key }, table) }));
 
   const before = { failures: 0, inTurn: inTurns(SEARCHES_AT_ONCE) }, toFind = foods.filter(({ atHome }) => !atHome);
   foods.filter(({ atHome }) => atHome).forEach((food) => { food.steps = AT_HOME; });
@@ -104,10 +123,10 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
   const searches = addSearchTerms(toFind.map(({ key, name, want, unit, table }, place) => ({
     originalIngredient: name, normalizedKey: key, requested_total_g: want, requested_unit: unit, stateHint: table.state === 'dry' ? 'dry' : 'as_pack', dayRefs: [1 + Math.floor(place / FIRST_IN_LINE)],
   })), store);
-  await Promise.all(toFind.map((food, i) => findFood(food, searches[i], { store, shop, ready, before, isLate, log, sendEvent, needs })));
+  await Promise.all(toFind.map((food, i) => findFood(food, searches[i], { store, shop, ready, before, isLate, log, sendEvent, amountsFor, limits })));
 
   // When the shop doesn't answer, the plan goes by what these foods usually cost, and says so
-  const without = toFind.filter(({ steps }) => steps.length === 0), isShut = toFind.length - without.length < IS_SHUT * toFind.length;
+  const without = toFind.filter(({ steps, ruledOut }) => steps.length === 0 && !ruledOut), isShut = toFind.length - without.length < IS_SHUT * toFind.length;
   for (const { name, found, search } of without) if (found) sendEvent('ingredient:match_trace', { key: name, trace: chooseFrom(found, search, { store, log })._matchTrace });
   if (isShut) {
     log(`${store} gave prices for ${toFind.length - without.length} of ${toFind.length} foods. The rest have their usual price.`, 'WARN', 'MARKET_RUN');
@@ -119,14 +138,38 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
   const choices = withoutTwins(foods.filter((food) => isCounted(food) || food.asked)), goal = { kcal: targets.calories * days, p: targets.protein * days, f: targets.fat * days, c: targets.carbs * days, veg: VEG * days, fruit: FRUIT * days };
   const { aim, limit, mostFoods, fewestFoods, leanFoods, loyalty } = size;
   const choose = (more) => chooseFoods({ foods: choices, goal, aim, mostFoods, fewestFoods, loyalty, ...more });
-  const least = choose({ foods: choices.map((food) => ({ ...food, asked: false })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, loyalty: 0 });
-  // Too dear: then with fewer foods, and if need be with less regard for which ones matter most
-  let chosen = choose({});
-  for (const share of [1, 0.5, 0]) {
-    if (chosen.cost <= limit) break;
-    const leaner = choose({ aim: limit, fewestFoods: leanFoods, loyalty: loyalty * share });
-    if (leaner.cost < chosen.cost) chosen = leaner;
+  const chooseAll = () => {
+    // Too dear: then with fewer foods, and if need be with less regard for which ones matter most
+    let best = choose({});
+    for (const share of [1, 0.5, 0]) {
+      if (best.cost <= limit) break;
+      const leaner = choose({ aim: limit, fewestFoods: leanFoods, loyalty: loyalty * share });
+      if (leaner.cost < best.cost) best = leaner;
+    }
+    return best;
+  };
+  let chosen = chooseAll();
+  // The products that were picked have to be without what they can't have. When one isn't, the next one's turn comes, and that
+  // can make another food the better choice.
+  for (const checked = new Set(); limits.any;) {
+    const picked = chosen.foods.map(({ key, product }) => ({ product: product || { name: '', url: NOT_FOUND_URL }, food: choices.find((food) => food.key === key) }))
+      .filter(({ food, product }) => !food.atHome && !checked.has(`${food.key} ${product.url}`));
+    if (picked.length === 0) break;
+    const answers = await Promise.all(picked.map(({ food, product }) => whyNot(product, food, { limits, store, shop, isLate, log })));
+    picked.forEach(({ food, product }, i) => {
+      checked.add(`${food.key} ${product.url}`);
+      if (!answers[i]) return;
+      food.turnedDown = (food.turnedDown || 0) + 1;
+      const rest = food.found?.products.filter(({ url }) => url !== product.url) || [];
+      food.found = food.found && { ...food.found, products: rest };
+      food.steps = food.turnedDown < MOST_LABELS && product.url !== NOT_FOUND_URL ? priceSteps(rest, food.name, food.most) : [];
+      if (food.steps.length === 0) food.ruledOut = answers[i];
+      log(`"${product.name || food.name}" can't be used for ${food.name}: ${answers[i].say}`, 'INFO', 'NEEDS');
+    });
+    if (!answers.some(Boolean)) break;
+    chosen = chooseAll();
   }
+  const least = choose({ foods: choices.map((food) => ({ ...food, asked: false })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, loyalty: 0 });
 
   const inShop = new Map(chosen.foods.map((food) => [food.key, food]));
   const kept = choices.filter(({ key }) => inShop.has(key)).map((food) => {
@@ -143,6 +186,7 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
     notThere: isShut ? [] : without.map(({ name }) => name),
     asked: kept.filter((food) => food.asked).map(({ name }) => name),
     noNumbers: noNumbers.filter((food) => !food.asked).map(({ name }) => name),
+    unsure: foods.filter(({ ruledOut }) => ruledOut).map(({ name, ruledOut }) => ({ food: name, say: ruledOut.say })),
   };
 }
 
@@ -153,4 +197,4 @@ function foodsPerDay(foods, { days, targets }) {
   return parts.map((part) => part.map(({ key, amount }) => { const { name, role, unit, asked } = known.get(key); return { key, name, role, amount, unit, ...(asked && { asked }) }; }));
 }
 
-module.exports = { fillShop, foodsPerDay, stepsWith, stepFor };
+module.exports = { fillShop, foodsPerDay, stepsWith, stepFor, whyNot };

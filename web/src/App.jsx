@@ -16,9 +16,10 @@ import useAppLogic from './hooks/useAppLogic';
 import { useResponsive } from './hooks/useResponsive';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { Cheffy } from './prep/brand';
+import { STANDARD } from './helpers/setupForm';
 
 // --- What this device keeps, for signing out ---
-import { clearAll as clearLocalPlanCache } from './services/localPlanCache';
+import { clearAll as clearLocalPlanCache, keptNeeds } from './services/localPlanCache';
 import { dropAllPlans } from './services/keptPlans';
 
 // --- Firebase Config variables ---
@@ -64,13 +65,7 @@ const App = () => {
     const [profileSetupSaving, setProfileSetupSaving] = useState(false);
 
     // --- Form Data State (needed by hook and MainApp) ---
-    const [formData, setFormData] = useState({ 
-        name: '', height: '180', weight: '75', age: '30', gender: 'male', 
-        activityLevel: 'moderate', goal: 'cut_moderate', 
-        days: 7, store: 'Woolworths', eatingOccasions: '3', 
-        costPriority: 'Best Value', mealVariety: 'Balanced Variety', 
-        cuisine: '', pantry: '', bodyFat: '', measurementUnits: 'metric'
-    });
+    const [formData, setFormData] = useState(() => ({ ...STANDARD, ...keptNeeds() }));
     
     const [nutritionalTargets, setNutritionalTargets] = useState({ 
         calories: 0, protein: 0, fat: 0, carbs: 0 
@@ -343,6 +338,7 @@ const App = () => {
                     mealPlan={logic.mealPlan}
                     totalCost={logic.totalCost}
                     budget={logic.budget}
+                    about={logic.about}
                     categorizedResults={logic.categorizedResults}
                     hasInvalidMeals={logic.hasInvalidMeals}
                     

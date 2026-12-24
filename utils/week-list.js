@@ -12,6 +12,7 @@ const { parseSize } = require('./product-checker');
 const { plateFor } = require('./fit-portions');
 const { macrosOf } = require('./nutrition-facts');
 const { markAsked } = require('./asked-for');
+const { notAllowed } = require('./food-needs');
 
 const ROLES = ['protein', 'carbs', 'veg', 'fruit', 'dairy', 'fat', 'flavour'];
 // When the AI has another word for it: by the part of the shop it's in, as in utils/search-terms.js
@@ -44,17 +45,18 @@ function atHomeIn(pantry) {
 
 /**
  * @param {object} answer - See SHOPPER in utils/plan-prompts.js
- * @param {{ days: number, meals: number, pantry?: string, cuisine?: string }} ask - meals: how many a day has. pantry: what the
- *   user has at home. cuisine: what they feel like eating
+ * @param {{ days: number, meals: number, pantry?: string, cuisine?: string, limits?: object }} ask - meals: how many a day has.
+ *   pantry: what the user has at home. cuisine: what they feel like eating. limits: what they can't have, from needsIn() in
+ *   utils/food-needs.js. That comes off the list, whatever the AI put on it.
  * @returns {{ menu: string[][], foods: { key: string, role: string, amount: number, days: number[], usual: object|null, atHome: boolean, asked?: true }[] }}
  *   menu: the names of each day's dishes. amount: for the whole plan, in g or ml as it's bought. usual: see usualPack().
  *   asked: they asked for it, so it stays. Those are first.
  */
-function tidyWeek(answer, { days, meals, pantry, cuisine }) {
+function tidyWeek(answer, { days, meals, pantry, cuisine, limits }) {
   const every = Array.from({ length: days }, (_, i) => i + 1), isAtHome = atHomeIn(pantry), foods = new Map();
   for (const row of Array.isArray(answer?.foods) ? answer.foods : []) {
     const key = typeof row?.key === 'string' ? row.key.trim() : '', amount = number(row?.amount);
-    if (!key || !(amount > 0) || isFromTheTap(key) || NOT_LISTED.test(key)) continue;
+    if (!key || !(amount > 0) || isFromTheTap(key) || NOT_LISTED.test(key) || (limits && notAllowed(key, limits))) continue;
     const { same, kind } = termsFor(key), asked = every.filter((day) => Array.isArray(row.days) && row.days.map(Number).includes(day)), on = asked.length > 0 ? asked : every;
     const known = foods.get(same);
     if (known) {
@@ -75,9 +77,9 @@ const STAPLES = [
 ];
 
 /** The list with salt and pepper at the end. They're bought like the rest, unless they're at home. */
-function withStaples({ menu, foods }, { days, pantry }) {
+function withStaples({ menu, foods }, { days, pantry, limits }) {
   const isAtHome = atHomeIn(pantry), every = Array.from({ length: days }, (_, i) => i + 1);
-  return { menu, foods: [...foods, ...STAPLES.map(({ key, aDay, usual }) => ({ key, role: 'flavour', amount: aDay * days, days: every, usual, atHome: isAtHome(key), staple: true }))] };
+  return { menu, foods: [...foods, ...STAPLES.filter(({ key }) => !(limits && notAllowed(key, limits))).map(({ key, aDay, usual }) => ({ key, role: 'flavour', amount: aDay * days, days: every, usual, atHome: isAtHome(key), staple: true }))] };
 }
 
 // Words that say little about a food by themselves: butter isn't peanut butter, and milk isn't coconut milk
@@ -127,4 +129,4 @@ function needsOf({ key, role, amount, asked }, { facts, days, mealKcal, perDay }
   return { ...about, want, least: Math.min(want, Math.max(leastADay, plate[0] * Math.min(2, days))), most, leastADay, mostADay: Math.min(most, plate[1] * A_DAY) };
 }
 
-module.exports = { tidyWeek, withStaples, needsOf, matcherFor };
+module.exports = { tidyWeek, withStaples, needsOf, matcherFor, atHomeIn };

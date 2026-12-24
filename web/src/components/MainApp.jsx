@@ -95,6 +95,7 @@ const MainApp = ({
     mealPlan,
     totalCost,
     budget,
+    about,
     categorizedResults,
     hasInvalidMeals,
     
@@ -286,6 +287,7 @@ const handleEditProfileClean = useCallback(() => {
                 eatenMeals={eatenMeals}
                 onToggleMealEaten={onToggleMealEaten}
                 formData={formData}
+                about={about}
                 nutritionalTargets={nutritionalTargets}
                 onViewRecipe={handleViewRecipe}
                 onReadLabel={handleReadLabel}
@@ -298,6 +300,7 @@ const handleEditProfileClean = useCallback(() => {
         selectedDay, 
         eatenMeals, 
         formData, 
+        about,
         nutritionalTargets, 
         handleViewRecipe, 
         handleReadLabel,
@@ -316,6 +319,8 @@ const handleEditProfileClean = useCallback(() => {
                 results={results}
                 totalCost={totalCost}
                 budget={budget}
+                about={about}
+                formData={formData}
                 mealPlan={mealPlan}
                 storeName={formData?.store || 'Woolworths'}
                 categorizedResults={categorizedResults}
@@ -331,8 +336,9 @@ const handleEditProfileClean = useCallback(() => {
         uniqueIngredients, 
         totalCost, 
         budget,
+        about,
         mealPlan,
-        formData?.store, 
+        formData, 
         categorizedResults, 
         handleSubstituteSelection, 
         handleQuantityChange, 

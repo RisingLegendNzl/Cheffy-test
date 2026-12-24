@@ -36,4 +36,12 @@ process.env.UPSTASH_REDIS_REST_TOKEN = 'test';
 const quiet = () => {};
 console.log = quiet; // the lookups say a lot
 
-module.exports = { answer, quiet };
+/** Asks one of the functions in api/ something. @returns {Promise<{ status: number, body: object, headers: object }>} */
+async function callApi(serve, { method = 'GET', query = {}, body } = {}) {
+  const got = { status: 200, body: undefined, headers: {} };
+  const response = { setHeader(name, value) { got.headers[name.toLowerCase()] = value; }, status(code) { got.status = code; return this; }, json(value) { got.body = JSON.parse(JSON.stringify(value)); return this; }, send() { return this; }, end() { return this; } };
+  await serve({ method, query, body }, response);
+  return got;
+}
+
+module.exports = { answer, quiet, callApi };

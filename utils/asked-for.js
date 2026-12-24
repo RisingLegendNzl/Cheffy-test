@@ -10,6 +10,7 @@
 'use strict';
 
 const { DISH_WORDS } = require('./dish-check');
+const { notAllowed } = require('./food-needs');
 
 // Not something anyone asks for by itself: "spicy", "with herbs". What it takes is up to the dish.
 const NOT_ASKED = new Set(['spicy', 'herbs', 'spices', 'salt', 'pepper', 'oil', 'butter', 'stock', 'sugar', 'garlic', 'onion']);
@@ -43,7 +44,22 @@ function markAsked(foods, text) {
   return [...marked.filter((food) => food.asked), ...marked.filter((food) => !food.asked)];
 }
 
-/** What they asked for that nothing on the list is for: ["steak", "chicken or beef"] */
-const notListed = (foods, text) => groupsIn(text).filter((group) => !foodFor(group, foods)).map((group) => group.map(({ word }) => word).join(' or '));
+/**
+ * What they asked for that nothing on the list is for: ["steak", "chicken or beef"]
+ * @param {object} [limits] - From needsIn() in utils/food-needs.js. A food they can't have isn't missed.
+ */
+const notListed = (foods, text, limits) => groupsIn(text).map((group) => (limits ? group.filter(({ word }) => !notAllowed(word, limits)) : group))
+  .filter((group) => group.length > 0 && !foodFor(group, foods)).map((group) => group.map(({ word }) => word).join(' or '));
 
-module.exports = { markAsked, notListed };
+/**
+ * What they asked for and can't have, for the plan to say so. Not when there's one they can have, like vegan cheese.
+ * @param {{ key: string }[]} foods - What's in the plan
+ * @returns {{ food: string, say: string, why: string }[]} food: in their own words. say: what's in it that they can't have
+ */
+function askedButNot(text, foods, limits) {
+  const said = String(text || '').toLowerCase(), as = ({ word, own }) => { const [found] = own.exec(said) || []; return found?.endsWith('s') ? found : word; };
+  return groupsIn(text).filter((group) => group.every(({ word }) => notAllowed(word, limits)) && !foodFor(group, foods))
+    .map((group) => { const { say, why } = notAllowed(group[0].word, limits); return { food: group.map(as).join(' or '), say, why }; });
+}
+
+module.exports = { markAsked, notListed, askedButNot };

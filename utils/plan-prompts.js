@@ -10,6 +10,7 @@
 
 const { describeItem } = require('./amounts');
 const { budgetFor, shopSizeFor } = require('./budget');
+const { needsIn, describeNeeds } = require('./food-needs');
 
 const MEALS = {
   3: ['Breakfast', 'Lunch', 'Dinner'],
@@ -36,6 +37,10 @@ THE MENU
 - "menu" has one list per day, with a dish for each meal asked for, in that order. A dish is named the way a cafe menu would, in 2 to 6 words: "Lemon Chicken with Herb Rice", "Berry Overnight Oats".
 - What they ask for comes first. A dish or a food they name is on the menu, with the foods for it on the list, whatever the budget is. The rest of the plan is cheaper then.
 - Think of the list first and make the dishes from it. A food that's bought for one dish is mostly wasted, so use every food in at least three meals, in different ways.
+
+WHAT THEY CAN'T EAT
+- When they say so, that comes before everything else: before what they ask for, the variety and the budget. Nothing on the menu or the list has it in it, also not a little of it in a sauce, a stock or a spice mix.
+- Where a food usually has it, name the kind without: "gluten free penne", "tamari", "dairy free margarine", "gluten free vegetable stock". When there's no good one, choose another dish.
 
 THE LIST
 - "key": one food, in the words on its supermarket label: "chicken breast", "low fat milk", "canned chickpeas", "wholemeal bread". Never two foods in one line, never one food in two lines.
@@ -129,6 +134,7 @@ function weekPrompt({ days, formData, targets, now = new Date() }) {
   return payload(SHOPPER, [
     `${days === 1 ? '1 day' : `${days} days`}, with these meals: ${mealsFor(parseInt(formData.eatingOccasions, 10)).join(', ')}.`,
     `Each day: ${amounts(targets)}.${days > 1 ? ` All ${days} days: ${amounts(all)}.` : ''}`,
+    describeNeeds(needsIn(formData)),
     cuisine?.trim() && `They ask for: ${cuisine.trim()}`,
     pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits. Put that on the list too, with "home":true.`,
     `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. The whole shop should come to about $${Math.round(aim || from)}.`,
@@ -187,6 +193,7 @@ function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes =
     `The foods for the day:\n${main.map(onTheList).join('\n')}`,
     flavours.length > 0 && `For flavour, as much as a dish needs: ${flavours.map(({ key }) => key).join(', ')}.`,
     asked.length > 0 && `They asked for ${asked.map(({ key }) => key).join(', ')}, so each of those has to be in a meal today, in a proper portion.`,
+    describeNeeds(needsIn(formData)),
     dishes.length > 0 && `The dishes they chose: ${dishes.map((dish, i) => `${meals[i]}: ${dish}`).join('; ')}. Keep to these as far as the foods allow, and change what they don't.`,
     cuisine?.trim() && `They feel like eating: ${cuisine.trim()}`,
     `Variety: ${said(VARIETY, mealVariety, 'Balanced Variety')}.`,
@@ -195,10 +202,11 @@ function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes =
   ].filter(Boolean).join('\n'), 0.6);
 }
 
-/** missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js */
-function recipePrompt(meal, missing = []) {
+/** missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js. formData: for what they can't eat */
+function recipePrompt(meal, missing = [], formData = {}) {
+  const needs = describeNeeds(needsIn(formData)), kept = needs ? `\n${needs} So don't mention any of that, not even as an option.` : '';
   const rename = missing.length > 0 ? `\nThat name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one.` : '';
-  return payload(CHEF, `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
+  return payload(CHEF, `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
 }
 
 module.exports = { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn };

@@ -121,16 +121,17 @@ export function withNewNutrition(mealPlan, results, food) {
  * @param {{ mealPlan: object[], results: object }} plan
  * @param {string} key - The food
  * @param {string} url - The product's
- * @param {{ label: object|null, asked: boolean, facts: object }} answer - asked: false when the shop couldn't be asked
+ * @param {{ label: object|null, asked: boolean, facts: object, checked?: object }} answer - asked: false when the shop couldn't
+ *   be asked. checked: { checkedFor, problem, traces, open }: whether it's something they can have, see checkProduct in utils/food-needs.js
  * @returns {{ mealPlan: object[], results: object, meals: number }} meals: how many come to something else now
  */
-export function withLabelRead({ mealPlan, results }, key, url, { label, asked, facts }) {
+export function withLabelRead({ mealPlan, results }, key, url, { label, asked, facts, checked }) {
   const food = results?.[key];
   if (!food) return { mealPlan, results, meals: 0 };
   const next = { ...results, [key]: {
     ...food,
     facts: food.facts || (facts && { ...facts, added: true }), // the meals of an older plan don't go by them
-    allProducts: (food.allProducts || []).map((product) => (asked && product?.url === url ? { ...product, label } : product)),
+    allProducts: (food.allProducts || []).map((product) => (product?.url === url ? { ...product, ...(asked && { label }), ...checked } : product)),
   } };
   const { plan, meals } = asked && food.currentSelectionURL === url ? withNewNutrition(mealPlan, next, key) : { plan: mealPlan, meals: 0 };
   return { mealPlan: meals > 0 ? plan : mealPlan, results: next, meals };

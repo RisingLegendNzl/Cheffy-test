@@ -14,6 +14,7 @@ import * as planService from '../services/planPersistence';
 import { cachePlan, getCachedPlan, getCachedMeta, clearCachedPlan, markCleared, clearAll as clearLocalCache } from '../services/localPlanCache';
 import { keepPlan, keptPlan, dropPlan, dropAllPlans, waitingPlans, setWaiting, doneWaiting, setDeleting, doneDeleting, unfinishedDeletes } from '../services/keptPlans';
 import { pendingNames } from '../helpers/planNames';
+import { withPlanForm } from '../helpers/setupForm';
 
 const SIGN_OUT_WAIT_MS = 8000;
 
@@ -42,6 +43,7 @@ const usePlanPersistence = ({
     results,
     uniqueIngredients,
     budget,
+    about,
     formData,
     nutritionalTargets,
     showToast,
@@ -51,6 +53,7 @@ const usePlanPersistence = ({
     setResults,
     setUniqueIngredients,
     setBudget,
+    setAbout,
     recalculateTotalCost,
     setFormData,
     setNutritionalTargets,
@@ -155,7 +158,7 @@ const usePlanPersistence = ({
             return null;
         }
 
-        const plan = planService.planToSave({ planName, mealPlan, results, uniqueIngredients, budget, formData, nutritionalTargets });
+        const plan = planService.planToSave({ planName, mealPlan, results, uniqueIngredients, budget, about, formData, nutritionalTargets });
         const { planId, name, createdAt, days } = plan, open = idsOfOpen(now.current.savedPlans);
         const isKept = await keepPlan(userId, plan) && setWaiting(userId, plan);
         const add = () => {
@@ -173,7 +176,7 @@ const usePlanPersistence = ({
         if (!await sendPlan(plan, { open, isKept })) return null;
         add();
         return plan;
-    }, [userId, db, mealPlan, results, uniqueIngredients, budget, formData, nutritionalTargets, say, changeList, sendPlan]);
+    }, [userId, db, mealPlan, results, uniqueIngredients, budget, about, formData, nutritionalTargets, say, changeList, sendPlan]);
 
     /** Plans that didn't make it to the account last time. */
     const sendWaiting = useCallback(async () => {
@@ -204,10 +207,11 @@ const usePlanPersistence = ({
         if (setResults && plan.results) setResults(plan.results);
         if (setUniqueIngredients && plan.uniqueIngredients) setUniqueIngredients(plan.uniqueIngredients);
         if (setBudget) setBudget(plan.budget || null); // plans from before 24 December 2026 have none
-        if (withForm && setFormData && plan.formData && Object.keys(plan.formData).length > 0) setFormData((prev) => ({ ...prev, ...plan.formData }));
+        if (setAbout) setAbout(plan.about || null); // and those from before the 25th don't have this
+        if (withForm && setFormData) setFormData((prev) => withPlanForm(prev, plan.formData));
         if (setNutritionalTargets && plan.nutritionalTargets?.calories) setNutritionalTargets(plan.nutritionalTargets);
         if (recalculateTotalCost && plan.results) recalculateTotalCost(plan.results);
-    }, [setSelectedDay, setMealPlan, setResults, setUniqueIngredients, setBudget, setFormData, setNutritionalTargets, recalculateTotalCost]);
+    }, [setSelectedDay, setMealPlan, setResults, setUniqueIngredients, setBudget, setAbout, setFormData, setNutritionalTargets, recalculateTotalCost]);
 
     /** From this device, or else from the account. */
     const fetchPlan = useCallback(async (planId) => {

@@ -1,6 +1,7 @@
 // web/src/components/wizard/MealInspirationStep.jsx
 import React, { useState } from 'react';
 import { Field } from '../../prep/form';
+import { needsSaid } from '../../helpers/needs';
 
 const INSPIRATION_EXAMPLES = [
   'Mediterranean — grilled halloumi, lemon herb chicken, falafel bowls',
@@ -20,16 +21,24 @@ const IDEAS = [
   { label: 'Clean and lean', value: 'Clean high-protein — grilled salmon, chicken stir-fry, fresh bowls' },
 ];
 
-const MealInspirationStep = ({ formData, onChange }) => {
+const MealInspirationStep = ({ formData, onChange, onSetNeeds }) => {
   const [example] = useState(() => INSPIRATION_EXAMPLES[Math.floor(Math.random() * INSPIRATION_EXAMPLES.length)]);
   const setCuisine = (value) => onChange({ target: { name: 'cuisine', value } });
   const hasValue = Boolean(formData.cuisine && formData.cuisine.trim());
+  const needs = needsSaid(formData.cuisine, formData), said = needs.length > 1 ? `${needs.slice(0, -1).join(', ')} and ${needs.at(-1)}` : needs[0];
 
   return (
     <div className="ps-form">
       <Field label="What do you feel like eating?" hint="Foods you name here go in your plan if your store has them, even if that takes it over your budget." side={hasValue && <button type="button" className="ps-link-btn" onClick={() => setCuisine('')}>Clear</button>}>
         {(box) => <textarea {...box} name="cuisine" rows={4} value={formData.cuisine || ''} onChange={onChange} placeholder={example} />}
       </Field>
+
+      {needs.length > 0 && (
+        <div className="ps-note" role="status">
+          You mention {said}. Set that under Diet &amp; Allergies, and Cheffy checks every food and label for it.
+          <div><button type="button" className="ps-btn is-plain" onClick={onSetNeeds}>Set it there</button></div>
+        </div>
+      )}
 
       <div>
         <p className="ps-legend">Or start from an idea</p>

@@ -25,6 +25,7 @@ const KEYS = {
     RUN_STATE:    'cheffy:cache:run_state',      // 'generating' | 'polling' | null
     FORM_DATA:    'cheffy:cache:form_data',
     TARGETS:      'cheffy:cache:targets',
+    NEEDS:        'cheffy:cache:needs',          // diet, allergies and foods to leave out, for before the profile is there
 };
 
 const MAX_LOG_ENTRIES = 500;
@@ -135,6 +136,7 @@ export function cachePlan(planData, meta = {}) {
         results: planData.results || {},
         uniqueIngredients: planData.uniqueIngredients || [],
         budget: planData.budget || null,
+        about: planData.about || null,
     };
 
     const ok1 = writeStorage(localStorage, KEYS.PLAN_DATA, payload);
@@ -167,9 +169,9 @@ export function cachePlan(planData, meta = {}) {
  *
  * @returns {boolean} false when no plan is cached, or there's no room
  */
-export function keepChanges({ mealPlan, results, uniqueIngredients, budget = null }) {
+export function keepChanges({ mealPlan, results, uniqueIngredients, budget = null, about = null }) {
     if (!mealPlan?.length || !getCachedMeta()) return false;
-    return writeStorage(localStorage, KEYS.PLAN_DATA, { mealPlan, results, uniqueIngredients, budget });
+    return writeStorage(localStorage, KEYS.PLAN_DATA, { mealPlan, results, uniqueIngredients, budget, about });
 }
 
 /** The user picked another product or amount. A saved plan in the account doesn't have that, so it's only on this device. */
@@ -205,6 +207,7 @@ export function getCachedPlan() {
         results: planData.results || {},
         uniqueIngredients: planData.uniqueIngredients || [],
         budget: planData.budget || null,
+        about: planData.about || null,
         formData: readStorage(localStorage, KEYS.FORM_DATA, null),
         nutritionalTargets: readStorage(localStorage, KEYS.TARGETS, null),
         meta: readStorage(localStorage, KEYS.PLAN_META, {}),
@@ -219,6 +222,13 @@ export function getCachedPlan() {
 export function getCachedMeta() {
     return readStorage(localStorage, KEYS.PLAN_META, null);
 }
+
+/**
+ * What this person doesn't eat. The profile takes a moment to come from the account, and a plan that's made before that has to
+ * know it too.
+ */
+export const keepNeeds = ({ diet, allergies, avoid }) => writeStorage(localStorage, KEYS.NEEDS, { diet, allergies, avoid });
+export const keptNeeds = () => readStorage(localStorage, KEYS.NEEDS, null) || {};
 
 /** Remembers that this device was cleared, so the plan that's open in the account doesn't come straight back. */
 export function markCleared() {

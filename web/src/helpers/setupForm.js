@@ -1,0 +1,34 @@
+// web/src/helpers/setupForm.js
+// The setup form: what's in it before anyone answers, what the account keeps of it, and how that comes back. It's one list for
+// all three, because an answer that's missing from one of them is lost without a word. With an allergy that matters.
+
+export const STANDARD = {
+  name: '', height: '180', weight: '75', age: '30', gender: 'male', bodyFat: '',
+  activityLevel: 'moderate', goal: 'cut_moderate',
+  diet: '', allergies: [], avoid: '', // what they don't eat: see helpers/needs.js
+  days: 7, eatingOccasions: '3', store: 'Woolworths', costPriority: 'Best Value', mealVariety: 'Balanced Variety', pantry: '',
+  cuisine: '', focus: '', focusParts: [], // what the menu is about: see helpers/focus.js
+  measurementUnits: 'metric',
+};
+// These are about the person, whichever plan is open
+const OF_THE_PERSON = ['diet', 'allergies', 'avoid'];
+
+/** A form out of what was saved, with the standard answer where there's none. */
+export const formFrom = (saved) => Object.fromEntries(Object.entries(STANDARD).map(([name, standard]) => {
+  const value = saved?.[name];
+  if (Array.isArray(standard)) return [name, Array.isArray(value) ? value.filter((one) => typeof one === 'string') : standard];
+  return [name, value || standard];
+}));
+
+/** What the account keeps of the form and the day's targets. */
+export const profileOf = (form, targets) => ({
+  ...formFrom(form), name: form.name, // while a box is being emptied it stays the way it is
+  ...Object.fromEntries(['height', 'weight', 'age', 'bodyFat'].map((name) => [name, form[name] ?? STANDARD[name]])),
+  nutritionalTargets: { calories: targets?.calories, protein: targets?.protein, fat: targets?.fat, carbs: targets?.carbs },
+});
+
+/** The form the way it was for a saved plan. An allergy that was set since then stays. */
+export function withPlanForm(form, planForm) {
+  if (!planForm || Object.keys(planForm).length === 0) return form;
+  return { ...form, ...planForm, ...Object.fromEntries(OF_THE_PERSON.filter((name) => form[name] !== undefined).map((name) => [name, form[name]])) };
+}

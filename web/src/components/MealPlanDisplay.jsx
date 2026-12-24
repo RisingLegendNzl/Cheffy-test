@@ -8,6 +8,7 @@ import { DayDots, Icon, MealPicture, TapeName, Ticket } from '../prep/pieces';
 import { DayScale } from '../prep/scale';
 import { DayNutrition } from './Nutrition';
 import { MissingLabels } from './MissingLabels';
+import { NotChecked } from './PlanNeeds';
 import { Button, useAction } from '../prep/Button';
 
 const NO_MEALS = [];
@@ -65,6 +66,8 @@ const MealPlanDisplay = ({
     onViewRecipe,
     onReadLabel,
     showToast,
+    about,
+    formData,
 }) => {
     const copy = useAction(async () => {
         try {
@@ -116,6 +119,7 @@ const MealPlanDisplay = ({
 
             <DayScale eaten={totals.eaten} target={target} />
 
+            <NotChecked about={about} formData={formData} />
             <MissingLabels results={results} onReadLabel={onReadLabel} />
 
             <ul className="ps-meals">

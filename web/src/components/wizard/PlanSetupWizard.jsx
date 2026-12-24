@@ -9,6 +9,7 @@ import { Icon, Snap, Tape } from '../../prep/pieces';
 // Step content components
 import PersonalInfoStep from './PersonalInfoStep';
 import FitnessGoalsStep from './FitnessGoalsStep';
+import FoodNeedsStep from './FoodNeedsStep';
 import MealPreferencesStep from './MealPreferencesStep';
 import MealInspirationStep from './MealInspirationStep';
 import ReviewStep from './ReviewStep';
@@ -181,13 +182,15 @@ const PlanSetupWizard = ({
             errors={errors}
           />
         );
+      case 'needs':
+        return <FoodNeedsStep formData={formData} onChange={handleFieldChange} />;
       case 'preferences':
         return (
           <MealPreferencesStep formData={formData} onChange={handleFieldChange} />
         );
       case 'inspiration':
         return (
-          <MealInspirationStep formData={formData} onChange={handleFieldChange} />
+          <MealInspirationStep formData={formData} onChange={handleFieldChange} onSetNeeds={() => goToStep(WIZARD_STEPS.findIndex(({ id }) => id === 'needs'))} />
         );
       case 'review':
         return <ReviewStep formData={formData} measurementUnits={measurementUnits} />;

@@ -10,6 +10,7 @@ import { costOf, describeDeal, dollars, isSingle, parsePackSize, priceOf, unitNa
 import { Icon, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
 import { ProductNutrition } from './Nutrition';
+import { productNeeds } from './PlanNeeds';
 
 const MODAL_Z = 9998; // below the recipe (9999)
 
@@ -38,6 +39,11 @@ const ProductFacts = ({ product, best }) => {
       {best && <span className="ps-tag" style={{ background: 'var(--ps-basil)', color: '#fff' }}>Cheapest per 100g</span>}
     </div>
   );
+};
+
+const NeedsNote = ({ product }) => {
+  const needs = productNeeds(product);
+  return needs && <p role="status" className={`ps-note ${needs.isBad ? 'is-bad' : ''}`} style={{ margin: '12px 0 0' }}>{needs.text}</p>;
 };
 
 /** Where the shopper is with the deal of the chosen product. It changes along with the number of packs. */
@@ -124,6 +130,7 @@ const ProductDetailModal = ({
               <div className="ps-card ps-product">
                 <p className="ps-product-name">{currentSelection.name || currentSelection.product_name || 'Product'}</p>
                 <ProductFacts product={currentSelection} best={substitutes?.length > 0 && isBest(currentSelection)} />
+                <NeedsNote product={currentSelection} />
                 {currentSelection.url && (
                   <div className="ps-product-acts">
                     <a className="ps-btn" href={currentSelection.url} target="_blank" rel="noopener noreferrer">View in store<ExternalLink size={17} /></a>
@@ -145,6 +152,7 @@ const ProductDetailModal = ({
                   <div key={sub.url || idx} className="ps-card ps-product ps-in">
                     <p className="ps-product-name">{sub.name || sub.product_name || 'Product'}</p>
                     <ProductFacts product={sub} best={isBest(sub)} />
+                    <NeedsNote product={sub} />
                     <div className="ps-product-acts">
                       <button type="button" className="ps-btn" onClick={() => onSelectSubstitute && onSelectSubstitute(normalizedKey, sub)}>Choose this</button>
                       {sub.url && <a className="ps-btn is-plain" href={sub.url} target="_blank" rel="noopener noreferrer">View<ExternalLink size={16} /></a>}

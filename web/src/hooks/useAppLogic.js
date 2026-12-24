@@ -6,6 +6,8 @@ import usePlanPersistence from './usePlanPersistence';
 import { authMessage } from '../helpers/authErrors';
 import { priceList } from '../helpers/packs';
 import { withoutActions } from '../helpers/messages';
+import { STANDARD, formFrom, profileOf } from '../helpers/setupForm';
+import { needsOf } from '../helpers/needs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
 import { withLabelRead, withNewNutrition } from '../helpers/nutrition';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
@@ -13,6 +15,7 @@ import {
     cachePlan,
     getCachedPlan,
     keepChanges,
+    keepNeeds,
     markEdited,
     cacheLogs,
     getCachedLogs,
@@ -91,32 +94,6 @@ function processSseChunk(value, buffer, decoder) {
     return { events, newBuffer };
 }
 
-/** What the account keeps of the setup form and the day's targets. */
-const profileOf = (form, targets) => ({
-    name: form.name,
-    height: form.height,
-    weight: form.weight,
-    age: form.age,
-    gender: form.gender,
-    bodyFat: form.bodyFat,
-    activityLevel: form.activityLevel,
-    goal: form.goal,
-    cuisine: form.cuisine,
-    days: form.days,
-    eatingOccasions: form.eatingOccasions,
-    store: form.store,
-    costPriority: form.costPriority,
-    mealVariety: form.mealVariety,
-    pantry: form.pantry || '',
-    measurementUnits: form.measurementUnits || 'metric',
-    nutritionalTargets: {
-        calories: targets.calories,
-        protein: targets.protein,
-        fat: targets.fat,
-        carbs: targets.carbs
-    }
-});
-
 const SETTINGS = ['showLogs', 'showMatchTraceLogs', 'showMacroDebugLog', 'showProductMatchTrace', 'selectedModel', 'look', 'measurementUnits'];
 // The log panel used to be on for everyone, chosen or not, and was saved that way. So the choice has a name of its own now.
 const LOGS_KEY = 'cheffy_show_logs', OLD_LOGS_KEY = 'cheffy_show_orchestrator_logs';
@@ -153,6 +130,7 @@ const useAppLogic = ({
     const [results, setResults] = useState({});
     const [uniqueIngredients, setUniqueIngredients] = useState([]);
     const [budget, setBudget] = useState(null); // what the plan's shopping was for: see helpers/budget.js
+    const [about, setAbout] = useState(null); // what else the plan kept to, and what was swapped since: see helpers/needs.js and swap.js
     const [mealPlan, setMealPlan] = useState([]);
     const [totalCost, setTotalCost] = useState(0);
     const [loading, setLoading] = useState(false);
@@ -246,6 +224,7 @@ const useAppLogic = ({
                     setResults(recovered.results || {});
                     setUniqueIngredients(recovered.uniqueIngredients || []);
                     setBudget(recovered.budget || null);
+                    setAbout(recovered.about || null);
                     recalculateTotalCost(recovered.results || {});
                     if (recovered.macroDebug) setMacroDebug(recovered.macroDebug);
 
@@ -258,6 +237,7 @@ const useAppLogic = ({
                         results: recovered.results || {},
                         uniqueIngredients: recovered.uniqueIngredients || [],
                         budget: recovered.budget || null,
+                        about: recovered.about || null,
                         formData: formData,
                         nutritionalTargets: nutritionalTargets
                     });
@@ -312,6 +292,7 @@ const useAppLogic = ({
                     setResults(recovered.results || {});
                     setUniqueIngredients(recovered.uniqueIngredients || []);
                     setBudget(recovered.budget || null);
+                    setAbout(recovered.about || null);
                     recalculateTotalCost(recovered.results || {});
                     if (recovered.macroDebug) setMacroDebug(recovered.macroDebug);
 
@@ -425,6 +406,7 @@ const useAppLogic = ({
         results: results || {},
         uniqueIngredients: uniqueIngredients || [],
         budget,
+        about,
         formData: formData || {},
         nutritionalTargets: nutritionalTargets || {},
         showToast: showToast || (() => {}),
@@ -434,6 +416,7 @@ const useAppLogic = ({
         setResults: setResults || (() => {}),
         setUniqueIngredients: setUniqueIngredients || (() => {}),
         setBudget,
+        setAbout,
         recalculateTotalCost: recalculateTotalCost || (() => {}),
         setFormData: setFormData || (() => {}),
         setNutritionalTargets: setNutritionalTargets || (() => {}),
@@ -456,24 +439,7 @@ const useAppLogic = ({
             if (profileSnap.exists()) {
                 const data = profileSnap.data();
                 
-                const form = {
-                    name: data.name || '',
-                    height: data.height || '180',
-                    weight: data.weight || '75',
-                    age: data.age || '30',
-                    gender: data.gender || 'male',
-                    bodyFat: data.bodyFat || '',
-                    activityLevel: data.activityLevel || 'moderate',
-                    goal: data.goal || 'cut_moderate',
-                    cuisine: data.cuisine || '',
-                    days: data.days || 7,
-                    eatingOccasions: data.eatingOccasions || '3',
-                    store: data.store || 'Woolworths',
-                    costPriority: data.costPriority || 'Best Value',
-                    mealVariety: data.mealVariety || 'Balanced Variety',
-                    pantry: data.pantry || '',
-                    measurementUnits: data.measurementUnits || 'metric', // Load measurement units
-                };
+                const form = formFrom(data);
                 setFormData(form);
                 
                 if (data.nutritionalTargets) {
@@ -602,6 +568,8 @@ const useAppLogic = ({
     }, [formData, nutritionalTargets, userId, db, isAuthReady, showToast]);
 
     // --- Auto-Save/Load Effects ---
+    useEffect(() => { if (userId) keepNeeds(formData); }, [userId, formData.diet, formData.allergies, formData.avoid]); // eslint-disable-line react-hooks/exhaustive-deps
+
     useEffect(() => {
         if (!userId || userId.startsWith('local_') || !isAuthReady) return;
         
@@ -641,6 +609,7 @@ const useAppLogic = ({
         setResults({});
         setUniqueIngredients([]);
         setBudget(null);
+        setAbout(null);
         setTotalCost(0);
         setEatenMeals({});
         setSelectedDay(1);
@@ -765,6 +734,7 @@ const useAppLogic = ({
         setResults({});
         setUniqueIngredients([]);
         setBudget(null);
+        setAbout(null);
         setMealPlan([]);
         setTotalCost(0);
         setEatenMeals({});
@@ -932,6 +902,7 @@ const useAppLogic = ({
                                 setResults(eventData.results || {});
                                 setUniqueIngredients(eventData.uniqueIngredients || []);
                                 setBudget(eventData.budget || null);
+                                setAbout(eventData.about || null);
                                 recalculateTotalCost(eventData.results || {});
                                 
                                 if (eventData.macroDebug) {
@@ -958,6 +929,7 @@ const useAppLogic = ({
                                     results: eventData.results || {},
                                     uniqueIngredients: eventData.uniqueIngredients || [],
                                     budget: eventData.budget || null,
+                                    about: eventData.about || null,
                                     formData: formData,
                                     nutritionalTargets: nutritionalTargets
                                 });
@@ -1004,6 +976,7 @@ const useAppLogic = ({
                             setResults(recovered.results || {});
                             setUniqueIngredients(recovered.uniqueIngredients || []);
                             setBudget(recovered.budget || null);
+                            setAbout(recovered.about || null);
                             recalculateTotalCost(recovered.results || {});
                             if (recovered.macroDebug) setMacroDebug(recovered.macroDebug);
 
@@ -1024,6 +997,7 @@ const useAppLogic = ({
                                 results: recovered.results || {},
                                 uniqueIngredients: recovered.uniqueIngredients || [],
                                 budget: recovered.budget || null,
+                                about: recovered.about || null,
                                 formData: formData,
                                 nutritionalTargets: nutritionalTargets
                             });
@@ -1058,30 +1032,37 @@ const useAppLogic = ({
         if (!isChanged.current) return undefined;
         const timer = setTimeout(() => {
             isChanged.current = false;
-            keepChanges({ mealPlan, results, uniqueIngredients, budget });
+            keepChanges({ mealPlan, results, uniqueIngredients, budget, about });
         }, 300);
         return () => clearTimeout(timer);
-    }, [mealPlan, results, uniqueIngredients, budget]);
+    }, [mealPlan, results, uniqueIngredients, budget, about]);
+
+    // What they can't have, for the server. As text it shows whether a product was checked for it.
+    const needs = useMemo(() => needsOf({ diet: formData.diet, allergies: formData.allergies, avoid: formData.avoid }), [formData.diet, formData.allergies, formData.avoid]);
+    const needsText = needs ? JSON.stringify(needs) : '';
 
     /**
-     * Looks up a product's nutrition label. It's kept with the product, so a saved plan has it too.
+     * Looks up a product's nutrition label, and whether it's something they can have. Both are kept with the product, so a saved
+     * plan has them too.
      * @returns {Promise<object|null|undefined>} Null when it has none, undefined when that isn't known
      */
     const handleReadLabel = useCallback(async (key, product) => {
         const food = planRef.current.results?.[key];
-        if (!food || !product?.url || product.label !== undefined) return product?.label;
+        if (!food || !product?.url || (product.label !== undefined && (!needs || product.checkedFor === needsText))) return product?.label;
         const say = (state) => setLabelState(prev => ({ ...prev, [product.url]: state }));
         say('reading');
         try {
-            const about = new URLSearchParams({
+            const question = {
                 store: food.store || formData.store || '', product: String(product.product_id || product.url),
                 name: product.name || '', size: product.size || '', food: food.originalIngredient || key
-            });
-            const response = await fetch(`${NUTRITION_API_URL}?${about}`);
+            };
+            // An allergy doesn't belong in an address
+            const response = await fetch(needs ? NUTRITION_API_URL : `${NUTRITION_API_URL}?${new URLSearchParams(question)}`, needs
+                ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...question, needs }) } : undefined);
             if (!response.ok) throw new Error(`Nutrition API Error ${response.status}`);
-            const { label, asked, facts } = await response.json();
+            const { label, asked, facts, problem, traces, open } = await response.json();
             // Worked out from the plan as it is by now. When it's the product that was picked, its meals change with it.
-            const { meals, ...plan } = withLabelRead(planRef.current, key, product.url, { label, asked, facts });
+            const { meals, ...plan } = withLabelRead(planRef.current, key, product.url, { label, asked, facts, ...(needs && { checked: { checkedFor: needsText, problem, traces, open } }) });
             planRef.current = plan; // another label can come in before this one is on the screen
             if (asked) isChanged.current = true;
             setResults(plan.results);
@@ -1096,18 +1077,19 @@ const useAppLogic = ({
             say('failed');
             return undefined;
         }
-    }, [formData.store, showToast]);
+    }, [formData.store, needs, needsText, showToast]);
 
     const handleSubstituteSelection = useCallback(async (key, newProduct) => {
+        const before = planRef.current.results?.[key]?.currentSelectionURL;
         pickedRef.current[key] = newProduct.url;
         isChanged.current = true;
         markEdited();
         setResults(prev => {
             const { userQuantity, ...item } = prev[key];
-            const before = item.allProducts?.find(p => p?.url === item.currentSelectionURL);
+            const previous = item.allProducts?.find(p => p?.url === item.currentSelectionURL);
             const updatedItem = { ...item, currentSelectionURL: newProduct.url };
             // 7 loose apples isn't 7 bags of them, so for another size the count is worked out again
-            if (userQuantity && before?.size === newProduct.size) updatedItem.userQuantity = userQuantity;
+            if (userQuantity && previous?.size === newProduct.size) updatedItem.userQuantity = userQuantity;
             const newResults = { ...prev, [key]: updatedItem };
             recalculateTotalCost(newResults); 
             return newResults;
@@ -1124,10 +1106,16 @@ const useAppLogic = ({
         };
         const updated = withNewNutrition(meals, { ...foods, [key]: picked }, key);
         isChanged.current = true;
-        if (updated.meals === 0) return;
-        setMealPlan(updated.plan);
-        showToast(`Nutrition updated in ${updated.meals === 1 ? '1 meal' : `${updated.meals} meals`}`, 'success');
-    }, [recalculateTotalCost, handleReadLabel, showToast]); 
+        if (updated.meals > 0) setMealPlan(updated.plan);
+
+        const { problem, open = [] } = picked.allProducts.find(p => p?.url === newProduct.url) || {}, other = (picked.allProducts || []).find(p => p?.url === before && p.url !== newProduct.url);
+        const undo = other && { label: 'Undo', run: () => latestPick.current(key, other) };
+        if (needs && problem) showToast(`${newProduct.name} has ${problem.say} in it, and you've said you don't have that.`, 'error', 0, undo);
+        else if (needs && open.length > 0) showToast(`Nothing shows that ${newProduct.name} is without ${open.join(' and ')}. Read the pack before you buy it.`, 'warning', 0, undo);
+        else if (updated.meals > 0) showToast(`Nutrition updated in ${updated.meals === 1 ? '1 meal' : `${updated.meals} meals`}`, 'success');
+    }, [recalculateTotalCost, handleReadLabel, needs, showToast]);
+    const latestPick = useRef(handleSubstituteSelection); // for "Undo", which can be pressed much later
+    latestPick.current = handleSubstituteSelection;
 
     const handleQuantityChange = useCallback((key, newQuantity) => {
     isChanged.current = true;
@@ -1324,13 +1312,7 @@ const useAppLogic = ({
             
             setMealPlan([]);
             
-            setFormData({ 
-                name: '', height: '180', weight: '75', age: '30', gender: 'male', 
-                activityLevel: 'moderate', goal: 'cut_moderate', 
-                days: 7, store: 'Woolworths', eatingOccasions: '3', 
-                costPriority: 'Best Value', mealVariety: 'Balanced Variety', 
-                cuisine: '', pantry: '', bodyFat: '', measurementUnits: 'metric'
-            });
+            setFormData(STANDARD);
             setNutritionalTargets({ calories: 0, protein: 0, fat: 0, carbs: 0 });
             
             showToast('Signed out successfully', 'success');
@@ -1386,6 +1368,7 @@ const useAppLogic = ({
         results,
         uniqueIngredients,
         budget,
+        about,
         mealPlan,
         totalCost,
         loading,

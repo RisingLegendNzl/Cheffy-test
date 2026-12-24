@@ -53,6 +53,9 @@ export const STEP_VALIDATORS = {
     return errors;
   },
 
+  // Nobody has to have a diet or an allergy
+  needs: () => ({}),
+
   preferences: () => ({}),
 
   // Inspiration step is always valid — users can skip it

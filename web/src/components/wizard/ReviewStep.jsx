@@ -2,6 +2,7 @@
 import React from 'react';
 import MacroPreviewCard from './MacroPreviewCard';
 import { budgetFor } from '../../helpers/budget';
+import { ALLERGIES, DIETS } from '../../helpers/needs';
 
 // Human-readable label maps
 const ACTIVITY_LABELS = {
@@ -70,6 +71,14 @@ const ReviewStep = ({ formData, measurementUnits = 'metric' }) => (
       rows={[
         ['Activity', ACTIVITY_LABELS[formData.activityLevel] || formData.activityLevel],
         ['Goal', GOAL_LABELS[formData.goal] || formData.goal],
+      ]}
+    />
+    <Facts
+      title="Diet and allergies"
+      rows={[
+        ['Diet', DIETS.find(({ value }) => value === (formData.diet || ''))?.label],
+        ['Allergies', ALLERGIES.filter(({ id }) => formData.allergies?.includes(id)).map(({ label }) => label).join(', ') || 'None'],
+        ...(formData.avoid?.trim() ? [['Leaves out', formData.avoid.trim()]] : []),
       ]}
     />
     <Facts

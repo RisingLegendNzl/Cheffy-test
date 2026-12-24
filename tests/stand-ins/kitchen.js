@@ -8,14 +8,20 @@
 const { answer } = require('./index');
 
 const row = (name, amount, unit = 'g') => ({ name, amount, unit });
-const label = ([kcal, protein, fat, carbs]) => ({ nutrition: { serving_size: '100g', servings_per_package: 1, panels: [
-  { basis: 'Per 100g', nutrients: [row('Energy', Math.round(kcal * 4.184), 'kJ'), row('Protein', protein), row('Fat Total', fat), row('Carbohydrate', carbs)] }] } });
+const label = ([kcal, protein, fat, carbs], { contains, mayContain, ingredients } = {}) => ({
+  nutrition: { serving_size: '100g', servings_per_package: 1, panels: [
+    { basis: 'Per 100g', nutrients: [row('Energy', Math.round(kcal * 4.184), 'kJ'), row('Protein', protein), row('Fat Total', fat), row('Carbohydrate', carbs)] }] },
+  ...(ingredients && { ingredients }),
+  ...((contains || mayContain) && { allergens: [contains && `Contains ${contains}`, mayContain && `May Contain ${mayContain}`].filter(Boolean).join('\n') }),
+});
+const onShelf = (rows, first = 1) => rows.map(([name, size, price, numbers, says], i) => ({ id: first + i, name, size, price, label: label(numbers, says) }));
 
-// name, size, price, and kcal, protein, fat and carbs per 100g on its label
-const SHELVES = [
+// name, size, price, and kcal, protein, fat and carbs per 100g on its label. Last: what else that says.
+const WHEAT = { contains: 'Gluten, Wheat', mayContain: 'Sesame, Soy' };
+const SHELVES = onShelf([
   ['Coles Rolled Oats', '750g', 1.7, [380, 12, 8, 58]], ['Uncle Rolled Oats', '1kg', 5, [382, 13, 8, 58]],
   ['Coles Jasmine Rice', '1kg', 2.5, [356, 7, 0.6, 79]], ['Premium Jasmine Rice', '1kg', 5.5, [356, 7, 0.6, 79]],
-  ['Coles Penne Pasta', '500g', 0.9, [355, 12, 2, 71]], ['Coles Wholemeal Bread', '700g', 3.5, [240, 10, 3, 40]], ['Bakehouse Wholemeal Bread', '750g', 5.2, [240, 11, 3, 39]],
+  ['Coles Penne Pasta', '500g', 0.9, [355, 12, 2, 71], WHEAT], ['Coles Wholemeal Bread', '700g', 3.5, [240, 10, 3, 40], WHEAT], ['Bakehouse Wholemeal Bread', '750g', 5.2, [240, 11, 3, 39], WHEAT],
   ['Coles Potatoes Washed', '2kg', 5, [75, 2, 0.1, 16]],
   ['Free Range Eggs 12 Pack', '800g', 8, [127, 12.7, 8.4, 1]], ['Coles Chicken Breast Fillets', '600g', 9, [110, 22, 2.5, 0]], ['Free Range Chicken Breast Fillets', '600g', 14, [108, 23, 2, 0]],
   ['Coles Chicken Thigh Fillets', '1.2kg', 17, [140, 19, 7, 0]], ['Coles Tuna In Springwater', '425g', 3.3, [108, 25, 0.8, 0]], ['Coles Chickpeas', '420g', 0.95, [115, 6, 2, 16]],
@@ -26,7 +32,7 @@ const SHELVES = [
   ['Coles Peanut Butter', '500g', 3, [620, 25, 52, 12]], ['Coles Olive Oil', '500ml', 8.5, [823, 0, 91, 0]], ['Coles Canola Oil', '750ml', 4, [823, 0, 91, 0]], ['Coles Almonds', '400g', 8, [610, 20, 53, 5]],
   ['Coles Tasty Cheese Block', '500g', 7, [410, 25, 34, 1]], ['Coles Soy Sauce', '500ml', 1.9, [60, 8, 0, 6]], ['Coles Honey', '400g', 5, [330, 0.3, 0, 82]],
   ['Coles Table Salt', '500g', 1, [0, 0, 0, 0]], ['Coles Ground Black Pepper', '50g', 2.5, [251, 10, 3, 39]],
-].map(([name, size, price, numbers], i) => ({ id: i + 1, name, size, price, label: label(numbers) }));
+]);
 
 // The most important first: food, role, amount for a week, days
 const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
@@ -58,9 +64,13 @@ function cook(prompt) {
   }) };
 }
 
-/** Sets up the shop and the AI. more: { list, swaps, cook, rename, recipe, labels } to have another answer for one of them. */
-function openKitchen(more = {}) {
-  const kitchen = { asked: [], list: LIST, swaps: [], cook, rename: () => 'Renamed Bowl', recipe: (usual) => usual, labels: async ({ product }) => ({ data: SHELVES.find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
+/**
+ * Sets up the shop and the AI. more: { list, swaps, cook, rename, recipe, labels } to have another answer for one of them, and
+ * extra: more products, written like the ones in SHELVES.
+ */
+function openKitchen({ extra = [], ...more } = {}) {
+  const added = onShelf(extra, 1001), shelves = () => [...SHELVES, ...added]; // a test can put more on SHELVES itself
+  const kitchen = { asked: [], list: LIST, swaps: [], cook, rename: () => 'Renamed Bowl', recipe: (usual) => usual, labels: async ({ product }) => ({ data: shelves().find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
   answer.stored.clear();
   answer.ai = (prompt) => {
     kitchen.asked.push(prompt);
@@ -77,7 +87,7 @@ function openKitchen(more = {}) {
     if (url.endsWith('/categories')) return { data: { categories: [{ id: 9, name: 'Pantry', children: [] }] }, headers: {} };
     if (url.endsWith('/products/details')) return kitchen.labels(params);
     const words = String(params.query || '').toLowerCase().split(' ').filter((word) => word.length > 3).map((word) => word.replace(/(?:e?s)$/, ''));
-    const products = SHELVES.filter(({ name }) => words.some((word) => name.toLowerCase().includes(word)));
+    const products = shelves().filter(({ name }) => words.some((word) => name.toLowerCase().includes(word)));
     return { data: { products: products.map(({ id, name, size, price }) => ({ id, name, size, pricing: { price }, categories: [{ department: { name: 'Pantry' } }] })), total_pages: 1 }, headers: {} };
   };
   return kitchen;

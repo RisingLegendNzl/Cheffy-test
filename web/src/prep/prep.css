@@ -748,6 +748,7 @@ button.ps-option[aria-checked="true"] .ps-option-dot { border-color: var(--ps-ba
 .ps-setup-steps li.is-done:not(:last-child)::after { background: var(--ps-basil); }
 button.ps-setup-step { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--ps-card); color: var(--ps-muted); box-shadow: inset 0 0 0 2px var(--ps-line-strong); font: 800 17px var(--ps-slab); cursor: pointer; }
 button.ps-setup-step:disabled { cursor: default; }
+@media (max-width: 345px) { button.ps-setup-step { width: 40px; height: 40px; } } /* six of them have to fit */
 .ps-setup-steps .is-done button.ps-setup-step { background: var(--ps-basil); color: #fff; box-shadow: none; }
 .ps-setup-steps .is-now button.ps-setup-step { background: linear-gradient(180deg, var(--ps-btn-top), var(--ps-btn-end)); color: #fff; box-shadow: 0 0 0 3px var(--ps-bench), 0 0 0 5.5px var(--ps-heading); }
 .ps-setup-card { padding: 20px 18px 18px; }

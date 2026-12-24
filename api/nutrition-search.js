@@ -1013,33 +1013,37 @@ async function fetchNutritionData(barcode, query, log = console.log) {
  * What's known about one product at a store: its label if it has one, and Cheffy's own numbers for the food.
  * For products that aren't in the plan yet, and for plans from before labels were read.
  */
-async function nutritionOfProduct({ store, product, name, size, food }) {
+async function nutritionOfProduct({ store, product, name, size, food, needs }) {
   // Not at the top of the file: these need lookupIngredientNutrition from here
   const { openShop } = require('../utils/shop');
   const { productIdIn } = require('../utils/shop-api');
   const { tableFacts, labelForApp } = require('../utils/nutrition-facts');
+  const { needsIn, checkProduct } = require('../utils/food-needs');
 
-  const table = await tableFacts(food || name || ''), id = /^\d+$/.test(product) ? Number(product) : productIdIn(store, product);
+  const table = await tableFacts(food || name || ''), id = /^\d+$/.test(product) ? Number(product) : productIdIn(store, product), limits = needsIn(needs);
   const shop = id ? openShop(store, { log: (message) => console.log(`[NUTRI] ${message}`) }) : null;
-  if (!shop) return { label: null, asked: true, facts: table }; // nowhere to look it up
+  if (!shop) return { label: null, asked: true, facts: table, ...checkProduct({ name, food }, null, limits) }; // nowhere to look it up
   let label = null, asked = true;
   try { label = await shop.label({ id, size }); } catch { asked = false; } // the shop's API isn't connected, or didn't answer
   await shop.leave();
-  return { label: labelForApp(label, table, name), asked, facts: table };
+  return { label: labelForApp(label, table, name), asked, facts: table, ...checkProduct({ name, food }, label, limits) };
 }
 
 // GET ?query= or ?barcode=               what's in a food
 // GET ?store=&product=&name=&size=&food=  the label of a product. product: its number, or its link.
+// POST the same, with needs: { diet, allergies, avoid }. Then it also says whether they can have it. An allergy doesn't belong
+// in an address, where it ends up in logs.
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   try {
-    if (req.query.store && req.query.product) {
+    const about = req.method === 'POST' ? req.body || {} : req.query;
+    if (about.store && about.product) {
       res.setHeader('Cache-Control', 'no-store');
-      return res.status(200).json(await nutritionOfProduct(req.query));
+      return res.status(200).json(await nutritionOfProduct(about));
     }
     const { barcode, query } = req.query;
     // For BC: Uses barcode and product name (query) to potentially hit external APIs

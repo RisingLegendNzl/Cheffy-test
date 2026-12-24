@@ -5,6 +5,7 @@
 import React, { useState, useMemo } from 'react';
 import ProductDetailModal from './ProductDetailModal';
 import { BudgetSummary } from './BudgetSummary';
+import { NotChecked, PlanNeeds, productNeeds } from './PlanNeeds';
 import { dayRange, lastSpecials, shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
 import { weighedAs } from '../helpers/amounts';
@@ -53,8 +54,9 @@ const Item = ({ product, onOpen }) => (
       <span style={{ textAlign: 'right' }}>
         {product.atHome ? <span className="ps-tag is-quiet">At home</span> : product.price !== null ? <Ticket>{product.isGuess && 'Est. '}{money(product.price)}</Ticket> : <span className="ps-tag is-quiet">{product.units ? 'No price' : 'Not found'}</span>}
       </span>
-      {(product.offSpecial > 0 || product.deal) && (
+      {(product.offSpecial > 0 || product.deal || product.needs) && (
         <span className="ps-item-deals">
+          {product.needs && <span className={`ps-deal ${product.needs.isBad ? '' : 'is-open'}`}>{product.needs.short}</span>}
           {product.offSpecial > 0 && <span className="ps-deal">Special, {dollars(product.offSpecial)} off</span>}
           {product.deal && (product.applied
             ? <span className="ps-deal is-on">Deal applied, {dollars(product.saved)} off</span>
@@ -70,6 +72,8 @@ const ShoppingListWithDetails = ({
   results = {},
   totalCost = 0,
   budget = null,
+  about = null,
+  formData,
   mealPlan = [],
   storeName = 'Woolworths',
   onShowToast = () => {},
@@ -124,6 +128,7 @@ const ShoppingListWithDetails = ({
       left: left >= 10 ? `${left.toLocaleString('en-NZ')}${measure}` : '',
       isGuess, // sold by weight, or the store gave no price
       atHome,
+      needs: productNeeds(selectedProduct),
       aisle: aisleOf(item.category, item.originalIngredient),
       priceFrom: selectedProduct?.checked_at, // foods found earlier this week have the price from then
     };
@@ -199,7 +204,9 @@ const ShoppingListWithDetails = ({
       </section>
       {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}{Math.min(...priceDays) < newSpecials && `. New specials started on ${shortDay(newSpecials)}, so prices and deals may have changed.`}</p>}
 
+      <NotChecked about={about} formData={formData} />
       <BudgetSummary budget={budget} results={results} mealPlan={mealPlan} />
+      <PlanNeeds about={about} />
 
       {aisles.map(({ name, items }, i) => {
         const shut = toggled[name] ?? SHUT_AT_FIRST.has(name);
