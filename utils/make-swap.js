@@ -113,10 +113,11 @@ async function swapOptions(question, { log }) {
     return { ...idea, from: isAtHome(idea.name) ? 'home' : 'store' };
   };
   const ideas = (known?.options || []).map(({ like, ...idea }) => placed({ ...idea, changes: like, isWish: idea.name === wish })).filter(Boolean).sort((a, b) => b.isWish - a.isWish);
-  // Something else on the list that does the same job saves a trip, and leftovers
+  // Something else on the list that does the same job saves a trip, and leftovers. Rice does the job of oats, but not in a porridge:
+  // the table can't tell, so the AI has to say yes to these
   if (known && !isFlavour(food.name)) {
     const others = list.filter(({ name }) => roleOf(name) === known.role && !ideas.some((idea) => idea.name === name) && !notAllowed(name, limits) && !inDish(name)).slice(0, 2);
-    ideas.push(...others.map(({ name }) => placed({ name, fit: 'different', changes: describedAs(name)?.like || '', how: describedAs(name)?.how || '', by: known.options[0]?.by === 'use' ? 'weight' : known.options[0]?.by || 'weight', ratio: 1 })));
+    ideas.push(...others.map(({ name }) => placed({ name, fit: 'different', changes: describedAs(name)?.like || '', how: describedAs(name)?.how || '', by: known.options[0]?.by === 'use' ? 'weight' : known.options[0]?.by || 'weight', ratio: 1, isGuess: true })));
   }
   const first = ideas.slice(0, MOST_OPTIONS + 2);
 
@@ -159,7 +160,7 @@ async function swapOptions(question, { log }) {
   // What the AI says about these dishes counts for more than the table
   const judged = options.map((option, i) => {
     const said = answer?.ideas?.find?.((idea) => Number(idea?.idea) === i + 1);
-    if (!option || !said) return option && { ...option, said: null };
+    if (!option || !said) return option && !first[i].isGuess && { ...option, said: null };
     return { ...option, said: said.fit, fit: said.fit === 'close' ? 'close' : 'different', changes: text(said.changes, option.changes), how: typeof said.how === 'string' ? text(said.how) || option.how : option.how };
   }).filter(Boolean);
   let usable = judged.filter(({ said, changes }) => said !== 'no' && changes);
