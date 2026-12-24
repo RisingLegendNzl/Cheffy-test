@@ -43,6 +43,14 @@ test('a day is planned with its own foods and amounts', () => {
   assert.match(rules, /only the foods/i);
 });
 test('it gets the dishes the menu has for it, meal by meal', () => assert.match(day().asked, /Breakfast: Oat Bowl; Lunch: Egg Rice/));
+test('it hears which foods go well together, by the amounts of the day', () => {
+  const good = [{ key: 'canned chickpeas', role: 'protein', amount: 160, unit: 'g', good: ['plant iron'] }, { key: 'red capsicum', role: 'veg', amount: 90, unit: 'g', good: ['vitamin C', 'vitamin A'] }, ...foods];
+  const { asked, rules } = day({ foods: good });
+  assert.match(asked, /- canned chickpeas: 160g \(plant iron\)\n- red capsicum: 90g \(vitamin C, vitamin A\)\n- rolled oats: 90g\n/);
+  assert.match(rules, /"plant iron".*"vitamin C"/s);
+  assert.match(rules, /the dish comes first/i); // never at the cost of the food
+  assert.match(textOf(weekPrompt({ days: 5, formData: form, targets })).rules, /iron from plants.*vitamin C/s);
+});
 test('without a menu it goes by the foods alone', () => assert.ok(!/dishes/i.test(day({ dishes: [] }).asked)));
 
 test('better products are offered with what they add to the bill', () => {

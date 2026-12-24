@@ -299,6 +299,7 @@ const handleEditProfileClean = useCallback(() => {
                 onViewRecipe={handleViewRecipe}
                 onReadLabel={handleReadLabel}
                 showToast={showToast}
+                onSwap={setSwapping}
             />
         );
     }, [

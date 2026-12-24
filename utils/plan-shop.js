@@ -12,6 +12,7 @@ const { addSearchTerms } = require('./search-terms');
 const { lookFor, chooseFrom, NOT_FOUND_URL } = require('./find-product');
 const { inTurns } = require('./in-turns');
 const { tableFacts } = require('./nutrition-facts');
+const { goodFor } = require('./nutrients');
 const { needsOf, matcherFor } = require('./week-list');
 const { priceSteps, chooseFoods } = require('./week-shop');
 const { factsFor } = require('./product-facts');
@@ -236,11 +237,11 @@ async function fillShop({ listed, days, size, targets, mealKcal, store, shop, re
   };
 }
 
-/** Each day's part of the shop: [{ key, name, role, amount, unit, asked }] */
+/** Each day's part of the shop: [{ key, name, role, amount, unit, asked, good }]. good: what that much of it is good for, for the AI */
 function foodsPerDay(foods, { days, targets }) {
   const known = new Map(foods.map((food) => [food.key, food])), goal = { kcal: targets.calories, p: targets.protein, f: targets.fat, c: targets.carbs };
   const parts = shareOut({ foods: foods.map(({ key, role, per, amount, there, days: on, leastADay, mostADay }) => ({ key, role, per, amount, there, days: on, least: leastADay, most: mostADay })), goal, days });
-  return parts.map((part) => part.map(({ key, amount }) => { const { name, role, unit, asked } = known.get(key); return { key, name, role, amount, unit, ...(asked && { asked }) }; }));
+  return parts.map((part) => part.map(({ key, amount }) => { const { name, role, unit, asked, table } = known.get(key), good = goodFor(table?.micros, amount); return { key, name, role, amount, unit, ...(asked && { asked }), ...(good.length > 0 && { good }) }; }));
 }
 
 module.exports = { fillShop, foodsPerDay, stepsWith, stepFor, whyNot };

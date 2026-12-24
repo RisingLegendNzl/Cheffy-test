@@ -4,17 +4,18 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
+import { pairChanges } from '../helpers/pairing';
 import { differenceOf, differenceSaid, placesOf } from '../helpers/swap';
 import { chosenProduct, dollars } from '../helpers/packs';
 import { Button } from '../prep/Button';
 import { Segment } from '../prep/form';
-import { TapeName, Ticket, Tub } from '../prep/pieces';
+import { Icon, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
 
 const SWAP_Z = 10010; // over the recipe and the product page
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const Option = ({ option, difference, busy, disabled, problem, meals, onPick }) => {
+const Option = ({ option, difference, pairs, busy, disabled, problem, meals, onPick }) => {
   const { name, fit, changes, how, from, result, check = [] } = option, price = result && chosenProduct(result)?.price;
   return (
     <li className="ps-card ps-product">
@@ -33,6 +34,8 @@ const Option = ({ option, difference, busy, disabled, problem, meals, onPick }) 
       <p className="ps-swap-says">{changes}.{how && ` ${how}.`}</p>
       {check.length > 0 && <p className="ps-swap-says"><b>Check the pack for {check.join(' and ')}.</b></p>}
       <p className="ps-product-per">{differenceSaid(difference, meals)}</p>
+      {pairs.made.map((text) => <p key={text} className="ps-swap-pair"><Icon name="check" size={16} strokeWidth={3.4} />{text}</p>)}
+      {pairs.lost.map((text) => <p key={text} className="ps-swap-pair is-lost">{text}</p>)}
       {problem && <p className="ps-note is-bad" role="alert" style={{ marginTop: 12 }}>{problem}</p>}
       <div className="ps-product-acts">
         <Button busy={busy} busyLabel={meals > 1 ? `Rewriting ${meals} recipes…` : 'Rewriting the recipe…'} disabled={disabled} onClick={onPick}>{problem ? 'Try again' : 'Use this instead'}</Button>
@@ -50,10 +53,10 @@ const Bones = () => (
 );
 
 /**
- * @param {{ key: string, place: string|null }} swap - The food, and the meal it was tapped in. None from the shopping list: then it's
- *   about all meals with it.
+ * @param {{ key: string, place: string|null, wish?: string }} swap - The food, and the meal it was tapped in. None from the shopping
+ *   list: then it's about all meals with it. wish: what Cheffy had in mind, from an idea in Together.jsx
  */
-const SwapSheet = ({ swap: { key, place }, mealPlan, results, uniqueIngredients, about, storeName, onLoad, onSwap, onClose }) => {
+const SwapSheet = ({ swap: { key, place, wish }, mealPlan, results, uniqueIngredients, about, storeName, onLoad, onSwap, onClose }) => {
   const plan = { mealPlan, results, uniqueIngredients, about }, all = useMemo(() => placesOf(mealPlan, key), [mealPlan, key]);
   const [scope, setScope] = useState(place ? 'one' : 'all');
   const at = useMemo(() => (scope === 'one' ? all.filter(({ id }) => id === place) : all), [all, scope, place]);
@@ -67,7 +70,7 @@ const SwapSheet = ({ swap: { key, place }, mealPlan, results, uniqueIngredients,
   useEffect(() => {
     if (answer || at.length === 0) return undefined;
     const stop = new AbortController();
-    loadRef.current(key, at, stop.signal).then((found) => setAnswers((prev) => ({ ...prev, [scope]: found })))
+    loadRef.current(key, at, stop.signal, wish).then((found) => setAnswers((prev) => ({ ...prev, [scope]: found })))
       .catch((error) => { if (error.name !== 'AbortError') setAnswers((prev) => ({ ...prev, [scope]: { error: error.message } })); });
     return () => stop.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,10 +111,11 @@ const SwapSheet = ({ swap: { key, place }, mealPlan, results, uniqueIngredients,
           <div className="ps-note is-bad" role="alert">{answer.error}<div><button type="button" className="ps-btn is-plain" onClick={() => setAnswers((prev) => ({ ...prev, [scope]: undefined }))}>Try again</button></div></div>
         )}
         {answer && !answer.error && options.length === 0 && <p className="ps-note" role="status">Cheffy found nothing that does this job well enough here. It's best kept, or left out.</p>}
+        {wish && options.length > 0 && !options.some(({ isWish }) => isWish) && <p className="ps-note">{formatIngredientName(wish)} didn't work out: {storeName} doesn't have it right now, or it doesn't suit {at.length === 1 ? 'this dish' : 'all of these dishes'}.</p>}
         {options.length > 0 && (
           <ul className="ps-meals ps-in">
             {options.map((option) => (
-              <Option key={`${scope} ${option.name}`} option={option} difference={differenceOf(plan, { key, option, at })} meals={at.length} busy={making === option.name} disabled={Boolean(making) && making !== option.name} problem={problems[option.name]} onPick={() => pick(option)} />
+              <Option key={`${scope} ${option.name}`} option={option} difference={differenceOf(plan, { key, option, at })} pairs={pairChanges(plan, { key, option, at })} meals={at.length} busy={making === option.name} disabled={Boolean(making) && making !== option.name} problem={problems[option.name]} onPick={() => pick(option)} />
             ))}
           </ul>
         )}

@@ -44,11 +44,11 @@ const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const quiet = () => {};
 
 /** What the app asks, with anything it shouldn't have left out. */
-function asked({ store, food, meals, list, pantry, needs, preferredModel }) {
+function asked({ store, food, meals, list, pantry, needs, preferredModel, wish }) {
   if (typeof food?.name !== 'string' || typeof food.key !== 'string' || !Array.isArray(meals) || meals.length === 0 || typeof store !== 'string') throw refusal('Something is missing in the question.', 400);
   const fine = meals.slice(0, MOST_MEALS).filter((meal) => typeof meal?.id === 'string' && typeof meal.name === 'string' && Array.isArray(meal.items) && meal.items.some((item) => item?.food === food.key) && meal.old?.amount > 0);
   if (fine.length === 0) throw refusal('Something is missing in the question.', 400);
-  return { store, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && typeof one.key === 'string'), pantry: String(pantry || ''), needs: needs || null, preferredModel };
+  return { store, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && typeof one.key === 'string'), pantry: String(pantry || ''), needs: needs || null, preferredModel, wish: typeof wish === 'string' ? wish : null };
 }
 
 /** Looks for a food at the store and picks the product, like a plan does. Null when it isn't there, or nothing says it's fine. */
@@ -88,13 +88,13 @@ const HEALTH = /\b(?:healthy|healthier|boosts?|immun\w*|libido|testoster\w*|aphr
 const text = (value, usual = '') => { const said = typeof value === 'string' ? value.trim().replace(/\.$/, '') : ''; return said && said.length <= 110 && !HEALTH.test(said) ? said : usual; };
 
 /**
- * What could take a food's place.
- * @returns {Promise<{ does: string, options: object[] }>} options: [{ name, fit, changes, how, by, ratio, from, key, result, items, check }]
+ * What could take a food's place. question.wish: a food they'd like instead. That one comes first, when the table has it.
+ * @returns {Promise<{ does: string, options: object[] }>} options: [{ name, fit, changes, how, by, ratio, from, key, result, items, isWish, check }]
  *   from: 'home', 'list' or 'store'. key: its name in the plan. result: the new entry for the list, null for a food that's on it
  *   already, or whose price wasn't looked up. items: by meal, the food with its amount. check: what may be in it, to look for on the pack
  */
 async function swapOptions(question, { log }) {
-  const { store, food, meals, list, pantry, needs, preferredModel } = asked(question), startedAt = Date.now(), isLate = () => Date.now() - startedAt > LOOKING_MS;
+  const { store, food, meals, list, pantry, needs, preferredModel, wish } = asked(question), startedAt = Date.now(), isLate = () => Date.now() - startedAt > LOOKING_MS;
   const limits = needsIn(needs), known = substitutesFor(food.name, { dishes: meals.map(({ name }) => name), limits }), grams = meals.reduce((sum, { old }) => sum + old.amount, 0);
   const onList = matcherFor(list.map((one) => ({ ...one, id: one.key, key: one.name }))), isAtHome = atHomeIn(pantry), inDish = matcherFor(meals.flatMap(({ items }) => items.map(({ key }) => ({ key }))));
 
@@ -105,7 +105,7 @@ async function swapOptions(question, { log }) {
     if (there) return { ...idea, name: there.name, from: there.atHome ? 'home' : 'list', key: there.id, numbers: there.numbers, eggGrams: there.eggGrams };
     return { ...idea, from: isAtHome(idea.name) ? 'home' : 'store' };
   };
-  const ideas = (known?.options || []).map(({ like, ...idea }) => placed({ ...idea, changes: like })).filter(Boolean);
+  const ideas = (known?.options || []).map(({ like, ...idea }) => placed({ ...idea, changes: like, isWish: idea.name === wish })).filter(Boolean).sort((a, b) => b.isWish - a.isWish);
   // Something else on the list that does the same job saves a trip, and leftovers
   if (known && !isFlavour(food.name)) {
     const others = list.filter(({ name }) => roleOf(name) === known.role && !ideas.some((idea) => idea.name === name) && !notAllowed(name, limits) && !inDish(name)).slice(0, 2);
@@ -139,8 +139,8 @@ async function swapOptions(question, { log }) {
       } else if (isUnknown || idea.from === 'store' && !isScarce) return null; // enough was looked for
     }
     const facts = numbers || table, items = Object.fromEntries(meals.map(({ id, old }) => [id, itemWith({ key: idea.name, food: key }, amountFor(idea, old, facts), facts, { eggGrams })]));
-    const { name, fit, changes, how, by, ratio, from } = idea, check = result && from !== 'home' ? [] : unsure(name, limits);
-    return { name, fit, changes, how, by, ratio, from, key, result, items, ...(check.length > 0 && { check }) };
+    const { name, fit, changes, how, by, ratio, from, isWish } = idea, check = result && from !== 'home' ? [] : unsure(name, limits);
+    return { name, fit, changes, how, by, ratio, from, key, result, items, ...(isWish && { isWish }), ...(check.length > 0 && { check }) };
   };
 
   const coach = askAI({
@@ -164,7 +164,7 @@ async function swapOptions(question, { log }) {
     usable.push(...(await Promise.all(more.map(worked))).filter(Boolean));
   }
   await shop?.leave();
-  const place = ({ fit, from }) => (fit === 'close' ? 0 : 10) + PLACES.indexOf(from);
+  const place = ({ fit, from, isWish }) => (isWish ? -20 : 0) + (fit === 'close' ? 0 : 10) + PLACES.indexOf(from);
   return {
     does: text(answer?.does, known?.does || ''),
     options: usable.map(({ said, ...option }) => option).sort((a, b) => place(a) - place(b)).slice(0, MOST_OPTIONS),

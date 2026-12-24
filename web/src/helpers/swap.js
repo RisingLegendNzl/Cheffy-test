@@ -3,7 +3,7 @@
 // follows from it is worked out here: what the meals and days come to, how much of each food is on the shopping list, and what
 // that costs. The plan that goes in is never changed, so a swap can always be put back.
 
-import { addUp, dayWith, factsOf, mealAddedUp, pickedProduct } from './nutrition.js';
+import { addUp, dayWith, factsOf, fibreOf, mealAddedUp, pickedProduct } from './nutrition.js';
 import { dollars, eggWeight, priceList } from './packs.js';
 
 const KJ_PER_KCAL = 4.184;
@@ -29,11 +29,12 @@ function numbersOf(result) {
  * @param {{ mealPlan: object[], results: object }} plan
  * @param {string} key - The food that has to go
  * @param {object[]} at - The meals it has to go from, from placesOf()
- * @param {{ store: string, pantry: string, needs: object|null, preferredModel: string }} about
+ * @param {{ store: string, pantry: string, needs: object|null, preferredModel: string, wish?: string }} about - wish: a food they'd
+ *   like instead, which then comes first
  */
-export function swapQuestion({ results }, key, at, { store, pantry, needs = null, preferredModel }) {
+export function swapQuestion({ results }, key, at, { store, pantry, needs = null, preferredModel, wish }) {
   return {
-    store: results[key].store || store, pantry: pantry || '', needs, preferredModel, food: { key, name: results[key].originalIngredient },
+    ...(wish && { wish }), store: results[key].store || store, pantry: pantry || '', needs, preferredModel, food: { key, name: results[key].originalIngredient },
     meals: at.map(({ id, meal }) => {
       const part = addUp(meal.items, results)?.parts.find(({ item }) => item.food === key), { type, name, instructions = [], items } = meal;
       return { id, type, name, instructions, items, old: part ? { amount: part.item.amount, kcal: part.kcal, protein: part.protein, fat: part.fat } : null };
@@ -136,7 +137,7 @@ export function putBack(plan, id) {
 
 /**
  * What a swap would do, before it's made: the difference per meal, and on the whole bill.
- * @returns {{ kcal: number, protein: number, fat: number, carbs: number, cost: number }|null} Null when the food's price and
+ * @returns {{ kcal: number, protein: number, fat: number, carbs: number, fibre: number, cost: number }|null} Null when the food's price and
  *   numbers aren't known yet
  */
 export function differenceOf(plan, { key, option, at }) {
@@ -147,18 +148,19 @@ export function differenceOf(plan, { key, option, at }) {
   // The plan's own totals were rounded on the server, so both are added up here
   const now = { mealPlan: withMeals(plan.mealPlan, plan.results, Object.fromEntries(at.map(({ id }) => [id, (meal) => ({ ...meal })]))) };
   const per = (kind) => Math.round((sum(next, kind) - sum(now, kind)) / at.length);
-  return { kcal: per('subtotal_kcal'), protein: per('subtotal_protein'), fat: per('subtotal_fat'), carbs: per('subtotal_carbs'), cost: Math.round((priceList(next.results).total - priceList(plan.results).total) * 100) / 100 };
+  const fibre = at.reduce((all, { id, meal }) => all + fibreOf(option.items[id], next.results[target]) - fibreOf(meal.items.find(({ food }) => food === key), plan.results[key]), 0);
+  return { kcal: per('subtotal_kcal'), protein: per('subtotal_protein'), fat: per('subtotal_fat'), carbs: per('subtotal_carbs'), fibre: Math.round(fibre / at.length), cost: Math.round((priceList(next.results).total - priceList(plan.results).total) * 100) / 100 };
 }
 
-const LEAST = { kcal: 5, protein: 3, fat: 3, carbs: 3 }; // less than this isn't worth mentioning
+const LEAST = { kcal: 5, protein: 3, fat: 3, carbs: 3, fibre: 2 }; // less than this isn't worth mentioning
 const listedAs = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
 
-/** That difference in words. The calories and the two that change most are for a meal, the money is for the whole shop. */
+/** That difference in words. The calories, the two that change most and the fibre are for a meal, the money is for the whole shop. */
 export function differenceSaid(difference, meals) {
   if (!difference) return 'Its price and numbers are looked up when you pick it';
-  const by = (value) => (value > 0 ? 'more' : 'less'), size = (kind) => Math.abs(difference[kind]);
+  const by = (value) => (value > 0 ? 'more' : 'less'), size = (kind) => Math.abs(difference[kind] || 0);
   const most = ['protein', 'fat', 'carbs'].filter((kind) => size(kind) >= LEAST[kind]).sort((a, b) => size(b) - size(a)).slice(0, 2);
-  const facts = [size('kcal') >= LEAST.kcal && `${size('kcal')} kcal ${by(difference.kcal)}`, ...['protein', 'fat', 'carbs'].filter((kind) => most.includes(kind)).map((kind) => `${size(kind)}g ${by(difference[kind])} ${kind}`)].filter(Boolean);
+  const facts = [size('kcal') >= LEAST.kcal && `${size('kcal')} kcal ${by(difference.kcal)}`, ...['protein', 'fat', 'carbs', 'fibre'].filter((kind) => (kind === 'fibre' ? size(kind) >= LEAST.fibre : most.includes(kind))).map((kind) => `${size(kind)}g ${by(difference[kind])} ${kind}`)].filter(Boolean);
   const isCheap = size('cost') < 0.05;
   if (facts.length === 0 && isCheap) return 'About the same numbers and price';
   const numbers = facts.length === 0 ? 'About the same numbers' : meals > 1 ? `${listedAs(facts)} a meal` : facts.length > 2 ? `${facts[0]}, ${listedAs(facts.slice(1))}` : facts.join(', ');

@@ -52,7 +52,7 @@ const itemOf = ({ key, amount, unit }, share) => ({ key, qty_value: unit === 'eg
 
 /** Meals for a day out of what's on the prompt's list: breakfast things at breakfast and as a snack, the rest over lunch and dinner. */
 function cook(prompt) {
-  const foods = [...prompt.matchAll(/^- (.+): (\d+) ?(g|ml|egg)s?$/gm)].map(([, key, amount, unit]) => ({ key, amount: Number(amount), unit }));
+  const foods = [...prompt.matchAll(/^- (.+): (\d+) ?(g|ml|egg)s?(?: \(.+\))?$/gm)].map(([, key, amount, unit]) => ({ key, amount: Number(amount), unit }));
   const flavours = (/For flavour, as much as a dish needs: (.*)\./.exec(prompt)?.[1] || '').split(', ').filter((key) => key && key !== 'honey').map((key) => ({ key, qty_value: /sauce|stock/.test(key) ? 10 : 1, qty_unit: 'g', stateHint: 'as_pack' }));
   const types = /Meals: (.*)\./.exec(prompt)[1].split(', '), early = foods.filter(({ key }) => FOR_BREAKFAST.test(key)), late = foods.filter((food) => !early.includes(food));
   const snacks = types.filter((type) => type === 'Snack').length;

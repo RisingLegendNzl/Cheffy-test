@@ -53,11 +53,18 @@ export const rowKey = ({ id, unit }) => (MILLIGRAMS[unit] || !unit ? id : `${id}
 const NOW_CALLED = { 'fat-transfat': { id: 'trans', name: 'Trans', part: true }, transfat: { id: 'trans', name: 'Trans', part: true } };
 
 /** How much of an item there is, in what its numbers are per 100 of. egg: what one weighs from the carton that's picked now. */
-function amountOf(item, facts, egg) {
+export function amountOf(item, facts, egg) {
   const weighed = facts.state === 'cooked' ? item.amount : item.bought ?? item.amount;
   const amount = item.each && egg ? weighed * egg / item.each : weighed;
   if (item.measure === facts.per) return amount;
   return facts.per === 'ml' ? amount / facts.density : amount * facts.density;
+}
+
+/** How much fibre an item has. Labels don't have to say it, so then it's Cheffy's own number, and 0 when that isn't known either. */
+export function fibreOf(item, result) {
+  const facts = factsOf(result), table = result?.facts, printed = facts?.rows.find(({ id }) => id === 'fibre');
+  if (printed) return printed.per100 * amountOf(item, facts) / 100;
+  return table?.fibre >= 0 ? table.fibre * amountOf(item, table) / 100 : 0;
 }
 
 /**

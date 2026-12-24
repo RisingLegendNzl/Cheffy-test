@@ -37,6 +37,7 @@ THE MENU
 - "menu" has one list per day, with a dish for each meal asked for, in that order. A dish is named the way a cafe menu would, in 2 to 6 words: "Lemon Chicken with Herb Rice", "Berry Overnight Oats".
 - What they ask for comes first. A dish or a food they name is on the menu, with the foods for it on the list, whatever the budget is. The rest of the plan is cheaper then.
 - Think of the list first and make the dishes from it. A food that's bought for one dish is mostly wasted, so use every food in at least three meals, in different ways.
+- Look at each day as a whole: protein in every main meal, fibre in every meal, and vegetables and fruit in different colours over the day. Give a dish with iron from plants, such as lentils, beans, tofu, oats or spinach, something with vitamin C: capsicum, tomatoes, broccoli, lemon, kiwi fruit or berries. Give orange and dark green vegetables a little fat. Do that in dishes people love, or not at all.
 
 WHAT THEY CAN'T EAT
 - When they say so, that comes before everything else: before what they ask for, the variety and the budget. Nothing on the menu or the list has it in it, also not a little of it in a sauce, a stock or a spice mix.
@@ -86,6 +87,11 @@ THE AMOUNTS
 - "qty_value" and "qty_unit": foods in "g", liquids in "ml", eggs in "egg", sliced bread in "slice". Weigh everything else in "g", fruit, wraps and rolls too.
 - "stateHint" says how that amount is weighed: "dry" for rice, pasta, oats and other grains before cooking, "raw" for meat, fish, eggs, fruit and vegetables, "as_pack" for dairy, bread, canned and other packaged foods, and "cooked" only for something bought cooked.
 - Each portion is what one person would eat in one meal.
+
+THE DAY AS A WHOLE
+- Spread the protein over the main meals, about as much in each, and have fibre in every meal: vegetables, fruit, beans or whole grains.
+- Some foods on the list say what's good in them. Put one with "plant iron" in the same meal as one with "vitamin C", and one with "vitamin A" in the same meal as a food with some fat, as far as the list goes.
+- The dish comes first. Never put foods together that don't taste good together.
 
 Answer with one line of JSON and nothing else:
 {"meals":[{"type":"Breakfast","name":"...","items":[{"key":"rolled oats","qty_value":60,"qty_unit":"g","stateHint":"dry"}]}]}`;
@@ -176,11 +182,10 @@ function swapPrompt({ formData, room, foods }) {
 
 const EGG = 50; // grams, as in utils/transforms.js
 const round = (amount) => (amount < 20 ? Math.max(1, Math.round(amount)) : amount < 200 ? Math.round(amount / 5) * 5 : Math.round(amount / 10) * 10);
-/** "rolled oats: 90g", "free range eggs: 3 eggs" */
-function onTheList({ key, amount, unit }) {
-  if (!/\beggs?\b(?! (?:whites?|yolks?|noodles?))/i.test(key)) return `- ${key}: ${round(amount)}${unit}`;
-  const eggs = Math.max(1, Math.round(amount / EGG));
-  return `- ${key}: ${eggs} ${eggs === 1 ? 'egg' : 'eggs'}`;
+/** "rolled oats: 90g", "free range eggs: 3 eggs", "canned chickpeas: 160g (plant iron)" */
+function onTheList({ key, amount, unit, good }) {
+  const eggs = /\beggs?\b(?! (?:whites?|yolks?|noodles?))/i.test(key) && Math.max(1, Math.round(amount / EGG));
+  return `- ${key}: ${eggs ? `${eggs} ${eggs === 1 ? 'egg' : 'eggs'}` : `${round(amount)}${unit}`}${good?.length > 0 ? ` (${good.join(', ')})` : ''}`;
 }
 
 /**
@@ -191,7 +196,7 @@ function onTheList({ key, amount, unit }) {
  * @param {object} ask.formData
  * @param {object} ask.targets - The day's { calories, protein, fat, carbs }
  * @param {{ main: object, snack: object }} ask.perMeal - The same for one main meal and one snack
- * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit, asked }]
+ * @param {object[]} ask.foods - The day's part of the shop: [{ key, role, amount, unit, asked, good }]. good: see goodFor() in utils/nutrients.js
  * @param {string[]} [ask.dishes] - What the menu has for the day
  */
 function mealPlanPrompt({ day, days, formData, targets, perMeal, foods, dishes = [] }) {

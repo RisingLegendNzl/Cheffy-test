@@ -390,6 +390,7 @@ function getHotPath(normalizedKey) {
   return {
     status: 'found',
     source: 'HOT_PATH',
+    matchedKey: normalizedKey,
     servingUnit: '100g',
     usda_link: null,
     calories: data.kcal,

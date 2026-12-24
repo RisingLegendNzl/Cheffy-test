@@ -370,6 +370,33 @@ button.ps-shelf-item:focus-visible { outline: 3px solid var(--ps-link); outline-
 .ps-bones span { height: 15px; border-radius: 7px; background: var(--ps-chip); animation: ps-breathe 1.4s ease-in-out infinite; }
 .ps-bones .is-btn { height: 46px; margin-top: 4px; border-radius: 14px; }
 
+.ps-swap-pair { display: flex; gap: 8px; margin: 8px 0 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ps-basil-ink); }
+.ps-swap-pair svg { flex: none; margin-top: 2px; }
+.ps-swap-pair.is-lost { color: var(--ps-amber-ink); }
+
+/* ── What goes well together ── */
+.ps-matches { margin: 0; padding: 0; list-style: none; }
+.ps-card.ps-matches { padding: 18px 16px 8px; }
+.ps-match { display: flex; align-items: center; gap: 14px; padding: 9px 0; font-size: 15px; line-height: 21px; }
+.ps-match b { display: block; font-size: 13px; line-height: 18px; color: var(--ps-muted); }
+.ps-match-tubs { flex: none; display: flex; align-items: center; gap: 3px; font-weight: 800; color: var(--ps-muted); }
+.ps-together-in { display: flex; flex-direction: column; gap: 20px; padding: 16px; font-size: 15px; line-height: 21px; }
+.ps-together-in h3 { margin: 0 0 6px; font: 800 17px/24px var(--ps-slab); color: var(--ps-heading); }
+.ps-together-in section > p { margin: 8px 0 0; }
+.ps-ideas { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.ps-ideas .ps-btn { margin-top: 8px; }
+.ps-spread { width: 100%; border-collapse: collapse; }
+.ps-spread th { padding: 7px 0; font-weight: 600; text-align: left; }
+.ps-spread td, .ps-spread thead th { padding: 7px 0; width: 27%; text-align: right; font-variant-numeric: tabular-nums; }
+.ps-spread thead th { font-size: 13px; font-weight: 700; color: var(--ps-muted); }
+.ps-spread tbody tr { border-top: 1px solid var(--ps-hair); }
+.ps-spread tfoot tr { border-top: 2px solid var(--ps-heading); }
+.ps-spread tfoot th, .ps-spread tfoot td { font-weight: 800; }
+.ps-sources { margin: 0; }
+.ps-sources div { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--ps-hair); }
+.ps-sources dt { flex: none; width: 92px; font-weight: 700; }
+.ps-sources dd { margin: 0; }
+
 /* ── Navy enamel panels with cream windows ── */
 .ps-enamel {
   position: relative; box-sizing: border-box; border-radius: 20px; padding: 15px;

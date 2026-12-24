@@ -1,5 +1,5 @@
 // web/src/components/MealPlanDisplay.jsx
-// The Meals screen: day dots, the day's food on the scale, one card per meal, and everything that's in the day.
+// The Meals screen: day dots, the day's food on the scale, one card per meal, how they fit together, and everything that's in the day.
 
 import React, { useMemo } from 'react';
 import { Copy } from 'lucide-react';
@@ -9,6 +9,7 @@ import { DayScale } from '../prep/scale';
 import { DayNutrition } from './Nutrition';
 import { MissingLabels } from './MissingLabels';
 import { NotChecked } from './PlanNeeds';
+import { DayTogether } from './Together';
 import { Button, useAction } from '../prep/Button';
 
 const NO_MEALS = [];
@@ -68,6 +69,7 @@ const MealPlanDisplay = ({
     showToast,
     about,
     formData,
+    onSwap,
 }) => {
     const copy = useAction(async () => {
         try {
@@ -134,6 +136,8 @@ const MealPlanDisplay = ({
                     />
                 ) : null))}
             </ul>
+
+            <DayTogether key={selectedDay} day={dayData} results={results} about={formData} onSwap={onSwap && (({ key, index, wish }) => onSwap({ key, wish, place: `${selectedDay - 1}.${index}` }))} />
 
             <DayNutrition meals={dayMeals.filter((meal) => meal && meal.name)} isEaten={(meal) => Boolean(eatenToday?.[meal.name])} results={results} targets={nutritionalTargets} />
 

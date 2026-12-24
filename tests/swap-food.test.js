@@ -61,6 +61,13 @@ test('what\'s at home comes first, then what\'s on the list already, and neither
   const different = body.options.filter(({ fit }) => fit === body.options.find(({ name }) => name === 'firm tofu').fit).map(({ from }) => from);
   assert.deepEqual(different, [...different].sort((a, b) => ['home', 'list', 'store'].indexOf(a) - ['home', 'list', 'store'].indexOf(b)), froms.join());
 });
+test('a food they came for is looked for first, and is at the top', async () => {
+  const { plan } = await planned();
+  const { body } = await offered(plan, /jasmine rice/, { wish: 'quinoa' });
+  assert.equal(body.options[0].name, 'quinoa'); // not a close match, so it would be further down
+  const { body: usual } = await offered(plan, /jasmine rice/, { wish: 'motor oil' });
+  assert.notEqual(usual.options[0]?.name, 'motor oil'); // only what the table has
+});
 test('nobody is offered what they can\'t have, not by the table and not by the AI', async () => {
   const { plan } = await planned();
   const { body } = await offered(plan, /chicken breast/, { needs: { diet: 'vegan', allergies: ['soy'], avoid: '' } });
@@ -220,6 +227,13 @@ test('before anyone taps, the app can say what a swap does to the numbers and th
   assert.equal(unknown, null);
 });
 
+test('fibre is in the difference too, by the label or else by Cheffy\'s own table', async () => {
+  const { differenceOf, differenceSaid } = await swap, { plan } = await planned(), { key, at, body } = await offered(plan, /jasmine rice/), brown = body.options.find(({ name }) => name === 'brown rice');
+  const difference = differenceOf(plan, { key, option: brown, at });
+  assert.ok(difference.fibre >= 1 && difference.fibre <= 4, JSON.stringify(difference));
+  assert.match(differenceSaid({ ...difference, fibre: 3 }, 1), /3g more fibre/);
+  assert.doesNotMatch(differenceSaid({ ...difference, fibre: 1 }, 1), /fibre/);
+});
 test('what a swap does is said per meal, and what it costs for the whole shop', async () => {
   const { differenceSaid } = await swap, none = { kcal: 0, protein: 0, fat: 0, carbs: 0, cost: 0 };
   assert.equal(differenceSaid({ ...none, kcal: 56, cost: 9 }, 1), '56 kcal more, $9 more to pay');

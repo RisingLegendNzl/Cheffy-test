@@ -90,14 +90,15 @@
 
   "mixed_berry": ["berries"],
   "orange": ["clementine"],
-  "kiwi": ["green kiwifruit"],
+  "kiwi": ["green kiwifruit", "kiwi fruit", "green kiwi fruit"],
   "pineapple": ["canned pineapple"],
   "watermelon": ["honeydew"],
   "raisin": ["sultanas", "currants", "medjool dates", "dried dates", "dried cranberries"],
   "lemon": ["lemon juice"],
   "lime": ["lime juice"],
 
-  "lentils": ["brown lentils", "green lentils", "french lentils", "puy lentils", "dried lentils"],
+  "red_lentils": ["dried red lentils", "red split lentils", "split red lentils", "dried red split lentils"],
+  "lentils": ["brown lentils", "green lentils", "french lentils", "puy lentils", "dried lentils", "dried green lentils", "dried brown lentils", "dried french lentils"],
   "canned_kidney_beans": ["canned red kidney beans", "kidney beans", "red kidney beans"],
   "canned_cannellini_beans": ["cannellini beans", "white beans", "butter beans", "canned butter beans", "mixed beans", "canned mixed beans", "four bean mix", "canned lentils", "navy beans", "borlotti beans", "canned borlotti beans", "canned pinto beans"],
   "canned_baked_beans": ["baked beans"],

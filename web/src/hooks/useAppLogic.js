@@ -1156,8 +1156,8 @@ const useAppLogic = ({
     }, []);
     const aboutSwaps = useMemo(() => ({ store: formData.store, pantry: formData.pantry, needs, preferredModel: selectedModel }), [formData.store, formData.pantry, needs, selectedModel]);
 
-    /** What can take a food's place in some of its meals. at: from placesOf() */
-    const loadSwaps = useCallback((key, at, signal) => askSwap('options', swapQuestion(planRef.current, key, at, aboutSwaps), signal), [askSwap, aboutSwaps]);
+    /** What can take a food's place in some of its meals. at: from placesOf(). wish: a food they'd like instead */
+    const loadSwaps = useCallback((key, at, signal, wish) => askSwap('options', swapQuestion(planRef.current, key, at, { ...aboutSwaps, wish }), signal), [askSwap, aboutSwaps]);
 
     const putBackRef = useRef(null); // for "Undo", which can be pressed much later
     /** Makes a swap. Throws with the reason when it didn't work out, and then nothing has changed. */

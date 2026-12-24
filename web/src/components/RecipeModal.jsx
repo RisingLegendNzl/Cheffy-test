@@ -11,6 +11,7 @@ import { shortName } from '../prep/food';
 import { Icon, MealPicture, Shelves, Tape, TapeName, Ticket, Tub } from '../prep/pieces';
 import { Sheet } from '../prep/Sheet';
 import { MealNutrition } from './Nutrition';
+import { MealTogether } from './Together';
 
 const MODAL_Z = 9999;
 
@@ -101,6 +102,8 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
         )}
 
         <Swapped meal={meal} results={results} swaps={swapsIn(about, place)} about={about} storeName={storeName} onPutBack={onPutBack} />
+
+        <MealTogether meal={meal} results={results} />
 
         {steps.length > 0 && (
           <section aria-label="Steps">
