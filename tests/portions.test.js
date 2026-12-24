@@ -12,6 +12,15 @@ test('a plate has room for so much of a food, and for more in a bigger meal', ()
   assert.deepEqual(plateFor('chicken breast', 300), [40, 180]); // a snack
   assert.deepEqual(plateFor('jasmine rice', 600, true), [70, 320]); // cooked
 });
+test('a sweet potato is a potato, not a breakfast cereal, and soft noodles aren\'t weighed dry', () => {
+  assert.deepEqual(plateFor('sweet potato', 600), plateFor('potatoes', 600));
+  assert.deepEqual(plateFor('frozen sweet corn', 600), plateFor('potatoes', 600));
+  assert.deepEqual(plateFor('weet-bix', 600), [20, 90]);
+  for (const soft of ['hokkien noodles', 'udon noodles', 'singapore noodles', 'fresh egg noodles', 'fresh fettuccine', 'potato gnocchi', 'spinach and ricotta ravioli']) assert.ok(plateFor(soft, 600)[1] >= 220 && plateFor(soft, 600)[0] >= 50, soft);
+  assert.deepEqual(plateFor('rice noodles', 600), [25, 110]);
+  assert.deepEqual(plateFor('fresh pasta sauce', 600), [30, 220]);
+  assert.deepEqual(plateFor('unsweetened almond milk', 600), [60, 350]); // a bowl of porridge takes 250ml
+});
 test('seasoning is only there for the flavour', () => assert.equal(plateFor('garlic', 600), null));
 
 // ── No more than there is ──

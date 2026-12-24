@@ -88,3 +88,39 @@ test('two dishes with the same main food aren\'t on one day if that can be helpe
   const ask = { menu: [[OATS, RICE, SALMON]], listed, nameFor: without('salmon fillets'), spares: [dish('Paprika Chicken', ['chicken thighs']), CURRY] };
   assert.equal(mendMenu(ask).menu[0][2].name, 'Chickpea Curry');
 });
+
+// ── In the plan ──
+
+const says = (one, made_of, taste) => ({ dish: one, made_of, taste });
+const PORRIDGE = says('Honey Porridge', ['rolled oats', 'low fat milk'], ['honey']);
+const WEEK = [
+  [PORRIDGE, says('Lemony Tuna Penne', ['canned tuna in springwater', 'penne pasta'], ['lemon', 'garlic']), says('Teriyaki Salmon with Broccoli', ['salmon fillets', 'jasmine rice', 'broccoli'], ['soy sauce', 'honey', 'garlic'])],
+  [PORRIDGE, says('Cumin Chickpea Rice', ['canned chickpeas', 'jasmine rice'], ['ground cumin', 'lemon']), says('Smoky Chicken with Potatoes', ['chicken breast', 'potatoes'], ['smoked paprika', 'garlic'])],
+  [PORRIDGE, says('Tuna and Oregano Salad', ['canned tuna in springwater', 'canned chickpeas'], ['dried oregano', 'lemon']), says('Garlic Beef Penne', ['lean beef mince', 'penne pasta', 'canned diced tomatoes'], ['garlic', 'dried oregano'])],
+];
+const SPARE = { meal: 'Dinner', ...says('Garlic Chicken Rice', ['chicken breast', 'jasmine rice'], ['garlic', 'soy sauce']) };
+const dayAsked = (asked, day) => asked.find((prompt) => new RegExp(`This is day ${day} of`).test(prompt));
+
+test('a plan that can\'t pay for a dish has another one instead, whole, and all of its foods are there that day', async () => {
+  const { asked } = openKitchen({ menu: WEEK, spares: [SPARE], cook });
+  const plan = await makePlan({ costPriority: 'Best Value', days: '3' }), bought = plan.uniqueIngredients.map(({ originalIngredient }) => originalIngredient);
+  assert.ok(!bought.includes('salmon fillets'), bought.join(', '));
+  assert.match(dayAsked(asked, 1), /- Dinner \(intermediate\): Garlic Chicken Rice, made of chicken breast \+ jasmine rice, with garlic/);
+  assert.ok(!asked.some((prompt) => /This is day/.test(prompt) && /Teriyaki/.test(prompt)));
+  // What a day's dishes are made of is on that day's list
+  for (const day of [1, 2, 3]) {
+    const prompt = dayAsked(asked, day), foods = [...prompt.matchAll(/^- (.+): \d/gm)].map(([, name]) => name), needed = [...prompt.matchAll(/, made of (.+?)(?:, with .*)?$/gm)].flatMap(([, names]) => names.split(' + '));
+    assert.ok(needed.length >= 4, prompt); for (const name of needed) assert.ok(foods.includes(name), `day ${day} has no ${name}: ${foods.join(', ')}`);
+  }
+  assert.ok(plan.logs.some(({ message }) => /"Teriyaki Salmon with Broccoli" can't be made from this shop, so it's "Garlic Chicken Rice"/.test(message)));
+});
+test('a dish they asked for is made, whatever it costs', async () => {
+  const { asked } = openKitchen({ menu: WEEK, spares: [SPARE], cook });
+  await makePlan({ costPriority: 'Extreme Budget', days: '3', cuisine: 'salmon' });
+  assert.match(dayAsked(asked, 1), /- Dinner \(intermediate\): Teriyaki Salmon with Broccoli, made of salmon fillets/);
+});
+test('an answer without spares or what dishes are made of still gives a plan', async () => {
+  const { asked } = openKitchen({ menu: WEEK.map((day) => day.map(({ dish: name }) => name)), cook });
+  await makePlan({ days: '3' });
+  assert.match(dayAsked(asked, 1), /- Dinner \(intermediate\): Teriyaki Salmon with Broccoli$/m);
+});

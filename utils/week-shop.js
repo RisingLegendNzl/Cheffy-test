@@ -86,8 +86,8 @@ function solverFor(foods, goal) {
   };
 }
 
-/** The fewest foods of a kind that a shop with this many foods has. Olive oil is always there for the fat. */
-const fewestOf = (role, foods) => ({ protein: Math.max(2, Math.round(foods * 0.24)), carbs: Math.max(2, Math.round(foods * 0.24)), veg: Math.max(2, Math.round(foods * 0.24)), fruit: Math.max(1, Math.round(foods * 0.12)) }[role] || 0);
+/** The fewest foods of a kind that a shop with this many foods has. */
+const fewestOf = (role, foods) => ({ protein: Math.max(2, Math.round(foods * 0.24)), carbs: Math.max(2, Math.round(foods * 0.24)), veg: Math.max(2, Math.round(foods * 0.24)), fruit: Math.max(1, Math.round(foods * 0.12)), fat: 1 }[role] || 0);
 
 const WORTH_IT = 0.2;    // dollars. For less than that, the list stays as it is.
 const ENOUGH = 0.95;     // of the least there has to be of what they asked for
@@ -230,7 +230,7 @@ function chooseFoods({ foods: listed, goal, aim, mostFoods, fewestFoods, mostFla
       const level = state.levels[i], { cost } = food.steps[level] || {}, forTaste = isFlavour(food);
       if (level < 0 || food.staple || (isFull ? food.asked || forTaste !== (isFull === 'flavours') || (forTaste && isFree(food)) : cost === 0)) return;
       const isSpare = forTaste ? isFull || jars > fewestJars
-        : (isFull || foodsIn.length > fewestFoods) && foodsIn.filter(({ role }) => role === food.role).length > fewestOf(food.role, fewestFoods); // some of every kind stays
+        : (isFull || foodsIn.length > fewestFoods) && foodsIn.filter(({ role }) => role === food.role).length > (menu.length > 0 && food.role === 'fat' ? 0 : fewestOf(food.role, fewestFoods)); // some of every kind stays. With a menu, nuts are only there for their dishes.
       const tries = [
         ...(!isFull && level > 0 && (!food.asked || food.steps[level - 1].upTo >= ENOUGH * food.least) ? [level - 1] : []), // a pack less
         ...(!food.asked && isSpare ? [-1] : []),

@@ -29,6 +29,7 @@ const SEARCHES_AT_ONCE = 5;      // without the new APIs. Those shops answer one
 const FIRST_IN_LINE = 8;         // foods that are looked for at a time, the most important ones first
 const IS_SHUT = 0.3;             // with fewer of the foods found than this, it's the shop that doesn't answer
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'], COUNTS = [0.7, 1, 1, 0.4]; // how much it matters that a breakfast, a lunch, a dinner and a snack can be made as they were meant
+const WHOLE_PACKS = 1.35;        // times the least that's possible, for a plan that can't stay in its budget anyway
 const MOST_STAND_INS = 4, TRIES = 2; // foods that get another one in their place, and how many are looked for each time
 const MOST_LABELS = 4;           // products of one food that can turn out to have something in them they can't have, before it's left out
 const usualSteps = ({ name, most, usual }) => priceSteps([{ name, url: NOT_FOUND_URL, _matchScore: 1, ...usual }], name, most).map((step) => ({ ...step, product: null }));
@@ -204,14 +205,16 @@ async function fillShop({ listed, menu = [], spares = [], days, size, targets, m
     needs: needs.map((name, i) => ({ key: keyFor(name), makesIt: makesIt(named.get(name), i), isNamed: isNamedAfter(dish, name) })),
     tastes: taste.map(keyFor), named: taste.filter((name) => isNamedAfter(dish, name)).map(keyFor), fewest: fewestFor(slot, levelOf(levels, slot)),
   });
-  const choose = (more) => chooseFoods({ foods: choices, goal, aim, mostFoods, fewestFoods, mostFlavours, fewestFlavours, loyalty, repeats: size.repeats, limit: forDishes, from: size.from, aDish, ...more });
+  let most = forDishes; // what the shop may cost for the sake of the dishes
+  const choose = (more) => chooseFoods({ foods: choices, goal, aim, mostFoods, fewestFoods, mostFlavours, fewestFlavours, loyalty, repeats: size.repeats?.map((times) => Math.min(times, days)), limit: most, from: size.from, aDish, ...more });
+  const leastOf = () => choose({ foods: choices.map((food) => ({ ...food, asked: false, staple: food.staple && food.role === 'flavour' })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, fewestFlavours: 0, loyalty: 0 });
   const chooseAll = (more) => {
     // Too dear: then with fewer foods, and if need be with less regard for which ones matter most
-    const most = more.dishes.length > 0 ? forDishes : limit;
+    const tooDear = more.dishes.length > 0 ? most : limit;
     let best = choose(more);
     for (const share of [1, 0.5, 0]) {
-      if (best.cost <= most) break;
-      const leaner = choose({ ...more, aim: most, fewestFoods: leanFoods, fewestFlavours: leanFlavours, loyalty: loyalty * share });
+      if (best.cost <= tooDear) break;
+      const leaner = choose({ ...more, aim: tooDear, fewestFoods: leanFoods, fewestFlavours: leanFlavours, loyalty: loyalty * share });
       if (leaner.cost < best.cost) best = leaner;
     }
     return best;
@@ -244,6 +247,9 @@ async function fillShop({ listed, menu = [], spares = [], days, size, targets, m
     const there = new Set(chosen.foods.map(({ key }) => choices.find((food) => food.key === key).name));
     return { chosen, mended: mendMenu({ menu: dishes, spares: others, listed: on, nameFor: (name) => (there.has(nowIs(name)) ? nowIs(name) : null), most: size.repeats }) };
   };
+  // Whole packs for a day or two cost more than its share of the budget, whatever's left out. Then the dishes needn't suffer for it as well.
+  let least = menu.length > 0 && leastOf();
+  if (least?.met) most = Math.max(most, least.cost * WHOLE_PACKS);
   const plain = menu.map((day) => day.map((dish) => ({ needs: [], ...dish }))), asListed = [...named].map(([key, role]) => ({ key, role, days: (listed.find((food) => food.key === key) || foods.find((food) => food.name === key)).days }));
   let { chosen, mended } = await shopFor(plain, { others: spares, on: asListed }), { changes } = mended;
   if (changes.length > 0) {
@@ -252,7 +258,7 @@ async function fillShop({ listed, menu = [], spares = [], days, size, targets, m
     ({ chosen, mended } = await shopFor(mended.menu, { among: choices.filter(({ key }) => isIn.has(key)), on: [...on].map(([key, days]) => ({ key, role: named.get(key), days })) }));
     changes = [...changes, ...mended.changes];
   }
-  const least = choose({ foods: choices.map((food) => ({ ...food, asked: false, staple: food.staple && food.role === 'flavour' })), aim: 0, mostFoods: Infinity, fewestFoods: leanFoods, fewestFlavours: 0, loyalty: 0 });
+  if (!least || choices.some(({ turnedDown }) => turnedDown)) least = leastOf(); // with other products it can be another one
 
   const inShop = new Map(chosen.foods.map((food) => [food.key, food]));
   const kept = choices.filter(({ key }) => inShop.has(key)).map((food) => {

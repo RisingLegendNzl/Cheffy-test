@@ -60,11 +60,12 @@ const PLATE = [
   [/protein powder|whey|casein|collagen|wp[ic]\b/, [15, 45]],
   [/almond (?:meal|flour)|coconut flour|breadcrumbs|panko/, [10, 60]],
   [/\bflour\b/, [5, 80]],
-  [/corn ?flakes|\bcereal\b|weet|bran flakes|puffs\b/, [20, 90]],
+  [/corn ?flakes|\bcereal\b|\bweet|bran flakes|puffs\b/, [20, 90]], // Weet-Bix, not sweet potato or unsweetened milk
   [/(?:corn|rice) (?:thins?|cakes?|chips)|crackers?|crispbread|popcorn/, [10, 80]],
   [/desiccated|shredded coconut|coconut flakes|(?:crispy|fried) shallots/, [4, 30]],
   [/(?:almond|soy|oat|rice|coconut|skim|light|lite|fat|cream|macadamia) milk|\bmilk\b/, (name) => (/coconut/.test(name) ? [30, 200] : [60, 350])],
   [/coconut cream/, [20, 120]],
+  [/^(?!.*sauce).*(?:\b(?:hokkien|udon|singapore)\b|\bfresh\b.*\b(?:noodles?|pasta|fettuccine|spaghetti|linguine|pappardelle)\b|gnocchi|ravioli|tortellini)/, [60, 260]], // these are bought soft
   [/cottage|ricotta|quark|skyr/, [40, 220]],
   [/parmesan|pecorino|romano/, [5, 40]],
   [/cheese|cheddar|feta|fetta|mozzarella|halloumi|haloumi|brie/, [10, 45]],
