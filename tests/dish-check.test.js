@@ -1,0 +1,68 @@
+'use strict';
+// A dish is called after what's in it, and its recipe uses all of that and nothing else
+
+require('./stand-ins');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { notInIt, notUsed, plainName, recipeProblems } = require('../utils/dish-check');
+const { openKitchen, makePlan, LIST } = require('./stand-ins/kitchen');
+
+const items = (...keys) => keys.map((key) => ({ key, qty_value: 50, qty_unit: 'g' }));
+
+test('a food in the name that is not in the dish is found', () => {
+  assert.deepEqual(notInIt('Mango Overnight Oats', items('rolled oats', 'Greek style yoghurt')), ['mango']);
+  assert.deepEqual(notInIt('Berry Overnight Oats', items('rolled oats', 'bananas')), ['berry']);
+  assert.deepEqual(notInIt('Chickpea Tofu Curry Rice Bowl', items('canned chickpeas', 'firm tofu', 'white rice')), ['curry']);
+  assert.deepEqual(notInIt('Spicy Lentil & Veggie Soup', items('canned lentils', 'carrots')), ['spicy']);
+});
+test('a name that fits is left alone', () => {
+  for (const [name, ...keys] of [
+    ['Berry Overnight Oats', 'rolled oats', 'frozen mixed berries'], ['Blueberry Porridge', 'rolled oats', 'frozen blueberries'], ['Egg and Veggie Breakfast Wraps', 'eggs', 'wholemeal wraps', 'carrots'],
+    ['Scrambled Eggs with Spinach Toast', 'eggs', 'frozen spinach', 'wholemeal bread'], ['Greek Yoghurt Banana Bowl', 'Greek style yoghurt', 'bananas'], ['Beef Bolognese', 'lean mince', 'spaghetti', 'passata'],
+    ['Pineapple Rice', 'pineapple', 'white rice'], ['Tomato Penne', 'canned diced tomatoes', 'penne'], ['Spicy Chickpeas', 'canned chickpeas', 'paprika'], ['Cheesy Potato Bake', 'potatoes', 'parmesan'], ['Fish Tacos', 'basa fillets', 'tortillas'],
+  ]) assert.deepEqual(notInIt(name, items(...keys)), [], name);
+});
+test('words that are also something else are not taken for a food', () => {
+  assert.deepEqual(notInIt('Cherry Tomato Pasta', items('cherry tomatoes', 'penne')), []);
+  assert.deepEqual(notInIt('Egg Noodle Stir Fry', items('hokkien noodles', 'carrots')), []);
+  const meal = { name: 'Nutty Oats', items: items('almonds', 'rolled oats') };
+  assert.deepEqual(recipeProblems({ description: 'Nice', instructions: ['Toast the almonds.', 'Wrap the bowl, and soak the oats overnight.'] }, meal), []);
+});
+test('blueberries are not any berry, and sweet potato is not potato', () => {
+  assert.deepEqual(notInIt('Strawberry Oats', items('rolled oats', 'frozen blueberries')), ['strawberry']);
+  assert.deepEqual(notInIt('Sweet Potato Mash', items('potatoes')), ['sweet potato']);
+});
+test('an ingredient the steps leave out is found', () => {
+  const steps = ['Soak the oats in the milk.', 'Top with yogurt.'];
+  assert.deepEqual(notUsed(steps, items('rolled oats', 'lite milk', 'Greek style yoghurt', 'mangoes')), ['mangoes']);
+  assert.deepEqual(notUsed(['Fry the chicken.', 'Stir in the veg and pasta.'], items('chicken thigh fillets', 'frozen mixed vegetables', 'penne pasta')), []);
+});
+test('a dish gets a plain name from what is in it', () => assert.equal(plainName(items('rolled oats', 'Greek style yoghurt', 'bananas', 'lite milk')), 'Rolled Oats, Greek Style Yoghurt and Bananas'));
+test('a recipe is checked for its name, its steps and its description', () => {
+  const meal = { name: 'Mango Oats', items: items('rolled oats', 'bananas') }, good = { name: 'Banana Oats', description: 'Creamy oats.', instructions: ['Soak the oats.', 'Slice the banana on top.'] };
+  assert.deepEqual(recipeProblems(good, meal), []);
+  assert.equal(recipeProblems({ ...good, name: 'Mango Oats' }, meal).length, 1);
+  assert.equal(recipeProblems({ ...good, instructions: ['Soak the oats.', 'Add the mango.'] }, meal).length, 2);
+  assert.equal(recipeProblems({ ...good, description: 'Oats with juicy mango.' }, meal).length, 1);
+});
+
+const FORM = { days: '3', costPriority: 'Extreme Budget' };
+const mango = (kitchen) => { const usual = kitchen.cook; kitchen.cook = (prompt) => { const { meals } = usual(prompt); meals[0].name = 'Mango Morning Bowl'; return { meals }; }; };
+const mealsOf = ({ mealPlan }) => mealPlan.flatMap(({ meals }) => meals);
+test('a whole plan has no dish named after a food that was not bought', async () => {
+  const kitchen = openKitchen(); mango(kitchen);
+  const plan = await makePlan(FORM);
+  for (const { name, items: own } of mealsOf(plan)) assert.deepEqual(notInIt(name, own), [], name);
+  assert.ok(mealsOf(plan).some(({ name }) => name === 'Renamed Bowl'));
+  assert.ok(mealsOf(plan).some(({ name }) => name === 'Lunch Bowl')); // the ones that fit keep theirs
+});
+test('when the AI keeps the wrong name, the dish gets a plain one', async () => {
+  const kitchen = openKitchen({ rename: (name) => name }); mango(kitchen);
+  for (const { name, items: own } of mealsOf(await makePlan(FORM))) assert.deepEqual(notInIt(name, own), [], name);
+});
+test('a recipe that leaves an ingredient out is asked for again', async () => {
+  let asked = 0;
+  openKitchen({ recipe: (usual) => { asked += 1; return asked === 1 ? { ...usual, instructions: ['Cook it.'] } : usual; } });
+  for (const { instructions, items: own } of mealsOf(await makePlan({ ...FORM, days: '1' }))) assert.deepEqual(notUsed(instructions, own.map(({ key }) => ({ key }))), []);
+  assert.equal(asked, 4);
+});

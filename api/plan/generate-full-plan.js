@@ -20,6 +20,7 @@ const { budgetFor, shopSizeFor } = require('../../utils/budget');
 const { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor } = require('../../utils/plan-prompts');
 const { tidyWeek, matcherFor } = require('../../utils/week-list');
 const { fillShop, foodsPerDay, stepsWith, stepFor } = require('../../utils/plan-shop');
+const { notInIt, plainName, recipeProblems } = require('../../utils/dish-check');
 const { offersFor, chosenSwaps } = require('../../utils/swaps');
 const { fitWeek, billFor } = require('../../utils/fit-week');
 const { tidyMeals } = require('../../utils/tidy-meals');
@@ -524,12 +525,29 @@ function recipeWriter(total, { models, log, sendEvent, giveUpAt }) {
     const turn = inTurns(RECIPES_AT_ONCE);
     let done = 0;
     return (meal) => turn(async () => {
-        let recipe = NO_RECIPE;
+        const missing = notInIt(meal.name, meal.items);
+        let recipe = NO_RECIPE, best = null; // the one with the fewest problems, better than none if that's all there is
         if (Date.now() < giveUpAt) {
             recipe = await askAI({
-                models, payload: recipePrompt(meal), task: 'chefRecipe', label: `Recipe for "${meal.name}"`, log, ...RECIPE_AI, check: checkRecipe,
-            }).catch((error) => { log(`No recipe for "${meal.name}": ${error.message}`, 'CRITICAL', 'LLM_CHEF'); return NO_RECIPE; });
+                models, payload: recipePrompt(meal, missing), task: 'chefRecipe', label: `Recipe for "${meal.name}"`, log, ...RECIPE_AI,
+                check: (answer) => {
+                    checkRecipe(answer);
+                    const problems = recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal);
+                    if (problems.length === 0) return;
+                    if (!best || problems.length < best.problems.length) best = { answer, problems };
+                    throw new Error(problems.join('; '));
+                },
+            }).catch((error) => {
+                if (best) { log(`The recipe for "${meal.name}" is used as it is: ${best.problems.join('; ')}`, 'WARN', 'LLM_CHEF'); return best.answer; }
+                log(`No recipe for "${meal.name}": ${error.message}`, 'CRITICAL', 'LLM_CHEF');
+                return NO_RECIPE;
+            });
         } else log(`No time left for the recipe for "${meal.name}"`, 'WARN', 'LLM_CHEF');
+        if (missing.length > 0) {
+            const name = typeof recipe.name === 'string' ? recipe.name.trim() : '', next = name && notInIt(name, meal.items).length === 0 ? name : plainName(meal.items);
+            log(`"${meal.name}" has no ${missing.join(' or ')}, so it's called "${next}"`, 'INFO', 'LLM_CHEF');
+            meal.name = next;
+        }
         meal.description = recipe.description;
         meal.instructions = recipe.instructions;
         done += 1;

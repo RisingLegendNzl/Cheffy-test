@@ -56,13 +56,17 @@ function cook(prompt) {
   }) };
 }
 
-/** Sets up the shop and the AI. more: { list, swaps, cook, labels } to have another answer for one of them. */
+/** Sets up the shop and the AI. more: { list, swaps, cook, rename, recipe, labels } to have another answer for one of them. */
 function openKitchen(more = {}) {
-  const kitchen = { asked: [], list: LIST, swaps: [], cook, labels: async ({ product }) => ({ data: SHELVES.find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
+  const kitchen = { asked: [], list: LIST, swaps: [], cook, rename: () => 'Renamed Bowl', recipe: (usual) => usual, labels: async ({ product }) => ({ data: SHELVES.find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
   answer.stored.clear();
   answer.ai = (prompt) => {
     kitchen.asked.push(prompt);
-    if (/"instructions"/.test(prompt)) return { description: 'Nice', instructions: ['Cook it.', 'Serve it.', 'Eat it.'] };
+    if (/"instructions"/.test(prompt)) {
+      const [, name] = /recipe for "(.*?)" \(/.exec(prompt), foods = [...prompt.split('Ingredients:\n')[1].matchAll(/^- (.+)$/gm)].map(([, food]) => food).join(', ');
+      const usual = { name: /That name doesn't fit/.test(prompt) ? kitchen.rename(name) : name, description: 'Nice', instructions: [`Cook ${foods}.`, 'Serve it.', 'Eat it.'] };
+      return kitchen.recipe(usual);
+    }
     if (/"menu"/.test(prompt)) return { menu: EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list };
     if (/"swaps"/.test(prompt)) return { swaps: typeof kitchen.swaps === 'function' ? kitchen.swaps(prompt) : kitchen.swaps };
     return kitchen.cook(prompt);

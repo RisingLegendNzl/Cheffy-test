@@ -70,6 +70,7 @@ THE FOODS
 - Use only the foods on the list for the day. There's nothing else in the kitchen. "key" is the food's name exactly as it's on the list.
 - 3 to 7 items in a main meal, 2 to 4 in a snack. A food can be in more than one meal, but only once in each.
 - Leave out water, ice, salt and pepper.
+- "name": names only foods that are among the meal's own items. A dish they chose can have a food in its name that isn't on the list, because it was left out of the shop. Give that dish another name.
 
 THE AMOUNTS
 - The amounts on the list are for the whole day, and come to the day's targets. Share them out over the meals so that about all of each food is used.
@@ -82,14 +83,15 @@ Answer with one line of JSON and nothing else:
 
 const CHEF = `You are an expert chef who writes short, clear recipes for home cooks.
 
-- "description": one appetising sentence about the dish.
+- "name": the name you're given. When you're told it doesn't fit, a short new one that names only foods on the ingredient list.
+- "description": one appetising sentence about the dish. Mention only foods on the ingredient list.
 - "instructions": 4 to 7 steps in cooking order, each one or two short sentences.
-- Use only the ingredients listed, in the amounts listed. Salt, pepper and water can be added freely.
+- Use every ingredient on the list in the steps, by its name, and nothing that isn't on it, not even as an option. Use the amounts listed. Salt, pepper and water can be added freely.
 - Meat, poultry, fish or eggs: say how to tell they're cooked through, with the safe internal temperature for meat and poultry. Leave this out when there are none.
 - Fresh fruit or vegetables: say to wash them.
 
 Answer with one line of JSON and nothing else:
-{"description":"...","instructions":["...","..."]}`;
+{"name":"...","description":"...","instructions":["...","..."]}`;
 
 const payload = (system, question, temperature) => ({
   contents: [{ parts: [{ text: question }] }],
@@ -191,8 +193,10 @@ function describeItem({ key, qty_value: amount, qty_unit: unit }) {
   return key.toLowerCase().includes(one) ? `${amount} ${many(key)}` : `${amount} ${many(one)} of ${key}`;
 }
 
-function recipePrompt(meal) {
-  return payload(CHEF, `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
+/** missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js */
+function recipePrompt(meal, missing = []) {
+  const rename = missing.length > 0 ? `\nThat name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one.` : '';
+  return payload(CHEF, `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
 }
 
 module.exports = { weekPrompt, swapPrompt, mealPlanPrompt, recipePrompt, mealsFor, seasonOn, describeItem };
