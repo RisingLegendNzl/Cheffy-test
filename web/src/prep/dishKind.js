@@ -51,7 +51,8 @@ const LOOKS = [
   [/\b(jalape[nñ]os?|(red |green |fresh |birds? ?eye )?chill?i(es)?)\b(?! (powder|flakes|con))/, 'chilli'],
   [/\bred\b.*\b(capsicum|pepper)\b(?! flakes)/, 'red-capsicum'], [/\b(yellow|orange)\b.*\b(capsicum|pepper)\b/, 'yellow-capsicum'], [/\bgreen\b.*\b(capsicum|pepper)\b/, 'green-capsicum'],
 
-  // Meat, cheese and nuts
+  // Meat, egg, cheese and nuts
+  [/\begg ?whites?\b/, 'egg-white'],
   [/\b(sliced|shaved|deli|smoked)\b.*\b(turkey|chicken)\b|\bturkey\b(?!.*(mince|ground|burger|patt))/, 'turkey'], [/\b(ham|prosciutto|pastrami)\b/, 'ham'],
   [/\b(salami|pepperoni|chorizo)\b/, 'salami'], [/\b(sausages?|bratwurst|frankfurts?|kransky|hot ?dogs?)\b/, 'sausage'], [/\bmeat ?balls?\b/, 'meatballs'], [/\blamb\b(?!.*mince)/, 'lamb'], [/\b(duck|goose)\b(?!.*(egg|fat))/, 'chicken'],
   [/\bhall?oumi\b/, 'halloumi'], [/\b(cream cheese|mascarpone|labneh)\b/, 'cream-cheese'], [/\bmixed nuts\b|\btrail mix\b/, ['almonds', 'cashews', 'walnuts']], [/\bpeanuts?\b(?! (butter|spread|oil))/, 'peanuts'], [/\bpistachios?\b/, 'pistachios'],
@@ -173,7 +174,7 @@ const has = (foods, ...keys) => foods.some((f) => keys.includes(f.key));
 const grams = (foods, test) => foods.filter(test).reduce((sum, f) => sum + f.grams, 0);
 const CREAMY = ['yogurt', 'cottage-cheese'], WHOLE_GRAIN = ['rice', 'brown-rice', 'quinoa', 'couscous'];
 const isNoodle = (f) => Boolean(f.strands && !f.pasta);
-const isMeat = (f) => Boolean(f.main || ['turkey', 'ham', 'bacon', 'mince', 'turkey-mince', 'meatballs', 'sausage', 'tuna', 'prawns', 'tofu', 'tempeh', 'eggs', 'halloumi', 'falafel', 'salami'].includes(f.key));
+const isMeat = (f) => Boolean(f.main || ['turkey', 'ham', 'bacon', 'mince', 'turkey-mince', 'meatballs', 'sausage', 'tuna', 'prawns', 'tofu', 'tempeh', 'eggs', 'egg-white', 'halloumi', 'falafel', 'salami'].includes(f.key));
 
 /** The kind that fits the ingredients, for names like "Bananas and rolled oats" or "Power Bowl". */
 function kindFromFoods(foods, text) {
@@ -196,7 +197,7 @@ function kindFromFoods(foods, text) {
     if (['puffed', 'cracker', 'ring'].includes(shape) || bread[0].key === 'crumpet') return 'toast';
     if (shape !== 'naan' && !(grain || has(foods, 'potato', 'sweet-potato'))) {
       if (/\bsandwich/.test(text)) return 'sandwich';
-      if (/\btoast/.test(text) || has(foods, 'eggs', 'avocado', 'baked-beans', 'chickpeas') || sweet) return 'toast';
+      if (/\btoast/.test(text) || has(foods, 'eggs', 'egg-white', 'avocado', 'baked-beans', 'chickpeas') || sweet) return 'toast';
       return meat ? 'sandwich' : 'toast';
     }
   }

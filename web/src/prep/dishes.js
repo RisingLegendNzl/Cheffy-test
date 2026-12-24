@@ -11,6 +11,9 @@ const CX = 60, CY = 45, TAU = Math.PI * 2;
 
 const turnOf = (r, food) => { const most = food.turn ?? 180; return (r() * 2 - 1) * most; };
 const put = (r, food, x, y, i = 0, scale = 1) => at(x, y, turnOf(r, food), scale, food.draw(r, i));
+const isEgg = (f) => ['eggs', 'half-egg', 'curds', 'egg-white'].includes(f.key);
+/** Made with the whites alone, so it stays white. */
+const onlyWhites = (foods) => foods.some((f) => f.key === 'egg-white') && !foods.some((f) => isEgg(f) && f.key !== 'egg-white');
 const pieceFoods = (foods) => foods.filter((f) => f.draw && !f.is);
 const inCircle = (cx, cy, radius) => ({ x: cx - radius, y: cy - radius, w: radius * 2, h: radius * 2, holds: (x, y, room) => Math.hypot(x - cx, y - cy) <= radius - room });
 const inOval = (cx, cy, rx, ry) => ({ x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2, holds: (x, y, room) => ((x - cx) / (rx - room)) ** 2 + ((y - cy) / (ry - room)) ** 2 <= 1 });
@@ -384,13 +387,14 @@ function layers({ r, foods }) {
 const HALF_MOON = 'M-37 1C-37 -20 -18 -30 3 -30C25 -30 37 -18 37 1C37 7 33 8.500 28 9.300Q0 13.500 -28 9.300C-33 8.500 -37 7 -37 1Z';
 
 function omelette({ r, foods, look }) {
-  const fill = pieceFoods(foods).filter((f) => !['eggs', 'half-egg', 'curds'].includes(f.key)), bread = foods.find((f) => f.is === 'bread'), greens = fill.filter((f) => f.leafy);
+  const [egg, light, under0, brown, edge] = onlyWhites(foods) ? ['#fbf6e6', '#ffffff', '#fffdf6', '#d9b98a', '#c9b48a'] : ['#fbcf4d', '#fee79a', '#fde48c', '#d98f1e', '#c98518'];
+  const fill = pieceFoods(foods).filter((f) => !isEgg(f)), bread = foods.find((f) => f.is === 'bread'), greens = fill.filter((f) => f.leafy);
   const all = [...fill, ...foods.filter((f) => f.key === 'cottage-cheese' || f.key === 'cream-cheese')], y = bread ? 52 : 50;
   let food = bread ? at(38, 17, -24, 0.95, corner(bread)) + at(58, 13, 8, 0.95, corner(bread)) : '';
-  const under = path(HALF_MOON, darker('#d99a1c', 0.12), 'transform="translate(0 9.500) scale(.980)"') + path(HALF_MOON, '#fde48c', 'transform="translate(0 8.500) scale(.970)"');
+  const under = path(HALF_MOON, edge, 'transform="translate(0 9.500) scale(.980)"') + path(HALF_MOON, under0, 'transform="translate(0 8.500) scale(.970)"');
   const along = all.length ? scatter(r, all, { x: -34, y: 0, w: 68, h: 17, holds: (x, py, room) => Math.abs(x) <= 34 - room * 0.5 && Math.abs(py - (13 - (x / 34) ** 2 * 6)) <= 4.6 }, { gap: 0.7, max: 26, scale: 0.98 }) : '';
-  const top = path(HALF_MOON, '#c98518', 'transform="translate(0 1.400)"') + path(HALF_MOON, '#fbcf4d') + path('M-32 0C-32 -17 -16 -26 2 -26C12 -26 20 -23 26 -17C14 -22 -4 -21 -14 -14C-22 -9 -27 -4 -32 0Z', '#fee79a')
-    + [[-16, -8, 6, 3], [7, -17, 7, 3], [21, -5, 6, 3], [-2, -2, 5, 2.2], [-25, 0, 3.4, 1.8], [30, 2, 2.6, 1.4]].map(([x, py, a, b]) => oval(x, py, a, b, '#d98f1e', 'opacity=".620"')).join('') + line('M-34 7Q-31 9 -28 9.300Q0 13.500 28 9.300Q31 9 34 7', '#c98518', 1.4);
+  const top = path(HALF_MOON, edge, 'transform="translate(0 1.400)"') + path(HALF_MOON, egg) + path('M-32 0C-32 -17 -16 -26 2 -26C12 -26 20 -23 26 -17C14 -22 -4 -21 -14 -14C-22 -9 -27 -4 -32 0Z', light)
+    + [[-16, -8, 6, 3], [7, -17, 7, 3], [21, -5, 6, 3], [-2, -2, 5, 2.2], [-25, 0, 3.4, 1.8], [30, 2, 2.6, 1.4]].map(([x, py, a, b]) => oval(x, py, a, b, brown, 'opacity=".620"')).join('') + line('M-34 7Q-31 9 -28 9.300Q0 13.500 28 9.300Q31 9 34 7', edge, 1.4);
   const onTop = scatter(r, all.filter((f) => f.r < 6 || f.cheese).slice(0, 3), inOval(0, -10, 24, 9), { gap: 1.7, max: 5, scale: 0.8 }) + sprinkle(r, foods, inOval(0, -8, 27, 11), 0.95) + drizzle(foods, 0, -8, 16, 6, 0);
   food += at(CX, y, -4, 1, under + along + top + onTop);
   if (greens.length && !bread) food += scatter(r, greens, inOval(60, 13, 26, 7), { gap: 0.6, max: 8 });
@@ -399,14 +403,15 @@ function omelette({ r, foods, look }) {
 
 /** Eggs set in a pan with everything in them. */
 function frittata({ r, foods }) {
-  const fill = pieceFoods(foods).filter((f) => !['eggs', 'half-egg', 'curds'].includes(f.key)), zone = inCircle(54, CY, 34);
-  return [pan(), circ(54, CY, 35.6, '#c07f1a') + circ(54, CY - 0.4, 34.4, '#fbd25a') + Array.from({ length: 10 }, () => { const a = r() * TAU, far = r() * 30; return oval(54 + Math.cos(a) * far, CY + Math.sin(a) * far, 3 + r() * 4, 2 + r() * 2, r() < 0.5 ? '#fde79c' : '#e0a02c', 'opacity=".700"'); }).join('')
+  const [egg, light, brown, edge] = onlyWhites(foods) ? ['#fbf6e6', '#ffffff', '#dcc08f', '#c9b48a'] : ['#fbd25a', '#fde79c', '#e0a02c', '#c07f1a'];
+  const fill = pieceFoods(foods).filter((f) => !isEgg(f)), zone = inCircle(54, CY, 34);
+  return [pan(), circ(54, CY, 35.6, edge) + circ(54, CY - 0.4, 34.4, egg) + Array.from({ length: 10 }, () => { const a = r() * TAU, far = r() * 30; return oval(54 + Math.cos(a) * far, CY + Math.sin(a) * far, 3 + r() * 4, 2 + r() * 2, r() < 0.5 ? light : brown, 'opacity=".700"'); }).join('')
     + scatter(r, [...fill, ...foods.filter((f) => f.key === 'cottage-cheese')], zone, { gap: 0.98, max: 26 }) + sprinkle(r, foods, zone)];
 }
 
 function shakshuka({ r, foods }) {
   const colour = blend(foods.filter((f) => f.is === 'wet' || ['tomato', 'capsicum', 'red-capsicum'].includes(f.key))) || '#cf3b26', zone = inCircle(54, CY, 34), placed = [];
-  const eggs = foods.find((f) => ['eggs', 'half-egg', 'curds'].includes(f.key)), count = Math.min(Math.max(eggs?.count || 2, 1), 4);
+  const eggs = foods.find(isEgg), count = Math.min(Math.max(eggs?.count || 2, 1), 4);
   let on = '';
   for (let i = 0; i < count; i++) { const a = -0.6 + (i / count) * TAU, far = count > 1 ? 17 : 0, x = 54 + Math.cos(a) * far, y = CY + Math.sin(a) * far; placed.push({ x, y, room: 9.5 }); on += put(r, { ...ART.eggs }, x, y, i, 1.15); }
   const rest = pieceFoods(foods).filter((f) => f !== eggs);
@@ -414,7 +419,7 @@ function shakshuka({ r, foods }) {
 }
 
 function scramble({ r, foods, look }) {
-  const bread = foods.find((f) => f.is === 'bread'), fill = pieceFoods(foods).filter((f) => !['eggs', 'half-egg', 'curds'].includes(f.key)), soft = { ...(foods.some((f) => f.key === 'tofu') && !foods.some((f) => /egg|curds/.test(f.key)) ? ART.tofu : ART.curds), key: 'curds', grams: 180 };
+  const bread = foods.find((f) => f.is === 'bread'), fill = pieceFoods(foods).filter((f) => !isEgg(f)), soft = { ...(foods.some((f) => f.key === 'tofu') && !foods.some(isEgg) ? ART.tofu : onlyWhites(foods) ? ART['egg-white'] : ART.curds), key: 'curds', grams: 180 };
   const cy = bread ? 54 : 47, zone = inOval(CX, cy, 34, bread ? 25 : 28);
   let food = bread ? Array.from({ length: Math.min(3, Math.max(2, slicesOf(bread))) }, (_, i) => at(34 + i * 24, 20 - (i === 1 ? 3 : 0), -22 + i * 20, 1.05, corner(bread))).join('') : '';
   food += scatter(r, [soft], zone, { gap: 0.6, max: 60, scale: 1.12 }) + scatter(r, fill, zone, { gap: 1.05, max: 18, scale: 0.95 }) + sprinkle(r, foods, zone);
@@ -645,7 +650,7 @@ function pizza({ r, foods }) {
 }
 
 function pancakes({ r, foods, look }) {
-  const cakes = breadOf(foods, 'pancakes'), top = pieceFoods(foods).filter((f) => !['eggs', 'half-egg', 'curds'].includes(f.key)), savoury = foods.some((f) => f.main || ['peas', 'corn', 'zucchini', 'salmon'].includes(f.key)), syrup = foods.find((f) => f.is === 'drizzle') || foods.find((f) => f.key === 'jam'), scoop = foods.find((f) => f.is === 'cream' && !f.faint && f !== syrup);
+  const cakes = breadOf(foods, 'pancakes'), top = pieceFoods(foods).filter((f) => !isEgg(f)), savoury = foods.some((f) => f.main || ['peas', 'corn', 'zucchini', 'salmon'].includes(f.key)), syrup = foods.find((f) => f.is === 'drizzle') || foods.find((f) => f.key === 'jam'), scoop = foods.find((f) => f.is === 'cream' && !f.faint && f !== syrup);
   const [c, crust] = foods.some((f) => ['cocoa', 'choc-powder'].includes(f.key)) ? ['#a9744a', '#5f3a1c'] : cakes.c, count = 4;
   let food = '';
   for (let i = 0; i < count; i++) {
@@ -677,7 +682,7 @@ function sushi({ r, foods, look }) {
 
 /** Balls, bars and muffins, with bits of what's in them. */
 function baked({ r, foods, look }, shape) {
-  const colour = blend(foods.filter((f) => f.tint && (!f.fruit || ['banana', 'dates'].includes(f.key)) && !['yogurt', 'milk', 'cottage-cheese'].includes(f.key)), [['#d9a866', 160]]), dark = darker(colour, 0.35), bits = foods.filter((f) => f.draw && !f.faint && !f.fine && f.key !== 'eggs' && f.is !== 'cream' && f.key !== 'curds' && f.key !== 'half-egg'), flakes = foods.some((f) => f.key === 'oats') ? [{ ...ART['oat-flakes'], key: 'oat-flakes', grams: 40 }] : [];
+  const colour = blend(foods.filter((f) => f.tint && (!f.fruit || ['banana', 'dates'].includes(f.key)) && !['yogurt', 'milk', 'cottage-cheese'].includes(f.key)), [['#d9a866', 160]]), dark = darker(colour, 0.35), bits = foods.filter((f) => f.draw && !f.faint && !f.fine && !isEgg(f) && f.is !== 'cream'), flakes = foods.some((f) => f.key === 'oats') ? [{ ...ART['oat-flakes'], key: 'oat-flakes', grams: 40 }] : [];
   const all = [...bits, ...flakes], specks = foods.filter((f) => f.fine);
   if (shape === 'bites') {
     const ball = () => circ(0, 1.2, 13.6, dark) + circ(0, 0, 13, colour) + scatter(r, all, inCircle(0, 0, 12), { gap: 1.05, max: 9, scale: 0.55 }) + sprinkle(r, specks, inCircle(0, 0, 11), 0.8) + line('M-7.500 -4.500A9 9 0 0 1 -1 -9', '#ffffff', 2, 'stroke-opacity=".400"');

@@ -107,7 +107,7 @@ const fried = (r, i) => path('M-8.4 1C-9.4 -5 -4 -8.6 .6 -7.6C5.6 -8.8 9.6 -4 8.
 
 const halfEgg = () => oval(0, 0.8, 5.4, 6.5, '#c9bfa2') + oval(0, 0, 5.3, 6.4, '#fffdf6') + circ(0, 0.8, 3.2, '#e59a14') + circ(-0.2, 0.5, 2.6, '#fbc02f') + glint('M-3.4 -1.6A4.6 4.6 0 0 1 -1 -4.8', 0.8, 0.9);
 
-const curd = (r, i) => path('M-6 1.4C-7.4 -2.4 -3.4 -4.8 -1.2 -3.6C.6 -6.2 5.2 -4.8 5 -1.8C7.6 0 5.8 4.2 2.6 3.6C.6 5.8 -5 5 -6 1.4Z', '#d99a1c', 'transform="translate(0 1)"') + path('M-6 1.4C-7.4 -2.4 -3.4 -4.8 -1.2 -3.6C.6 -6.2 5.2 -4.8 5 -1.8C7.6 0 5.8 4.2 2.6 3.6C.6 5.8 -5 5 -6 1.4Z', pick(['#fcd55c', '#f9c93f', '#fde07e'], i)) + line('M-3 .6q1.6 -2 3.4 -.4M1 1.6q1.6 -1.2 2.8 -.2', '#e6ab28', 0.9);
+const curd = (colours, edge, mark) => (r, i) => path('M-6 1.4C-7.4 -2.4 -3.4 -4.8 -1.2 -3.6C.6 -6.2 5.2 -4.8 5 -1.8C7.6 0 5.8 4.2 2.6 3.6C.6 5.8 -5 5 -6 1.4Z', edge, 'transform="translate(0 1)"') + path('M-6 1.4C-7.4 -2.4 -3.4 -4.8 -1.2 -3.6C.6 -6.2 5.2 -4.8 5 -1.8C7.6 0 5.8 4.2 2.6 3.6C.6 5.8 -5 5 -6 1.4Z', pick(colours, i)) + line('M-3 .6q1.6 -2 3.4 -.4M1 1.6q1.6 -1.2 2.8 -.2', mark, 0.9);
 
 const prawn = () => { const arc = 'M-2.2 -5.6A5.8 5.8 0 1 1 -4.2 3.8'; return line(arc, '#d9603c', 5) + line(arc, '#f79a76', 3.7) + line('M2.6 -2.6L5.2 -5.4M3.6 .4L7 .6M2 3L3.8 5.8M-1 -3.6L-.6 -7', '#fdd8c6', 1) + path('M-3.6 3.6L-7.6 1.6L-6.4 5.4L-8 7.6L-3.8 5.8Z', '#e4572e'); };
 
@@ -197,7 +197,8 @@ const F = {
   falafel: { r: 6.2, c: ['#a9773c', '#5f3d17'], draw: ball(6, ['#b07f42', '#9c6c34'], '#5f3d17'), layer: 'patty' },
   eggs: { r: 8.6, c: ['#fbc02f', '#d99a1c'], draw: fried, layer: 'egg', tint: ['#f6cf6a', 0.6] },
   'half-egg': { r: 6.4, c: ['#fbc02f', '#d99a1c'], draw: halfEgg, turn: 40, layer: 'egg' },
-  curds: { r: 6, c: ['#fcd55c', '#d99a1c'], draw: curd, layer: 'mash' },
+  curds: { r: 6, c: ['#fcd55c', '#d99a1c'], draw: curd(['#fcd55c', '#f9c93f', '#fde07e'], '#d99a1c', '#e6ab28'), layer: 'mash' },
+  'egg-white': { r: 6, c: ['#fffdf6', '#cfc6ad'], draw: curd(['#fffdf6', '#fbf7ea', '#ffffff'], '#cbc1a6', '#ddd5be'), layer: 'mash' },
 
   // Beans and peas
   chickpeas: { r: 3.8, c: ['#ecd098', '#b98d48'], draw: ball(3.7, ['#ecd098', '#e4c385'], '#b98d48', chickpea), layer: 'mash', tint: ['#e0c088', 0.5] },
