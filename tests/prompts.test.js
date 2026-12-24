@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { weekPrompt, mealPlanPrompt, swapPrompt, seasonOn } = require('../utils/plan-prompts');
 const { CHOICES, shopSizeFor } = require('../utils/budget');
+const { buildLLMRequest } = require('../utils/llm-provider');
 
 const textOf = ({ contents, systemInstruction }) => ({ asked: contents[0].parts[0].text, rules: systemInstruction.parts[0].text });
 const form = { store: 'Coles', eatingOccasions: '4', costPriority: 'Extreme Budget', mealVariety: 'Low Repetition', cuisine: 'Japanese for 2 days, then Italian', age: 24, gender: 'male', height: 186, weight: 71, goal: 'bulk_lean' };
@@ -53,6 +54,14 @@ test('the menu says what each dish is made of, and has a few to spare', () => {
   assert.match(rules, /"made_of"/); assert.match(rules, /"spares"/); assert.match(rules, /"foods":\[.*"spares":\[/s);
   assert.match(asked, /Spares: 3 /);
   for (const [days, spares] of [[1, 1], [3, 2], [7, 4]]) assert.equal(shopSizeFor('Best Value', { variety: 'Balanced Variety', days }).spares, spares);
+});
+test('the longest list there can be isn\'t cut off, with the thinking for it', () => {
+  // A week with five meals a day, about four characters a token
+  const dish = { dish: 'Lemon Oregano Chicken with Roast Potatoes', made_of: ['chicken thigh fillets', 'potatoes', 'broccoli', 'greek yoghurt'], taste: ['garlic', 'lemon', 'dried oregano', 'smoked paprika', 'fresh parsley'] }, { wished, mostFlavours, spares } = shopSizeFor('Quality Focus', { variety: 'Low Repetition', days: 7, levels: { Breakfast: 'advanced', Lunch: 'advanced', Dinner: 'advanced' } });
+  const answer = JSON.stringify({ menu: Array(7).fill(Array(5).fill(dish)), foods: Array(wished + mostFlavours).fill({ key: 'chicken thigh fillets', role: 'protein', amount: 900, days: [1, 2, 4, 6], pack: 1200, price: 17 }), spares: Array(spares).fill({ meal: 'Dinner', ...dish }) });
+  const { body } = buildLLMRequest('gpt-5.1', weekPrompt({ days: 7, formData: form, targets }), { agentType: 'weekPlan' }), { max_completion_tokens: most, reasoning_effort: thinking } = JSON.parse(body);
+  assert.ok(most >= 2 * answer.length / 4, `${most} tokens for an answer of ${Math.round(answer.length / 4)}`);
+  assert.equal(thinking, 'low');
 });
 test('it hears which foods go well together, by the amounts of the day', () => {
   const good = [{ key: 'canned chickpeas', role: 'protein', amount: 160, unit: 'g', good: ['plant iron'] }, { key: 'red capsicum', role: 'veg', amount: 90, unit: 'g', good: ['vitamin C', 'vitamin A'] }, ...foods];

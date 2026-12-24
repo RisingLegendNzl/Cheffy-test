@@ -287,7 +287,7 @@ async function writeList({ days, formData, targets, size, limits, focus, ideas, 
     const meals = mealsFor(parseInt(formData.eatingOccasions, 10)).length, tidy = (answer) => tidyWeek(answer, { days, meals, pantry: formData.pantry, cuisine: formData.cuisine, limits });
     let short = null; // a list that's too short, better than none if that's all there is
     const answer = await askAI({
-        models, payload: weekPrompt({ days, formData, targets, ideas }), task: 'mealPlan', label: 'Shopping list', log, ...LIST_AI,
+        models, payload: weekPrompt({ days, formData, targets, ideas }), task: 'weekPlan', label: 'Shopping list', log, ...LIST_AI,
         check: (reply) => {
             const { foods } = tidy(reply), asked = notListed(foods, formData.cuisine, limits), missing = ['protein', 'carbs', 'veg'].filter(role => !foods.some(food => food.role === role));
             const flavours = foods.filter(({ role }) => role === 'flavour').length, main = foods.length - flavours;

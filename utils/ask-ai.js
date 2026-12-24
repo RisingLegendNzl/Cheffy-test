@@ -56,7 +56,7 @@ async function askModel(model, payload, { task, timeoutMs, signal, log, label })
  * @param {object} question
  * @param {string[]} question.models - The first is asked right away, the next once it fails or hasn't answered in backupAfterMs
  * @param {object} question.payload - In Gemini's shape, see utils/llm-provider.js
- * @param {string} question.task - 'mealPlan', 'chefRecipe' or 'chefDish': sets how long it may think and write
+ * @param {string} question.task - 'weekPlan', 'mealPlan', 'chefRecipe' or 'chefDish': sets how long it may think and write
  * @param {(answer: object) => void} question.check - Throws if the answer can't be used
  * @param {number} question.timeoutMs - The most any one model gets
  * @param {number} question.backupAfterMs

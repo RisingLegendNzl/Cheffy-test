@@ -57,6 +57,7 @@ const getGeminiApiUrl = (modelName) =>
 
 // The most a model may write. Thinking counts towards it, so there's room to spare.
 const DEFAULT_MAX_TOKENS = {
+    weekPlan:     16384, // the menu and the list for a week, which can be 4,000 by itself
     mealPlan:     8192,
     groceryQuery: 4096,
     chefRecipe:   2048,
@@ -69,6 +70,7 @@ const DEFAULT_MAX_TOKENS = {
 // and a quick
 // recipe none. One with a sauce, a side and an order to do them in is better for a little.
 const THINKING = {
+    weekPlan:     'low',
     mealPlan:     'low',
     groceryQuery: 'medium',
     chefRecipe:   'none',
