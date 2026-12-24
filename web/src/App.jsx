@@ -403,6 +403,9 @@ const App = () => {
                     handleGeneratePlan={logic.handleGeneratePlan}
                     // handleLoadProfile/SaveProfile removed as UI triggers for them are gone
                     handleReadLabel={logic.handleReadLabel}
+                    loadSwaps={logic.loadSwaps}
+                    makeSwap={logic.makeSwap}
+                    handlePutBack={logic.handlePutBack}
                     handleSubstituteSelection={logic.handleSubstituteSelection}
                     handleQuantityChange={logic.handleQuantityChange}
 handleDownloadMatchTraceReport={logic.handleDownloadMatchTraceReport || (() => {})}

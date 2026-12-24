@@ -19,7 +19,7 @@
 // ── Key constants ──────────────────────────────────────────────────────────
 const KEYS = {
     PLAN_DATA:    'cheffy:cache:plan_data',
-    PLAN_META:    'cheffy:cache:plan_meta',     // { savedAt, planId, planName }
+    PLAN_META:    'cheffy:cache:plan_meta',     // { savedAt, planId, planName, changedAt, isEdited }
     LOGS:         'cheffy:cache:logs',
     RUN_ID:       'cheffy:cache:run_id',
     RUN_STATE:    'cheffy:cache:run_state',      // 'generating' | 'polling' | null
@@ -123,7 +123,7 @@ function removeStorage(storage, key) {
  * @param {Array}  planData.uniqueIngredients
  * @param {object} [planData.formData]
  * @param {object} [planData.nutritionalTargets]
- * @param {object} [meta]  - Optional { planId, planName }
+ * @param {object} [meta]  - Optional { planId, planName, changedAt: when it was changed last, as far as the account knows }
  * @returns {boolean} true on success
  */
 export function cachePlan(planData, meta = {}) {
@@ -157,6 +157,7 @@ export function cachePlan(planData, meta = {}) {
         savedAt: new Date().toISOString(),
         planId: meta.planId || null,
         planName: meta.planName || null,
+        changedAt: meta.changedAt || null,
     };
     writeStorage(localStorage, KEYS.PLAN_META, metaObj);
 
@@ -174,10 +175,21 @@ export function keepChanges({ mealPlan, results, uniqueIngredients, budget = nul
     return writeStorage(localStorage, KEYS.PLAN_DATA, { mealPlan, results, uniqueIngredients, budget, about });
 }
 
-/** The user picked another product or amount. A saved plan in the account doesn't have that, so it's only on this device. */
+/**
+ * The user changed something: a product, an amount or an ingredient. It's only on this device until markSent(). The time is always
+ * later than the one of the version it was made on, because another device's clock can be ahead of this one's.
+ */
 export function markEdited() {
     const meta = getCachedMeta();
-    if (meta && !meta.isEdited) writeStorage(localStorage, KEYS.PLAN_META, { ...meta, isEdited: true });
+    if (!meta) return;
+    const at = Math.max(Date.now(), (Date.parse(meta.changedAt || '') || 0) + 1);
+    writeStorage(localStorage, KEYS.PLAN_META, { ...meta, isEdited: true, changedAt: new Date(at).toISOString() });
+}
+
+/** The account has the plan as it was changed at that time. */
+export function markSent(planId, changedAt) {
+    const meta = getCachedMeta();
+    if (meta?.planId === planId && meta.changedAt === changedAt) writeStorage(localStorage, KEYS.PLAN_META, { ...meta, isEdited: false });
 }
 
 export const isEditedHere = () => Boolean(getCachedMeta()?.isEdited);
@@ -185,7 +197,7 @@ export const isEditedHere = () => Boolean(getCachedMeta()?.isEdited);
 /** What to ask before the plan is taken off this device. */
 export function clearQuestion({ isSaved, isEdited = false }) {
     const lost = !isSaved ? "The plan on screen isn't saved to your account, so it will be gone for good."
-        : isEdited ? 'The products or amounts you changed in this plan are only on this device, so those changes will be gone. The plan stays in your account the way you saved it.'
+        : isEdited ? "The last things you changed in this plan are only on this device, because your account couldn't be reached. Those changes will be gone, and the plan stays in your account the way it was."
             : 'Your saved plans and profile stay in your account.';
     return `Take the plan and your answers off this device? ${lost}`;
 }

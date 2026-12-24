@@ -5,18 +5,22 @@
 // - The plan on screen is kept in localStorage (services/localPlanCache.js) and is back as soon as the app opens.
 // - A plan that's saved is kept on the device first (services/keptPlans.js), then goes to the account in the background.
 //   When that doesn't work out, or Cheffy is closed before it's done, it's sent again on the next visit.
-// - A plan that was saved or opened on this device before opens from there. Others are downloaded once.
+// - A plan that was saved or opened on this device before opens from there. Others are downloaded once, and again when they were
+//   changed on another device.
+// - What's changed in a saved plan (a product, an amount, an ingredient) goes to the account a moment later.
 // - The list (services/planPersistence.js) has names, dates and which plan is open, not the plans themselves.
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import * as planService from '../services/planPersistence';
-import { cachePlan, getCachedPlan, getCachedMeta, clearCachedPlan, markCleared, clearAll as clearLocalCache } from '../services/localPlanCache';
-import { keepPlan, keptPlan, dropPlan, dropAllPlans, waitingPlans, setWaiting, doneWaiting, setDeleting, doneDeleting, unfinishedDeletes } from '../services/keptPlans';
+import { cachePlan, getCachedPlan, getCachedMeta, clearCachedPlan, markCleared, markSent, clearAll as clearLocalCache } from '../services/localPlanCache';
+import { keepPlan, keptPlan, dropPlan, dropAllPlans, waitingPlans, setWaiting, doneWaiting, setDeleting, doneDeleting, unfinishedDeletes, setUnsent, doneSending, unsentPlans } from '../services/keptPlans';
+import { versionToUse } from '../helpers/planChanges';
 import { pendingNames } from '../helpers/planNames';
 import { withPlanForm } from '../helpers/setupForm';
 
 const SIGN_OUT_WAIT_MS = 8000;
+const CHANGES_WAIT_MS = 2000; // a few taps in a row go to the account together
 
 const newestFirst = (plans) => [...plans].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 const idsOfOpen = (plans) => plans.filter((plan) => plan.isActive).map((plan) => plan.planId);
@@ -73,6 +77,9 @@ const usePlanPersistence = ({
     const deleting = useRef(new Set()); // on their way out of the account, and off the screen already
     const [renaming] = useState(pendingNames); // the ones that are on their way to the account
     const latest = useRef({});          // for "Try again", which can be pressed much later
+    const changed = useRef(null);       // { planId, plan }: what still has to go to the account
+    const changeTimer = useRef(null);
+    const saidNotSent = useRef(false);  // once is enough
     const startedFor = useRef(null);
 
     const say = useCallback((...message) => { if (showToast) showToast(...message); }, [showToast]);
@@ -192,11 +199,79 @@ const usePlanPersistence = ({
         }
     }, [userId, sendPlan]);
 
+    // ── Changes to a saved plan ────────────────────────────────────────
+    /** Sends a changed plan to the account. It's on the shelf here until that has worked. */
+    const sendChanges = useCallback(async (planId, plan) => {
+        await Promise.allSettled([...sending.current]); // the plan itself can still be on its way
+        if (waitingPlans(userId).some((one) => one.planId === planId)) return; // that didn't work, and next time it goes with its changes
+        const job = planService.updatePlan({ userId, db, planId, plan });
+        sending.current.add(job);
+        try {
+            await job;
+            changes.current += 1; // a list that was asked for before this can still have the old time
+            doneSending(userId, planId);
+            markSent(planId, plan.changedAt);
+            setSavedPlans((prev) => prev.map((one) => (one.planId === planId ? { ...one, changedAt: plan.changedAt } : one)));
+            note('Your changes are in your account');
+        } catch (error) {
+            if (error.code === 'not-found') { doneSending(userId, planId); return; } // it was deleted on another device
+            console.error('[PLANS] Changes not saved:', error);
+            note(`Your changes couldn't be saved to your account: ${error.message}`, null, 'WARN');
+            if (!saidNotSent.current && now.current.userId === userId) say("Your change is on this device, but it couldn't be saved to your account yet. Cheffy tries again.", 'warning', 7000);
+            saidNotSent.current = true;
+        } finally {
+            sending.current.delete(job);
+        }
+    }, [userId, db, note, say]);
+
+    /** Sends what was changed last, without waiting for more. */
+    const flushChanges = useCallback(async () => {
+        clearTimeout(changeTimer.current);
+        const { planId, plan } = changed.current || {};
+        changed.current = null;
+        if (!planId || !userId || !db) return;
+        setUnsent(userId, planId);
+        const shelved = await keptPlan(userId, planId);
+        if (shelved) await keepPlan(userId, { ...shelved, ...JSON.parse(JSON.stringify(plan)) });
+        await sendChanges(planId, plan);
+    }, [userId, db, sendChanges]);
+
+    /** Called with the plan on screen after something in it was changed. One that was never saved has nothing in the account to change. */
+    const planChanged = useCallback((plan) => {
+        const { planId, isEdited, changedAt } = getCachedMeta() || {};
+        if (!planId || !isEdited) return;
+        changed.current = { planId, plan: { ...plan, changedAt } };
+        clearTimeout(changeTimer.current);
+        changeTimer.current = setTimeout(flushChanges, CHANGES_WAIT_MS);
+    }, [flushChanges]);
+
+    /** Changes that didn't make it to the account before, unless the plan was changed on another device after that. */
+    const sendUnsent = useCallback(async (plans) => { // plans: the account's list
+        const { planId: openHere, isEdited } = getCachedMeta() || {};
+        for (const planId of new Set([...(openHere && isEdited ? [openHere] : []), ...unsentPlans(userId)])) {
+            const inList = plans.find((one) => one.planId === planId), { meta, formData: _, nutritionalTargets: __, ...cached } = planId === openHere && isEdited ? getCachedPlan() || {} : {};
+            const plan = cached.mealPlan ? { ...cached, changedAt: meta.changedAt } : await keptPlan(userId, planId);
+            if (!plan || !inList || versionToUse({ here: plan.changedAt, account: inList.changedAt }) !== 'here') { doneSending(userId, planId); continue; }
+            changed.current = { planId, plan };
+            await flushChanges();
+        }
+    }, [userId, flushChanges]);
+
+    useEffect(() => {
+        const again = async () => {
+            if (!userId || !db || !(getCachedMeta()?.isEdited || unsentPlans(userId).length > 0)) return;
+            const plans = await latest.current.listPlans(); // for what other devices did in the meantime
+            if (plans) sendUnsent(plans);
+        };
+        window.addEventListener('online', again);
+        return () => window.removeEventListener('online', again);
+    }, [userId, db, sendUnsent]);
+
     /** Waits for saves that are on their way, before signing out. */
     const finishSaving = useCallback(async () => {
-        if (sending.current.size === 0) return;
-        await Promise.race([Promise.allSettled([...sending.current]), new Promise((resolve) => setTimeout(resolve, SIGN_OUT_WAIT_MS))]);
-    }, []);
+        const last = flushChanges();
+        await Promise.race([last.then(() => Promise.allSettled([...sending.current])), new Promise((resolve) => setTimeout(resolve, SIGN_OUT_WAIT_MS))]);
+    }, [flushChanges]);
 
     // ── Opening ────────────────────────────────────────────────────────
     /** Puts a plan on screen. withForm: also fills in the setup form the way it was for this plan. */
@@ -213,12 +288,13 @@ const usePlanPersistence = ({
         if (recalculateTotalCost && plan.results) recalculateTotalCost(plan.results);
     }, [setSelectedDay, setMealPlan, setResults, setUniqueIngredients, setBudget, setAbout, setFormData, setNutritionalTargets, recalculateTotalCost]);
 
-    /** From this device, or else from the account. */
+    /** From this device, or else from the account: also when it was changed on another one since. */
     const fetchPlan = useCallback(async (planId) => {
-        const began = Date.now(), kept = await keptPlan(userId, planId);
+        const inList = now.current.savedPlans.find((one) => one.planId === planId);
+        const began = Date.now(), shelved = await keptPlan(userId, planId), kept = shelved && versionToUse({ here: shelved.changedAt, account: inList?.changedAt }) !== 'account' ? shelved : null;
         const plan = kept || await planService.loadPlan({ userId, db, planId });
         if (!kept) keepPlan(userId, plan);
-        const name = now.current.savedPlans.find((one) => one.planId === planId)?.name || plan.name;
+        const name = inList?.name || plan.name;
         note(`Opened "${name}" from ${kept ? 'this device' : 'your account'}`, began);
         return { ...plan, planId, name };
     }, [userId, db, note]);
@@ -235,9 +311,10 @@ const usePlanPersistence = ({
 
         setLoadingPlan(true);
         try {
+            if (changed.current) flushChanges(); // of the plan that's on screen until now
             const plan = await fetchPlan(planId);
             flushSync(() => showPlan(plan));
-            cachePlan(plan, { planId, planName: plan.name });
+            cachePlan(plan, { planId, planName: plan.name, changedAt: plan.changedAt });
 
             // The account hears which one is open afterwards
             const open = idsOfOpen(now.current.savedPlans);
@@ -255,7 +332,7 @@ const usePlanPersistence = ({
         } finally {
             setLoadingPlan(false);
         }
-    }, [userId, db, auth, say, note, fetchPlan, showPlan, changeList]);
+    }, [userId, db, auth, say, note, fetchPlan, showPlan, changeList, flushChanges]);
 
     // ── Deleting and renaming ──────────────────────────────────────────
     // Both are on screen straight away. The account hears it afterwards, and it's put back when that doesn't work.
@@ -277,6 +354,7 @@ const usePlanPersistence = ({
             await planService.deletePlan({ userId, db, planId });
             doneDeleting(userId, planId);
             doneWaiting(planId);
+            doneSending(userId, planId);
             dropPlan(userId, planId);
             if (getCachedMeta()?.planId === planId) clearCachedPlan();
             changes.current += 1; // a list that was asked for before this can still have it
@@ -358,11 +436,12 @@ const usePlanPersistence = ({
 
     /** Takes the plans off this device. The account keeps them, and one that's still on its way there stays until it arrives. */
     const clearDevice = useCallback(async () => {
+        await finishSaving();
         clearLocalCache();
         markCleared();
         setActivePlanId(null);
         await dropAllPlans();
-    }, []);
+    }, [finishSaving]);
 
     const setActivePlan = useCallback(async (planId) => {
         if (!userId || !db || !planId) return false;
@@ -408,12 +487,22 @@ const usePlanPersistence = ({
         (async () => {
             sendWaiting();
             const plans = await listPlans();
-            if (!plans || !isUntouched()) return;
+            if (!plans) return;
+            sendUnsent(plans);
+            if (!isUntouched()) return;
 
             const open = openPlanOf(plans);
             if (cached && open?.planId === here.planId) {
                 // The account may have missed that this one was opened
                 if (open && openInAccount(plans)?.planId !== here.planId) setActivePlan(here.planId);
+                if (!open || versionToUse({ here: here.changedAt, account: open.changedAt }) !== 'account') return;
+                // It was changed on another device since
+                const plan = await planService.loadPlan({ userId, db, planId: open.planId });
+                keepPlan(userId, plan);
+                if (!isUntouched()) return;
+                showPlan(plan, { withForm: false });
+                cachePlan(plan, { planId: plan.planId, planName: open.name, changedAt: plan.changedAt });
+                note(`"${open.name}" was changed on another device, so it's the newer one`);
                 return;
             }
             if (cached && !here.planId && !(open && isNewerThan(open, here))) return; // not saved yet, and the last thing that happened
@@ -423,7 +512,7 @@ const usePlanPersistence = ({
             const plan = await fetchPlan(open.planId);
             if (!isUntouched()) return;
             showPlan(plan, { withForm: false }); // the form has the latest from the profile
-            cachePlan(plan, { planId: plan.planId, planName: plan.name });
+            cachePlan(plan, { planId: plan.planId, planName: plan.name, changedAt: plan.changedAt });
         })().catch((error) => {
             console.error('[PLANS] The open plan couldn\'t be loaded:', error);
             note(`Your open plan couldn't be loaded: ${error.message}`, null, 'WARN');
@@ -445,6 +534,7 @@ const usePlanPersistence = ({
         setActivePlan,
         finishSaving,
         clearDevice,
+        planChanged,
     };
 };
 

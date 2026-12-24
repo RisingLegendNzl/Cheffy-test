@@ -296,6 +296,7 @@ button.ps-tab[aria-current] { background: var(--ps-on); color: var(--ps-on-ink);
 .ps-deal { padding: 2px 8px; border: 1.5px solid transparent; border-radius: 7px; background: var(--ps-red-wash); color: var(--ps-red-ink); font: 700 13px/17px var(--ps-body); }
 .ps-deal.is-open { border: 1.5px dashed currentColor; background: none; }
 .ps-deal.is-on { background: var(--ps-basil-wash); color: var(--ps-basil-ink); }
+.ps-deal.is-amber { background: var(--ps-amber-wash); color: var(--ps-amber-ink); }
 .ps-item-deals { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px 6px; margin-top: -3px; }
 .ps-till-deals { font-weight: 700; }
 
@@ -347,6 +348,27 @@ path.ps-tub-ghost[fill="none"] { fill: none; }
   font-size: 13px; line-height: 16px; font-weight: 700; text-align: center; color: var(--ps-shelf-ink); overflow-wrap: anywhere;
 }
 .ps-shelf-name.is-faint { color: var(--ps-shelf-soft); font-weight: 600; }
+
+button.ps-shelf-item { width: 100%; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+button.ps-shelf-item .ps-shelf-tub { transition: scale .12s var(--ps-ease); }
+button.ps-shelf-item:active .ps-shelf-tub { scale: .93; }
+button.ps-shelf-item:focus-visible { outline: 3px solid var(--ps-link); outline-offset: 2px; border-radius: 10px; }
+.ps-smallprint { margin: 0; font-size: 14px; line-height: 20px; color: var(--ps-muted); }
+.ps-swap-hint { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; font-weight: 600; }
+
+/* ── Swapping an ingredient ── */
+.ps-swap-does { margin: 0; font-size: 16px; line-height: 23px; }
+.ps-swap-top { display: flex; align-items: center; gap: 12px; }
+.ps-swap-top .ps-tub { flex: none; }
+.ps-swap-top .ps-product-name { margin-bottom: 6px; }
+.ps-swap-says { margin: 12px 0 8px; font-size: 15px; line-height: 21px; }
+.ps-swapped { display: flex; flex-direction: column; gap: 10px; }
+.ps-swapped .ps-note { margin: 0; }
+.ps-swapped-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.ps-swapped-row .ps-link-btn { flex: none; min-height: 44px; margin: -11px -8px -11px 0; color: inherit; }
+.ps-bones { display: flex; flex-direction: column; gap: 12px; }
+.ps-bones span { height: 15px; border-radius: 7px; background: var(--ps-chip); animation: ps-breathe 1.4s ease-in-out infinite; }
+.ps-bones .is-btn { height: 46px; margin-top: 4px; border-radius: 14px; }
 
 /* ── Navy enamel panels with cream windows ── */
 .ps-enamel {

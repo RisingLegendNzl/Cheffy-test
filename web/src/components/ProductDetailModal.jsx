@@ -74,6 +74,7 @@ const ProductDetailModal = ({
   onSelectSubstitute,
   onQuantityChange,
   onReadLabel,
+  onSwap,
 }) => {
   const [showAlternatives, setShowAlternatives] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState({}); // of the other products, by their link
@@ -95,6 +96,8 @@ const ProductDetailModal = ({
     <ProductNutrition key={product?.url} product={product} picked={product?.url === currentSelection?.url} facts={result?.facts} food={result?.originalIngredient || ingredientKey} store={result?.store || storeName} state={labelState[product?.url]} onRead={() => onReadLabel?.(normalizedKey, product)} />
   );
 
+  const swap = onSwap && <button type="button" className="ps-btn is-plain is-wide" onClick={onSwap}><Icon name="swap" size={18} strokeWidth={2.6} />Swap for something else</button>;
+
   return (
     <Sheet label={name} onClose={onClose} zIndex={MODAL_Z} title={<h2 className="ps-sheet-title">Product details</h2>}>
       <div className="ps-screen">
@@ -103,9 +106,12 @@ const ProductDetailModal = ({
           <TapeName as="h3" name={name} size={22} smallSize={18} />
         </div>
 
+        {result?.insteadOf && <p className="ps-note">Instead of {result.insteadOf}, which {storeName} didn't have.</p>}
+
         {isFailed ? (
           <>
-            <p className="ps-note is-bad">We couldn't find this at the store you chose. You may need to pick it up somewhere else.</p>
+            <p className="ps-note is-bad">We couldn't find this at the store you chose. You may need to pick it up somewhere else{swap ? ', or swap it' : ''}.</p>
+            {swap}
             {result.facts && nutrition(null)}
           </>
         ) : (
@@ -125,6 +131,7 @@ const ProductDetailModal = ({
             </div>
 
             <DealNote product={currentSelection} line={line} />
+            {swap}
 
             {currentSelection ? (
               <div className="ps-card ps-product">

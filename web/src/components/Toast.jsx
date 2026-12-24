@@ -1,6 +1,7 @@
 // web/src/components/Toast.jsx
 import React, { useEffect } from 'react';
-import { Z_INDEX } from '../constants';
+
+const OVER_ALL = 10100; // over an open recipe or product too, where most of what they're about happens
 import { Icon } from '../prep/pieces';
 
 /**
@@ -38,7 +39,7 @@ export const ToastContainer = ({ toasts, onRemoveToast, isAboveLogs = false }) =
   return (
     <div
       className={`ps-toasts ${isAboveLogs ? 'is-above-logs' : ''}`}
-      style={{ zIndex: Z_INDEX.tooltip }}
+      style={{ zIndex: OVER_ALL }}
     >
       {toasts.map((toast) => (
         <Toast

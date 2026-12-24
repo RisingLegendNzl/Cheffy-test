@@ -7,6 +7,7 @@ import { LogoLabel } from './brand';
 import { Snap } from './pieces';
 
 let locks = 0, unlock = null;
+const open = []; // one can be over another: the swaps over a recipe
 
 /** Stops the page behind from scrolling, and puts it back where it was once the last page over it closes. */
 export function useScrollLock(active = true) {
@@ -36,12 +37,14 @@ export const Sheet = ({ label, onClose, zIndex = Z_INDEX.modal, banner = false, 
   useScrollLock();
 
   useEffect(() => {
-    const opener = document.activeElement;
+    const opener = document.activeElement, own = {};
+    open.push(own);
     panelRef.current?.focus({ preventScroll: true });
-    // The hands-free cooking screen sits over a recipe and closes on its own
-    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.ps-voice')) closeRef.current?.(); };
+    // Only the one on top. The hands-free cooking screen sits over a recipe and closes on its own.
+    const onKey = (e) => { if (e.key === 'Escape' && open.at(-1) === own && !document.querySelector('.ps-voice')) closeRef.current?.(); };
     window.addEventListener('keydown', onKey);
     return () => {
+      open.splice(open.indexOf(own), 1);
       window.removeEventListener('keydown', onKey);
       opener?.focus?.({ preventScroll: true });
     };

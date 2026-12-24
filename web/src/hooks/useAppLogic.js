@@ -10,6 +10,7 @@ import { STANDARD, formFrom, profileOf } from '../helpers/setupForm';
 import { needsOf } from '../helpers/needs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
 import { withLabelRead, withNewNutrition } from '../helpers/nutrition';
+import { placesOf, putBack, swapMade, swapQuestion, withSwap } from '../helpers/swap';
 import { persistRunId, getPendingRun, clearPendingRun } from '../services/runRecovery';
 import {
     cachePlan,
@@ -30,6 +31,7 @@ const ORCHESTRATOR_DAY_API_URL = '/api/plan/day';
 const ORCHESTRATOR_FULL_PLAN_API_URL = '/api/plan/generate-full-plan';
 const PLAN_STATUS_API_URL = '/api/plan/status';
 const NUTRITION_API_URL = '/api/nutrition-search';
+const SWAP_API_URL = '/api/price-search?swap=';
 const MAX_SUBSTITUTES = 5;
 
 // --- MOCK DATA ---
@@ -639,7 +641,7 @@ const useAppLogic = ({
         setDiagnosticLogs([]);
         setMatchTraces([]);
         setMacroDebug(null);
-        planRef.current = { mealPlan: [], results: {} };
+        planRef.current = { mealPlan: [], results: {}, uniqueIngredients: [] };
         await clearPlansHere();
         await handleLoadProfile(true);
         showToast('This device is cleared', 'success');
@@ -1025,7 +1027,8 @@ const useAppLogic = ({
         
     }, [formData, isLogOpen, recalculateTotalCost, selectedModel, showToast, nutritionalTargets, error, pollForCompletedPlan, getResponseErrorDetails]);
 
-    planRef.current = { mealPlan, results };
+    planRef.current = { mealPlan, results, uniqueIngredients, budget, about };
+    const { planChanged } = planPersistence;
 
     // Other products and more packs are still there when the app opens again
     useEffect(() => {
@@ -1033,9 +1036,10 @@ const useAppLogic = ({
         const timer = setTimeout(() => {
             isChanged.current = false;
             keepChanges({ mealPlan, results, uniqueIngredients, budget, about });
+            planChanged({ mealPlan, results, uniqueIngredients, budget, about }); // a saved plan's changes go to the account too
         }, 300);
         return () => clearTimeout(timer);
-    }, [mealPlan, results, uniqueIngredients, budget, about]);
+    }, [mealPlan, results, uniqueIngredients, budget, about, planChanged]);
 
     // What they can't have, for the server. As text it shows whether a product was checked for it.
     const needs = useMemo(() => needsOf({ diet: formData.diet, allergies: formData.allergies, avoid: formData.avoid }), [formData.diet, formData.allergies, formData.avoid]);
@@ -1063,7 +1067,7 @@ const useAppLogic = ({
             const { label, asked, facts, problem, traces, open } = await response.json();
             // Worked out from the plan as it is by now. When it's the product that was picked, its meals change with it.
             const { meals, ...plan } = withLabelRead(planRef.current, key, product.url, { label, asked, facts, ...(needs && { checked: { checkedFor: needsText, problem, traces, open } }) });
-            planRef.current = plan; // another label can come in before this one is on the screen
+            planRef.current = { ...planRef.current, ...plan }; // another label can come in before this one is on the screen
             if (asked) isChanged.current = true;
             setResults(plan.results);
             if (meals > 0) {
@@ -1116,6 +1120,66 @@ const useAppLogic = ({
     }, [recalculateTotalCost, handleReadLabel, needs, showToast]);
     const latestPick = useRef(handleSubstituteSelection); // for "Undo", which can be pressed much later
     latestPick.current = handleSubstituteSelection;
+
+    // ── Swapping an ingredient: see helpers/swap.js ──
+    /** Puts a plan with a swap in it, or without it again, on the screen. renamed: [{ dayNumber, from, to }], for the ticks */
+    const showSwapped = useCallback((plan, renamed) => {
+        isChanged.current = true;
+        markEdited();
+        planRef.current = plan;
+        setMealPlan(plan.mealPlan);
+        setResults(plan.results);
+        setUniqueIngredients(plan.uniqueIngredients);
+        setAbout(plan.about);
+        recalculateTotalCost(plan.results);
+        setEatenMeals(prev => {
+            const next = { ...prev };
+            for (const { dayNumber, from, to } of renamed.filter((one) => one.from !== one.to)) {
+                const { [from]: eaten, ...day } = next[`day${dayNumber}`] || {};
+                if (eaten !== undefined) next[`day${dayNumber}`] = { ...day, [to]: eaten };
+            }
+            return next;
+        });
+    }, [recalculateTotalCost]);
+
+    const askSwap = useCallback(async (step, question, signal) => {
+        let response;
+        try {
+            response = await fetch(`${SWAP_API_URL}${step}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(question), signal });
+        } catch (error) {
+            if (error.name === 'AbortError') throw error;
+            throw new Error("Cheffy can't be reached. Check your connection and try again.");
+        }
+        const answer = await response.json().catch(() => null);
+        if (!response.ok || !answer) throw new Error(answer?.message || "That didn't work. Please try again.");
+        return answer;
+    }, []);
+    const aboutSwaps = useMemo(() => ({ store: formData.store, pantry: formData.pantry, needs, preferredModel: selectedModel }), [formData.store, formData.pantry, needs, selectedModel]);
+
+    /** What can take a food's place in some of its meals. at: from placesOf() */
+    const loadSwaps = useCallback((key, at, signal) => askSwap('options', swapQuestion(planRef.current, key, at, aboutSwaps), signal), [askSwap, aboutSwaps]);
+
+    const putBackRef = useRef(null); // for "Undo", which can be pressed much later
+    /** Makes a swap. Throws with the reason when it didn't work out, and then nothing has changed. */
+    const makeSwap = useCallback(async (key, at, option) => {
+        const made = await askSwap('make', swapMade(swapQuestion(planRef.current, key, at, aboutSwaps), option));
+        const plan = planRef.current, now = placesOf(plan.mealPlan, key).filter(({ id }) => at.some((place) => place.id === id));
+        // Another plan can be open by now, or one of these meals swapped
+        if (now.length !== at.length || now.some(({ id, meal }) => meal.items !== at.find((place) => place.id === id).meal.items)) throw new Error('Your plan changed in the meantime, so nothing was swapped.');
+        const next = withSwap(plan, { key, option, made, at: now }), swap = next.about.swaps.at(-1);
+        showSwapped(next, now.map(({ id, dayNumber, meal }) => ({ dayNumber, from: meal.name, to: swap.meals.find((one) => one.id === id).name })));
+        setSelectedMeal(prev => { const place = prev && now.find(({ meal }) => meal.items === prev.items); return place ? next.mealPlan[place.day].meals[place.index] : prev; });
+        showToast(`${option.name.charAt(0).toUpperCase()}${option.name.slice(1)} instead of ${swap.from}${at.length > 1 ? ` in ${at.length} meals` : ''}`, 'success', 0, { label: 'Undo', run: () => putBackRef.current(swap.id) });
+    }, [askSwap, aboutSwaps, showSwapped, showToast]);
+
+    const handlePutBack = useCallback((id) => {
+        const plan = planRef.current, swap = plan.about?.swaps?.find((one) => one.id === id), next = putBack(plan, id);
+        if (next === plan || !swap) { showToast("That can't be put back anymore: one of its meals was changed again since.", 'warning', 6000); return; }
+        showSwapped(next, swap.meals.map(({ dayNumber, name, before }) => ({ dayNumber, from: name, to: before.name })));
+        setSelectedMeal(prev => { const place = prev && swap.meals.find(({ id: at }) => { const [d, m] = at.split('.').map(Number); return plan.mealPlan[d].meals[m].items === prev.items; }); if (!place) return prev; const [d, m] = place.id.split('.').map(Number); return next.mealPlan[d].meals[m]; });
+        showToast(`${swap.from.charAt(0).toUpperCase()}${swap.from.slice(1)} is back`, 'success');
+    }, [showSwapped, showToast]);
+    putBackRef.current = handlePutBack;
 
     const handleQuantityChange = useCallback((key, newQuantity) => {
     isChanged.current = true;
@@ -1428,6 +1492,9 @@ const useAppLogic = ({
         handleReadLabel,
         handleSubstituteSelection,
         handleQuantityChange,
+        loadSwaps,
+        makeSwap,
+        handlePutBack,
         // REPLACED: handleDownloadFailedLogs -> handleDownloadMatchTraceReport
         handleDownloadMatchTraceReport,
         handleDownloadLogs,

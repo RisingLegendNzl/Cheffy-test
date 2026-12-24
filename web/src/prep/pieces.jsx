@@ -163,19 +163,25 @@ export const MealPicture = ({ meal, eaten = false, big = false, className, child
 };
 
 /** Tubs standing on steel shelves, four to a shelf, with their names on the rail. */
-export const Shelves = ({ items, perShelf = 4, className }) => {
+/** onPick: makes the items with `pick` in them buttons, and gets that back. label: what the button does, for a screen reader */
+export const Shelves = ({ items, perShelf = 4, className, onPick }) => {
   const rows = [];
   for (let i = 0; i < items.length; i += perShelf) rows.push(items.slice(i, i + perShelf));
   return (
     <div className={cx('ps-shelves', className)} style={{ '--per': perShelf }}>
       {rows.map((row, r) => (
         <ul key={r} className="ps-shelf">
-          {row.map((item) => (
-            <li key={item.id} className="ps-shelf-item">
-              <span className="ps-shelf-tub">{item.tub}{item.tag && <span className="ps-shelf-tag">{item.tag}</span>}</span>
-              <span className={cx('ps-shelf-name', item.faint && 'is-faint')}>{item.name}</span>
-            </li>
-          ))}
+          {row.map((item) => {
+            const inside = (
+              <>
+                <span className="ps-shelf-tub">{item.tub}{item.tag && <span className="ps-shelf-tag">{item.tag}</span>}</span>
+                <span className={cx('ps-shelf-name', item.faint && 'is-faint')}>{item.name}</span>
+              </>
+            );
+            return onPick && item.pick
+              ? <li key={item.id}><button type="button" className="ps-shelf-item" aria-label={item.label} onClick={() => onPick(item.pick)}>{inside}</button></li>
+              : <li key={item.id} className="ps-shelf-item">{inside}</li>;
+          })}
         </ul>
       ))}
     </div>
@@ -216,6 +222,7 @@ const ICONS = {
   copy: 'M9 9h11v11H9zM15 5V4H4v11h1',
   print: 'M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z',
   share: 'M12 15V4M8 7.5l4-4 4 4M5 12v8h14v-8',
+  swap: 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4',
   mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
 };
 

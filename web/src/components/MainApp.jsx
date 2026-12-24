@@ -19,6 +19,7 @@ import DiagnosticLogViewer from './DiagnosticLogViewer';
 import ProductMatchLogViewer from './ProductMatchLogViewer';
 import MacroDebugLogViewer from './MacroDebugLogViewer';
 import RecipeModal from './RecipeModal';
+import SwapSheet from './SwapSheet';
 import EmojiIcon from './EmojiIcon';
 import ProfileTab from './ProfileTab';
 import SavedPlansModal from './SavedPlansModal';
@@ -165,6 +166,9 @@ const MainApp = ({
     handleReadLabel,
     handleSubstituteSelection,
     handleQuantityChange,
+    loadSwaps,
+    makeSwap,
+    handlePutBack,
     handleDownloadMatchTraceReport,
     handleDownloadLogs,
     onToggleMealEaten,
@@ -236,6 +240,9 @@ const MainApp = ({
         window.scrollTo({ top: 0, behavior: 'instant' });
         return handleGeneratePlan(e);
     };
+
+    // The ingredient that's being swapped: { key, place }
+    const [swapping, setSwapping] = useState(null);
 
     // Local state for SavedPlansModal
     const [showSavedPlansModal, setShowSavedPlansModal] = useState(false);
@@ -329,6 +336,7 @@ const handleEditProfileClean = useCallback(() => {
                 onShowToast={showToast}
                 labelState={labelState}
                 onReadLabel={handleReadLabel}
+                onSwap={setSwapping}
             />
         );
     }, [
@@ -558,6 +566,26 @@ const handleEditProfileClean = useCallback(() => {
                     results={results}
                     nutritionalTargets={nutritionalTargets}
                     onClose={() => setSelectedMeal(null)} 
+                    mealPlan={mealPlan}
+                    about={about}
+                    storeName={formData?.store}
+                    onSwap={setSwapping}
+                    onPutBack={handlePutBack}
+                />
+            )}
+
+            {swapping && results?.[swapping.key] && (
+                <SwapSheet
+                    key={`${swapping.key} ${swapping.place}`}
+                    swap={swapping}
+                    mealPlan={mealPlan}
+                    results={results}
+                    uniqueIngredients={uniqueIngredients}
+                    about={about}
+                    storeName={results[swapping.key].store || formData?.store}
+                    onLoad={loadSwaps}
+                    onSwap={makeSwap}
+                    onClose={() => setSwapping(null)}
                 />
             )}
         </>

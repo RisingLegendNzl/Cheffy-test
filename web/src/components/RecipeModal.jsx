@@ -1,10 +1,11 @@
 // web/src/components/RecipeModal.jsx
 // One meal's recipe: its picture, its calories and macros, the ingredients in tubs with their amounts, the steps, and
-// everything else that's in it. Tapping a step marks where you're up to.
+// everything else that's in it. Tapping a step marks where you're up to, and tapping an ingredient is for swapping it.
 
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize.js';
 import { amountOf, describeWater, nameOf, tagOf } from '../helpers/amounts.js';
+import { canPutBack, canSwap, swapsIn } from '../helpers/swap.js';
 import VoiceCookingButton from './voice/VoiceCookingButton.jsx';
 import { shortName } from '../prep/food';
 import { Icon, MealPicture, Shelves, Tape, TapeName, Ticket, Tub } from '../prep/pieces';
@@ -19,16 +20,44 @@ const StepText = ({ children }) => String(children)
   .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
 
 const getName = (item) => formatIngredientName(nameOf(item));
+const NO_SWAP = /^(?:(?:sea|table|cooking|rock) )*salt$/i;
 
-const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
+/** What was swapped in this meal, with a way back, and what the store didn't have. */
+const Swapped = ({ meal, results, swaps, about, storeName, onPutBack }) => {
+  const standIns = [...new Set((meal.items || []).map(({ food }) => food))].filter((food) => results?.[food]?.insteadOf);
+  if (swaps.length === 0 && standIns.length === 0) return null;
+  return (
+    <div className="ps-swapped">
+      {standIns.map((food) => <p key={food} className="ps-note">{formatIngredientName(results[food].originalIngredient)} instead of {results[food].insteadOf}, which {storeName} didn't have.</p>)}
+      {swaps.map(({ id, from, to }) => (
+        <div key={id} className="ps-note ps-swapped-row">
+          <span>{formatIngredientName(to)} instead of {from}.</span>
+          {canPutBack(about, id) && <button type="button" className="ps-link-btn" onClick={() => onPutBack(id)}>Put back</button>}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** The meal's place in the plan, "2.1": see placesOf in helpers/swap.js */
+function placeOf(mealPlan, meal) {
+  for (const [d, day] of (mealPlan || []).entries()) {
+    const m = (day?.meals || []).findIndex((one) => one === meal || (one?.items && one.items === meal.items)); // its totals can be newer than the one that was opened
+    if (m >= 0) return `${d}.${m}`;
+  }
+  return null;
+}
+
+const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, about, storeName = 'the store', onSwap, onPutBack }) => {
   const [activeStep, setActiveStep] = useState(-1); // -1 = not started
 
   useEffect(() => { setActiveStep(-1); }, [meal]);
 
   if (!meal) return null;
 
-  const items = (meal.items?.length ? meal.items : meal.ingredients || []).filter((item) => item && getName(item)).map((item) => ({ name: getName(item), amount: tagOf(item) }));
+  const items = (meal.items?.length ? meal.items : meal.ingredients || []).filter((item) => item && getName(item)).map((item) => ({ name: getName(item), amount: tagOf(item), food: onSwap && item.food && !NO_SWAP.test(item.key) && canSwap({ mealPlan, results }, item.food) ? item.food : null }));
   if (meal.water > 0) items.push({ name: 'Water', amount: describeWater(meal.water) }); // not one of the plan's foods, but it's in the recipe
+  const canPick = items.some(({ food }) => food), place = placeOf(mealPlan, meal);
   const steps = meal.instructions || [];
   const kcal = Math.round(meal.subtotal_kcal || 0);
   const readouts = [
@@ -58,15 +87,20 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose }) => {
         {items.length > 0 && (
           <section aria-label="Ingredients">
             <Shelves
-              items={items.map(({ name, amount }, i) => ({
+              onPick={(food) => onSwap({ key: food, place })}
+              items={items.map(({ name, amount, food }, i) => ({
                 id: i,
                 name: shortName(name),
                 tub: <Tub name={name} />,
                 tag: amount && <Ticket size={amount.length > 7 ? 12 : 14} className="is-tight">{amount}</Ticket>,
+                pick: food, label: `Swap ${name}${amount ? `, ${amount}` : ''}`,
               }))}
             />
+            {canPick && <p className="ps-smallprint ps-swap-hint"><Icon name="swap" size={16} strokeWidth={2.6} />Tap an ingredient to swap it</p>}
           </section>
         )}
+
+        <Swapped meal={meal} results={results} swaps={swapsIn(about, place)} about={about} storeName={storeName} onPutBack={onPutBack} />
 
         {steps.length > 0 && (
           <section aria-label="Steps">

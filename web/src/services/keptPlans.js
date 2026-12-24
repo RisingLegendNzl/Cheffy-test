@@ -1,6 +1,6 @@
 // web/src/services/keptPlans.js
-// Saved plans kept on this device, so one that was saved or opened here before opens straight away. What's in a plan never
-// changes once it's saved. Its name and whether it's the open one do, and those come with the list from the account.
+// Saved plans kept on this device, so one that was saved or opened here before opens straight away. When a plan was changed on
+// another device since (changedAt, which comes with the list from the account), it's downloaded again.
 //
 // A plan that's being saved also waits here until the account has it. When Cheffy is closed before that, it's sent again on
 // the next visit: see hooks/usePlanPersistence.js.
@@ -45,7 +45,7 @@ export async function dropPlan(userId, planId) {
 
 /** For signing out. The ones the account doesn't have yet stay: they're sent when their user is back, and nobody else sees them. */
 export async function dropAllPlans() {
-    const waiting = readWaiting().map(({ userId, planId }) => placeOf(userId, planId));
+    const waiting = [...readWaiting(), ...readList(UNSENT)].map(({ userId, planId }) => placeOf(userId, planId));
     try {
         if (waiting.length === 0) {
             await caches.delete(SHELF);
@@ -87,24 +87,30 @@ export const doneWaiting = (planId) => writeWaiting(readWaiting().filter((one) =
 // ── Deletes the account hasn't done yet ──
 // Cheffy can be closed before it has. They're finished on the next visit.
 
-const DELETING = 'cheffy:cache:deleting';
-const readDeleting = () => {
+const DELETING = 'cheffy:cache:deleting', UNSENT = 'cheffy:cache:unsent';
+const readList = (name) => {
     try {
-        const list = JSON.parse(localStorage.getItem(DELETING));
+        const list = JSON.parse(localStorage.getItem(name));
         return Array.isArray(list) ? list : [];
     } catch {
         return [];
     }
 };
-const writeDeleting = (list) => {
+const writeList = (name, list) => {
     try {
-        if (list.length > 0) localStorage.setItem(DELETING, JSON.stringify(list));
-        else localStorage.removeItem(DELETING);
-    } catch { /* then the plan is back on the next visit */ }
+        if (list.length > 0) localStorage.setItem(name, JSON.stringify(list));
+        else localStorage.removeItem(name);
+    } catch { /* then it isn't finished on the next visit */ }
 };
-const others = (userId, planId) => readDeleting().filter((one) => one.userId !== userId || one.planId !== planId);
+const others = (name, userId, planId) => readList(name).filter((one) => one.userId !== userId || one.planId !== planId);
+const listOf = (name) => ({
+    add: (userId, planId) => writeList(name, [...others(name, userId, planId), { userId, planId }]),
+    remove: (userId, planId) => writeList(name, others(name, userId, planId)),
+    all: (userId) => readList(name).filter((one) => one.userId === userId).map(({ planId }) => planId),
+});
 
-export const setDeleting = (userId, planId) => writeDeleting([...others(userId, planId), { userId, planId }]);
-export const doneDeleting = (userId, planId) => writeDeleting(others(userId, planId));
-/** @returns {string[]} */
-export const unfinishedDeletes = (userId) => readDeleting().filter((one) => one.userId === userId).map(({ planId }) => planId);
+export const { add: setDeleting, remove: doneDeleting, all: unfinishedDeletes } = listOf(DELETING);
+
+// ── Changes the account doesn't have yet ──
+// The changed plan is on the shelf above.
+export const { add: setUnsent, remove: doneSending, all: unsentPlans } = listOf(UNSENT);

@@ -2,13 +2,14 @@
 // The Shopping screen: the total on the till, then one list per aisle with a price ticket for each item.
 // Tapping an item opens its product details, where the product and the number of packs can be changed.
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import ProductDetailModal from './ProductDetailModal';
 import { BudgetSummary } from './BudgetSummary';
 import { NotChecked, PlanNeeds, productNeeds } from './PlanNeeds';
 import { dayRange, lastSpecials, shortDay } from '../helpers/dates';
 import { formatIngredientName } from '../helpers/humanize';
 import { weighedAs } from '../helpers/amounts';
+import { canSwap } from '../helpers/swap';
 import { chosenProduct, describeDeal, describeUnits, dollars, isSingle, priceList, priceOf } from '../helpers/packs';
 import { Icon, Snap, Tape, Ticket } from '../prep/pieces';
 
@@ -48,6 +49,7 @@ const Item = ({ product, onOpen }) => (
     <button type="button" className="ps-item-open" onClick={onOpen}>
       <span>
         <span className="ps-item-name">{product.name}</span>
+        {product.insteadOf && <span className="ps-item-need">Instead of {product.insteadOf}</span>}
         {product.need && <span className="ps-item-need">Need {product.need}{product.left && `, ${product.left} left over`}</span>}
       </span>
       {product.size ? <span className="ps-item-packs">{product.size}</span> : <span />}
@@ -81,9 +83,12 @@ const ShoppingListWithDetails = ({
   onQuantityChange,
   labelState,
   onReadLabel,
+  onSwap,
 }) => {
   const [toggled, setToggled] = useState({});
   const [openKey, setOpenKey] = useState(null);
+  const isGone = openKey !== null && !results[openKey]; // swapped for another food
+  useEffect(() => { if (isGone) setOpenKey(null); }, [isGone]);
 
   const actualStoreName = useMemo(() => {
     for (const result of Object.values(results)) {
@@ -129,6 +134,7 @@ const ShoppingListWithDetails = ({
       isGuess, // sold by weight, or the store gave no price
       atHome,
       needs: productNeeds(selectedProduct),
+      insteadOf: result.insteadOf,
       aisle: aisleOf(item.category, item.originalIngredient),
       priceFrom: selectedProduct?.checked_at, // foods found earlier this week have the price from then
     };
@@ -246,6 +252,7 @@ const ShoppingListWithDetails = ({
           onSelectSubstitute={onSelectSubstitute}
           onQuantityChange={onQuantityChange}
           onReadLabel={onReadLabel}
+          onSwap={onSwap && !/^(?:(?:sea|table|cooking|rock) )*salt$/i.test(modalProductData.result.originalIngredient || '') && canSwap({ mealPlan, results }, openKey) ? () => onSwap({ key: openKey, place: null }) : undefined}
         />
       )}
     </div>

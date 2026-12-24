@@ -6,6 +6,8 @@
 
 import { collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, writeBatch } from 'firebase/firestore';
 
+import { changesOf } from '../helpers/planChanges';
+
 const PLANS = 'saved_plans';
 const LIST_TIMEOUT_MS = 20000;
 
@@ -34,6 +36,7 @@ export function planToSave({ planName, mealPlan, results, uniqueIngredients, bud
         formData: formData || {},
         nutritionalTargets: nutritionalTargets || {},
         createdAt: new Date().toISOString(),
+        changedAt: null, // until it's changed after this
         isActive: true,
     }));
 }
@@ -59,9 +62,15 @@ export async function savePlan({ userId, db, plan, open = [] }) {
     await setDoc(planRef(db, userId, plan.planId), plan);
 }
 
+/** Saves what was changed in a plan that's in the account. plan: with changedAt */
+export async function updatePlan({ userId, db, planId, plan }) {
+    needs({ userId, db, planId, plan });
+    await updateDoc(planRef(db, userId, planId), changesOf(plan));
+}
+
 // ── The list ──
 
-const LIST_FIELDS = ['planId', 'name', 'createdAt', 'isActive', 'days', 'formData.days'];
+const LIST_FIELDS = ['planId', 'name', 'createdAt', 'changedAt', 'isActive', 'days', 'formData.days'];
 
 /** A value in Firestore's own format: { stringValue: "Week 1" } → "Week 1" */
 function valueOf(field) {
@@ -71,8 +80,8 @@ function valueOf(field) {
     return type === 'nullValue' ? null : value;
 }
 
-const forList = ({ planId, name, createdAt, isActive, days, formData, mealPlan }, more) => ({
-    planId, name, createdAt, isActive: Boolean(isActive), days: Number(days) || mealPlan?.length || Number(formData?.days) || 0, ...more,
+const forList = ({ planId, name, createdAt, changedAt, isActive, days, formData, mealPlan }, more) => ({
+    planId, name, createdAt, changedAt: changedAt || null, isActive: Boolean(isActive), days: Number(days) || mealPlan?.length || Number(formData?.days) || 0, ...more,
 });
 
 /**
@@ -111,7 +120,7 @@ async function askForList({ userId, db, auth }) {
 
 /**
  * The saved plans without what's in them, the newest first.
- * @returns {Promise<{ planId, name, createdAt, isActive, days, age }[]>} age: how long ago it last changed, in ms. Left out
+ * @returns {Promise<{ planId, name, createdAt, changedAt, isActive, days, age }[]>} age: how long ago it last changed, in ms. Left out
  *   when that isn't known.
  */
 export async function listPlans({ userId, db, auth }) {

@@ -4,7 +4,7 @@
 // that costs. The plan that goes in is never changed, so a swap can always be put back.
 
 import { addUp, dayWith, factsOf, mealAddedUp, pickedProduct } from './nutrition.js';
-import { eggWeight, priceList } from './packs.js';
+import { dollars, eggWeight, priceList } from './packs.js';
 
 const KJ_PER_KCAL = 4.184;
 const MOST_KEPT = 8; // swaps that can still be put back. Each keeps the meals it changed the way they were.
@@ -148,6 +148,21 @@ export function differenceOf(plan, { key, option, at }) {
   const now = { mealPlan: withMeals(plan.mealPlan, plan.results, Object.fromEntries(at.map(({ id }) => [id, (meal) => ({ ...meal })]))) };
   const per = (kind) => Math.round((sum(next, kind) - sum(now, kind)) / at.length);
   return { kcal: per('subtotal_kcal'), protein: per('subtotal_protein'), fat: per('subtotal_fat'), carbs: per('subtotal_carbs'), cost: Math.round((priceList(next.results).total - priceList(plan.results).total) * 100) / 100 };
+}
+
+const LEAST = { kcal: 5, protein: 3, fat: 3, carbs: 3 }; // less than this isn't worth mentioning
+const listedAs = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
+
+/** That difference in words. The calories and the two that change most are for a meal, the money is for the whole shop. */
+export function differenceSaid(difference, meals) {
+  if (!difference) return 'Its price and numbers are looked up when you pick it';
+  const by = (value) => (value > 0 ? 'more' : 'less'), size = (kind) => Math.abs(difference[kind]);
+  const most = ['protein', 'fat', 'carbs'].filter((kind) => size(kind) >= LEAST[kind]).sort((a, b) => size(b) - size(a)).slice(0, 2);
+  const facts = [size('kcal') >= LEAST.kcal && `${size('kcal')} kcal ${by(difference.kcal)}`, ...['protein', 'fat', 'carbs'].filter((kind) => most.includes(kind)).map((kind) => `${size(kind)}g ${by(difference[kind])} ${kind}`)].filter(Boolean);
+  const isCheap = size('cost') < 0.05;
+  if (facts.length === 0 && isCheap) return 'About the same numbers and price';
+  const numbers = facts.length === 0 ? 'About the same numbers' : meals > 1 ? `${listedAs(facts)} a meal` : facts.length > 2 ? `${facts[0]}, ${listedAs(facts.slice(1))}` : facts.join(', ');
+  return isCheap ? numbers : `${numbers}, ${dollars(size('cost'))} ${by(difference.cost)} to pay`;
 }
 
 /** A meal's items with one of them replaced. */

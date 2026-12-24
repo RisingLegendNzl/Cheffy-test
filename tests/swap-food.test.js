@@ -219,3 +219,13 @@ test('before anyone taps, the app can say what a swap does to the numbers and th
   const unknown = differenceOf(plan, { key, option: { ...tofu, result: null, from: 'store' }, at });
   assert.equal(unknown, null);
 });
+
+test('what a swap does is said per meal, and what it costs for the whole shop', async () => {
+  const { differenceSaid } = await swap, none = { kcal: 0, protein: 0, fat: 0, carbs: 0, cost: 0 };
+  assert.equal(differenceSaid({ ...none, kcal: 56, cost: 9 }, 1), '56 kcal more, $9 more to pay');
+  assert.equal(differenceSaid({ ...none, kcal: 8, protein: -15, cost: 1.5 }, 4), '8 kcal more and 15g less protein a meal, $1.50 more to pay');
+  assert.equal(differenceSaid({ kcal: -120, protein: -4, fat: -16, carbs: 9, cost: -2.1 }, 1), '120 kcal less, 16g less fat and 9g more carbs, $2.10 less to pay'); // the two that change most
+  assert.equal(differenceSaid({ ...none, protein: 1, kcal: 3, cost: -9 }, 2), 'About the same numbers, $9 less to pay');
+  assert.equal(differenceSaid({ ...none, cost: 0.02 }, 1), 'About the same numbers and price');
+  assert.equal(differenceSaid(null, 1), 'Its price and numbers are looked up when you pick it');
+});
