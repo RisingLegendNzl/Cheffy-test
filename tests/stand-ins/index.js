@@ -3,6 +3,7 @@
  * uses are replaced by the ones here.
  *   answer.axios   (url, config) => { data, headers }: what a shop's API says. Throw for no answer.
  *   answer.ai      (prompt) => object: what the AI writes
+ *   answer.openai  (request) => response: the same, but as what comes over the line. answer.stream() makes one
  *   answer.stored  a Map: what's in storage
  */
 
@@ -10,7 +11,15 @@
 
 const Module = require('module');
 
-const answer = { axios: async () => { throw new Error('nobody home'); }, ai: () => ({}), stored: new Map() };
+const answer = { axios: async () => { throw new Error('nobody home'); }, ai: () => ({}), openai: null, stored: new Map(), stream };
+/** An answer the way OpenAI sends it, in so many pieces. */
+function stream(text, pieces = 1, finish = 'stop') {
+  const size = Math.max(1, Math.ceil(text.length / pieces)), parts = Array.from({ length: Math.ceil(text.length / size) }, (_, i) => text.slice(i * size, (i + 1) * size));
+  const events = [...parts.map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: finish }] }, { choices: [], usage: { completion_tokens: text.length } }];
+  const sent = `${events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`;
+  // Cut anywhere, also in the middle of a line
+  return { ok: true, status: 200, body: (async function* pour() { for (let i = 0; i < sent.length; i += 37) yield Buffer.from(sent.slice(i, i + 37)); }()), text: async () => sent };
+}
 const kv = {
   get: async (key) => answer.stored.get(key) ?? null,
   set: async (key, value) => { answer.stored.set(key, value); return 'OK'; },
@@ -21,8 +30,9 @@ const PACKAGES = {
   axios: Object.assign((config) => answer.axios(config.url, config), { get: (url, config) => answer.axios(url, config), post: (url, body, config) => answer.axios(url, { ...config, body }) }),
   'node-fetch': async (url, { body } = {}) => {
     if (!body) throw new Error('no internet in tests');
-    const text = JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer.ai(JSON.parse(body).messages.map(({ content }) => content).join('\n'))) } }] });
-    return { ok: true, status: 200, text: async () => text };
+    const request = JSON.parse(body);
+    if (answer.openai) return answer.openai(request);
+    return stream(JSON.stringify(answer.ai(request.messages.map(({ content }) => content).join('\n'), request)), 3);
   },
 };
 

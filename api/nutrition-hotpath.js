@@ -368,11 +368,12 @@ const HOT_PATH_NUTRITION = {
 };
 
 // Meat, fish, eggs, fruit, vegetables, herbs, spices, nuts, seeds and salt: what's mostly sold without a label
-for (const [name, { id, keys, kj, protein, fat, carbs, fibre, yield: cooked }] of Object.entries(FSANZ.foods)) {
+for (const [name, { id, keys, state, kj, protein, fat, carbs, fibre, yield: cooked }] of Object.entries(FSANZ.foods)) {
   for (const key of keys) {
+    const { density, yield: known } = HOT_PATH_NUTRITION[key] || {}; // FSANZ has its numbers per 100 g only
     HOT_PATH_NUTRITION[key] = {
       kcal: kj / 4.184, protein, fat, carbs, fiber: fibre,
-      source: FSANZ.source, state: 'raw', confidence: 'high', notes: `${name} (${id})`, ...(cooked && { yield: cooked }),
+      source: FSANZ.source, state: state || 'raw', confidence: 'high', notes: `${name} (${id})`, ...((cooked || known) && { yield: cooked || known }), ...(density && { density }),
     };
   }
 }

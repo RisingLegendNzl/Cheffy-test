@@ -1,0 +1,65 @@
+'use strict';
+// Asking an AI: which models, how fast, and what happens when one is slow or gone (utils/ask-ai.js, utils/llm-provider.js)
+
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { answer, quiet } = require('./stand-ins');
+const { askAI, forgetWhatWorks } = require('../utils/ask-ai');
+const { modelsFor, buildLLMRequest, SUPPORTED_MODELS } = require('../utils/llm-provider');
+
+const payload = { contents: [{ parts: [{ text: 'Hello' }] }], systemInstruction: { parts: [{ text: 'Be nice' }] }, generationConfig: { temperature: 0.4, responseMimeType: 'application/json' } };
+const ask = (more = {}) => askAI({ models: ['gpt-6-luna', 'gpt-6.1-terra'], payload, task: 'menu', label: 'Test', log: quiet, check: () => {}, timeoutMs: 2000, backupAfterMs: 1000, ...more });
+const refused = (status, message) => ({ ok: false, status, text: async () => JSON.stringify({ error: { message } }) });
+beforeEach(() => { answer.openai = null; forgetWhatWorks(); });
+
+test('Cheffy uses models that OpenAI keeps, also when an older one was picked in Settings', () => {
+  assert.deepEqual(modelsFor(undefined, quiet), ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-5.1']);
+  for (const old of ['gpt-5.1', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini', 'gemini-2.0-flash', 'nonsense']) assert.equal(modelsFor(old, quiet)[0], 'gpt-6-luna', old);
+  assert.deepEqual(modelsFor('gpt-6.1-terra', quiet), ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.1']);
+  assert.ok(!Object.keys(SUPPORTED_MODELS).some((model) => /^(?:gpt-4|o\d|gemini)/.test(model))); // gone on 14 January 2027, or already
+});
+test('a question asks for an answer without a pause to think, on the fast lane', () => {
+  const body = JSON.parse(buildLLMRequest('gpt-6-luna', payload, { agentType: 'menu', isFast: true, isStream: true }).body);
+  assert.equal(body.reasoning_effort, 'none');
+  assert.equal(body.service_tier, 'fast');
+  assert.equal(body.stream, true);
+  assert.deepEqual(body.response_format, { type: 'json_object' });
+  assert.equal(JSON.parse(buildLLMRequest('gpt-6.2-sol', payload, { agentType: 'menu' }).body).reasoning_effort, 'low'); // that one can't do without
+});
+test('an answer is read while it comes in', async () => {
+  answer.openai = () => answer.stream('{"dishes":["a","b"]}', 4);
+  const seen = [];
+  assert.deepEqual(await ask({ onText: (text) => seen.push(text) }), { dishes: ['a', 'b'] });
+  assert.ok(seen.length >= 4 && seen[0].length < seen.at(-1).length);
+  assert.equal(seen.at(-1), '{"dishes":["a","b"]}');
+});
+test('a model that is gone is skipped right away, and not asked again', async () => {
+  const asked = [];
+  answer.openai = ({ model }) => { asked.push(model); return model === 'gpt-6-luna' ? refused(404, 'The model `gpt-6-luna` does not exist or you do not have access to it.') : answer.stream('{"fine":true}'); };
+  assert.deepEqual(await ask(), { fine: true });
+  assert.deepEqual(await ask(), { fine: true });
+  assert.deepEqual(asked, ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-terra']);
+});
+test('an account without the fast lane gets the ordinary one', async () => {
+  const tiers = [];
+  answer.openai = ({ service_tier: tier }) => { tiers.push(tier); return tier ? refused(400, "Invalid service_tier argument") : answer.stream('{"fine":true}'); };
+  assert.deepEqual(await ask(), { fine: true });
+  assert.deepEqual(await ask(), { fine: true });
+  assert.deepEqual(tiers, ['fast', undefined, undefined]);
+});
+test('a slow model gets company, and the first good answer counts', async () => {
+  answer.openai = ({ model }) => (model === 'gpt-6-luna' ? new Promise((resolve) => { setTimeout(() => resolve(answer.stream('{"from":"slow"}')), 400); }) : answer.stream('{"from":"backup"}'));
+  assert.deepEqual(await ask({ backupAfterMs: 30 }), { from: 'backup' });
+});
+test('an answer that was cut off or fails the check goes to the next model', async () => {
+  answer.openai = ({ model }) => (model === 'gpt-6-luna' ? answer.stream('{"dishes":[', 1, 'length') : answer.stream('{"dishes":[1]}'));
+  assert.deepEqual(await ask(), { dishes: [1] });
+  answer.openai = ({ model }) => answer.stream(`{"by":"${model}"}`);
+  assert.deepEqual(await ask({ check: ({ by }) => { if (by === 'gpt-6-luna') throw new Error('not good'); } }), { by: 'gpt-6.1-terra' });
+});
+test('a busy model is asked once more', async () => {
+  let times = 0;
+  answer.openai = () => { times += 1; return times === 1 ? refused(503, 'overloaded') : answer.stream('{"fine":true}'); };
+  assert.deepEqual(await ask({ timeoutMs: 5000, backupAfterMs: 4000 }), { fine: true });
+  assert.equal(times, 2);
+});

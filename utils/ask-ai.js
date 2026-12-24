@@ -1,50 +1,82 @@
 /**
  * utils/ask-ai.js
  * ================
- * Asks an AI model for JSON, with a second model as backup.
+ * Asks an AI model for JSON, with other models as backup.
  *
- * A slow answer used to be cut off and asked for again from the start, twice, before the backup got its turn: three
- * minutes of waiting for one step. Now the backup starts while the first model is still thinking, and whichever answers
- * first is used.
+ * The next model starts while the first is still busy, and whichever has a good answer first is used. What a model writes is read
+ * while it comes in, so work can start on the first part of an answer (onText).
  */
 
 'use strict';
 
+const { StringDecoder } = require('string_decoder');
 const fetch = require('node-fetch');
-const { buildLLMRequest, parseLLMResponse } = require('./llm-provider.js');
+const { buildLLMRequest, parseLLMResponse, detectProvider, finishedAs } = require('./llm-provider.js');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// What an account can't have is found out once, for as long as this server runs
+const gone = new Set();   // models it doesn't have
+const noLane = new Set(); // models without a fast lane for it
+const forgetWhatWorks = () => { gone.clear(); noLane.clear(); };
+const IS_GONE = /does not exist|do(?:es)? not have access|not (?:have )?access|deprecated|shut ?down|decommissioned|not found|must be verified/i;
+
+const final = (message) => Object.assign(new Error(message), { final: true });
+
+/** Everything a model writes, as it comes in. onText hears all there is so far, each time there's more. */
+async function readAnswer(response, { onText, began }) {
+  const decoder = new StringDecoder('utf8');
+  let text = '', rest = '', finish = null, tokens = null, firstAt = null;
+  for await (const chunk of response.body) {
+    const lines = (rest + (typeof chunk === 'string' ? chunk : decoder.write(Buffer.from(chunk)))).split('\n');
+    rest = lines.pop();
+    let isMore = false;
+    for (const line of lines) {
+      const data = line.startsWith('data:') ? line.slice(5).trim() : '';
+      if (!data || data === '[DONE]') continue;
+      const { error, choices: [choice] = [], usage } = JSON.parse(data);
+      if (error) throw new Error(error.message || 'an error halfway');
+      if (choice?.delta?.content) { text += choice.delta.content; isMore = true; }
+      finish = choice?.finish_reason || finish;
+      tokens = usage?.completion_tokens ?? tokens;
+    }
+    if (isMore) { firstAt = firstAt ?? Date.now() - began; onText?.(text); }
+  }
+  return { text, finishReason: finishedAs(finish), tokens, firstAt };
+}
+
 /** One question to one model. Asks again once if the model was busy, never because it was slow. */
-async function askModel(model, payload, { task, timeoutMs, signal, log, label }) {
-  const request = buildLLMRequest(model, payload, { agentType: task });
-  const stop = new AbortController();
-  const cancel = () => stop.abort();
+async function askModel(model, payload, { task, timeoutMs, signal, log, label, onText }) {
+  const stop = new AbortController(), cancel = () => stop.abort();
   signal?.addEventListener('abort', cancel);
-  const timer = setTimeout(cancel, timeoutMs);
-  const started = Date.now();
+  const timer = setTimeout(cancel, timeoutMs), began = Date.now(), isStream = detectProvider(model) === 'openai';
   try {
-    for (let attempt = 1; ; attempt++) {
+    for (let busyTimes = 0; ;) {
+      const isFast = !noLane.has(model), request = buildLLMRequest(model, payload, { agentType: task, isFast, isStream });
       let busy;
       try {
         const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body, signal: stop.signal });
-        const text = await response.text();
         if (response.ok) {
-          const { text: answer, finishReason } = parseLLMResponse(model, JSON.parse(text));
-          if (finishReason !== 'STOP') throw Object.assign(new Error(`stopped early (${finishReason})`), { final: true });
-          log(`${label}: ${model} answered in ${((Date.now() - started) / 1000).toFixed(1)} s`, 'SUCCESS', 'LLM');
-          try { return JSON.parse(answer); } catch { throw Object.assign(new Error(`not JSON: "${answer.trim().slice(0, 120)}"`), { final: true }); }
+          const { text, finishReason, tokens, firstAt } = isStream ? await readAnswer(response, { onText, began }) : parseLLMResponse(model, JSON.parse(await response.text()));
+          if (finishReason !== 'STOP') throw final(`stopped early (${finishReason})`);
+          const seconds = (ms) => (ms / 1000).toFixed(1);
+          log(`${label}: ${model} answered in ${seconds(Date.now() - began)} s${firstAt ? `, from ${seconds(firstAt)} s on` : ''}${tokens ? `, ${tokens} tokens` : ''}`, 'SUCCESS', 'LLM');
+          try { return JSON.parse(text); } catch { throw final(`not JSON: "${text.trim().slice(0, 120)}"`); }
         }
-        busy = `status ${response.status}`;
-        if (response.status !== 429 && response.status < 500) throw Object.assign(new Error(`${busy}: ${text.slice(0, 300)}`), { final: true });
+        const { status } = response, said = (await response.text()).slice(0, 400);
+        if (status === 400 && isFast && /service_tier/i.test(said)) { noLane.add(model); continue; }
+        if ([400, 403, 404].includes(status) && IS_GONE.test(said)) gone.add(model);
+        busy = `status ${status}`;
+        if (status !== 429 && status < 500) throw final(`${busy}: ${said}`);
       } catch (error) {
         if (stop.signal.aborted) throw new Error(signal?.aborted ? 'no longer needed' : `no answer in ${timeoutMs / 1000} s`);
-        if (error.final || attempt > 1) throw error;
+        if (error.final || busyTimes > 0) throw error;
         busy = error.message;
       }
-      if (attempt > 1) throw new Error(busy);
+      if (busyTimes > 0) throw new Error(busy);
+      busyTimes += 1;
       log(`${label}: ${model} is busy (${busy}). Asking again.`, 'WARN', 'LLM');
-      await wait(800 + Math.random() * 400);
+      await wait(600 + Math.random() * 400);
     }
   } finally {
     clearTimeout(timer);
@@ -56,14 +88,16 @@ async function askModel(model, payload, { task, timeoutMs, signal, log, label })
  * @param {object} question
  * @param {string[]} question.models - The first is asked right away, the next once it fails or hasn't answered in backupAfterMs
  * @param {object} question.payload - In Gemini's shape, see utils/llm-provider.js
- * @param {string} question.task - 'weekPlan', 'mealPlan', 'chefRecipe' or 'chefDish': sets how long it may think and write
+ * @param {string} question.task - What it's for: sets how much it may write
  * @param {(answer: object) => void} question.check - Throws if the answer can't be used
  * @param {number} question.timeoutMs - The most any one model gets
  * @param {number} question.backupAfterMs
+ * @param {(text: string) => void} [question.onText] - Hears what's there so far of an answer that isn't finished. It can come from any
+ *   of the models, and it can still turn out to be no good
  * @returns {Promise<object>} The first usable answer
  */
-function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, label }) {
-  const queue = [...new Set(models.filter(Boolean))];
+function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, label, onText }) {
+  const all = [...new Set(models.filter(Boolean))], known = all.filter((model) => !gone.has(model)), queue = known.length > 0 ? known : all;
   return new Promise((resolve, reject) => {
     const asked = [], problems = []; let waiting = 0, done = false, timer = null;
     const askNext = () => {
@@ -74,7 +108,7 @@ function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, la
         timer = setTimeout(() => { log(`${label}: ${model} is taking a while. Asking ${queue[0]} too.`, 'WARN', 'LLM_FALLBACK'); askNext(); }, backupAfterMs);
       }
       log(`${label}: asking ${model}`, 'INFO', 'LLM');
-      askModel(model, payload, { task, timeoutMs, signal: stop.signal, log, label })
+      askModel(model, payload, { task, timeoutMs, signal: stop.signal, log, label, onText: (text) => { if (!done) onText?.(text); } })
         .then((answer) => { check(answer); return answer; })
         .then((answer) => {
           if (done) return;
@@ -95,4 +129,4 @@ function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, la
   });
 }
 
-module.exports = { askAI };
+module.exports = { askAI, forgetWhatWorks };

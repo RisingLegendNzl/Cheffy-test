@@ -1,18 +1,17 @@
 /**
  * utils/nutrients.js
  * ===================
- * What a food has of the vitamins and minerals that matter for putting meals together, from FSANZ's tables
- * (data/fsanz-micros.json). Per 100 g, the way it's bought. The app works with them in web/src/helpers/pairing.js: it says which
- * foods are a source of something and what helps what, and never shows them as amounts.
+ * The vitamins and minerals of a food, from FSANZ's tables (data/fsanz-nutrients.json). Per 100 g, the way it's bought. listedFor() is
+ * for the app to show, with the name FSANZ has for it. nutrientsOf() is for putting meals together (web/src/helpers/pairing.js), and
+ * counts with what's left of vitamin C after cooking.
  *
- * Only what was read from the tables is in here. A nutrient that's missing wasn't looked up, so nothing is ever said to be
- * without one.
+ * Nothing in here is an estimate. A nutrient that's missing is unknown, so nothing is ever said to be without one.
  */
 
 'use strict';
 
 const FSANZ = require('../data/fsanz-foods.json');
-const { foods: MICROS, links: LINKS, frozen: FROZEN } = require('../data/fsanz-micros.json');
+const { foods: MICROS, links: LINKS, frozen: FROZEN } = require('../data/fsanz-nutrients.json');
 const { needsIn, notAllowed, isFlesh } = require('./food-needs');
 const { termsFor } = require('./search-terms');
 
@@ -22,6 +21,7 @@ const NAMES_TO_IDS = Object.fromEntries(Object.values(FSANZ.foods).flatMap(({ id
 // Boiled vegetables in FSANZ's tables have 55 to 80% of the vitamin C that the raw ones have: broccoli 57 of 88 mg, white cabbage 22
 // of 38. What's usually eaten raw counts in full.
 const LEFT_AFTER_COOKING = 0.5;
+const MATTER = ['iron', 'zinc', 'magnesium', 'calcium', 'vitaminC', 'vitaminA', 'omega3']; // for putting meals together
 
 // By name, for foods that are looked up as another one
 const BY_NAME = [
@@ -46,6 +46,18 @@ function rowOf(food, { matchedKey, notes } = {}) {
 const short = (value) => Number(value.toPrecision(3));
 
 /**
+ * All of a food's vitamins and minerals per 100 g, the way FSANZ has them. Null when it has nothing like this food.
+ * @param {string} food - Its name
+ * @param {object} found - From lookupIngredientNutrition()
+ * @returns {object|null} { of: FSANZ's name for the food, near: true when it's only something close to it, vitaminC, potassium, ... }.
+ *   data/fsanz-nutrients.json says what's in g, mg and µg.
+ */
+function listedFor(food, found) {
+  const [id, { near, only } = {}] = rowOf(food, found), { name, raw: _, ...listed } = MICROS[id] || {};
+  return name && !only ? { of: name, ...(near && { near: true }), ...listed } : null;
+}
+
+/**
  * @param {string} food - Its name
  * @param {object} found - What the food table says about it, from lookupIngredientNutrition(): { matchedKey, notes }
  * @returns {{ kind: 'meat'|'animal'|'plant', iron?: number, zinc?: number, magnesium?: number, calcium?: number, vitaminC?: number,
@@ -54,8 +66,9 @@ const short = (value) => Number(value.toPrecision(3));
  */
 function nutrientsOf(food, found) {
   const kind = isFlesh(food) ? 'meat' : notAllowed(food, VEGAN) ? 'animal' : 'plant';
-  const [id, { share = 1, ...changes } = {}] = rowOf(food, found), { name, raw, ...listed } = { ...MICROS[id], ...changes };
-  const counted = { ...listed, ...(listed.vitaminC && { vitaminC: listed.vitaminC * (raw ? 1 : LEFT_AFTER_COOKING) }) };
+  const [id, { share = 1, ...changes } = {}] = rowOf(food, found), { raw, ...listed } = { ...MICROS[id], ...changes };
+  const counted = Object.fromEntries(MATTER.filter((nutrient) => listed[nutrient] !== undefined).map((nutrient) => [nutrient, listed[nutrient]]));
+  if (counted.vitaminC && !raw) counted.vitaminC *= LEFT_AFTER_COOKING;
   const isUnsure = kind === 'plant' && counted.vitaminC === undefined && (FRUIT_OR_VEG.includes(termsFor(food).category) || IN_PACKS.test(food)) && !NOT_QUITE.test(food) && !LITTLE_VITAMIN_C.test(food);
   return { kind, ...Object.fromEntries(Object.entries(counted).filter(([, value]) => value > 0).map(([nutrient, value]) => [nutrient, short(value * share)])), ...(isUnsure && { unsure: true }) };
 }
@@ -73,4 +86,4 @@ function goodFor(micros, grams) {
   return [has('iron') && 'plant iron', has('vitaminC') && 'vitamin C', has('vitaminA') && 'vitamin A'].filter(Boolean);
 }
 
-module.exports = { nutrientsOf, goodFor };
+module.exports = { nutrientsOf, listedFor, goodFor };

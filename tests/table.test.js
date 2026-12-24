@@ -15,8 +15,8 @@ const eaten = async (key, qty_value, stateHint = 'as_pack', qty_unit = 'g') => m
 // ── 2. Foods that got a generic guess ──
 for (const [name, kcal] of Object.entries({
   'canned mackerel in springwater': 156, 'smoked mackerel fillets': 354, 'curry roux block': 512, 'Japanese curry sauce mix': 512,
-  'medium grain white rice': 365, 'short grain brown rice': 362, cornflakes: 357, 'black olives': 207, 'canned red kidney beans': 127,
-  'dried udon noodles': 356, 'pasta spirals': 371, hazelnuts: 643, 'white miso paste': 199, 'wheat breakfast biscuits': 356,
+  'medium grain white rice': 340, 'short grain brown rice': 347, cornflakes: 370, 'black olives': 207, 'canned red kidney beans': 105,
+  'dried udon noodles': 356, 'pasta spirals': 348, hazelnuts: 643, 'white miso paste': 183, 'wheat breakfast biscuits': 339,
 })) {
   test(`${name} is on the list`, async () => {
     const facts = await tableFacts(name);
@@ -38,15 +38,15 @@ test('a label still counts for a food nobody knows', async () => {
 });
 
 test('a food that only sounds like one Cheffy knows has no numbers either', async () => {
-  for (const name of ['dragon beans', 'hokkien noodles', 'moon cheese']) { const facts = await tableFacts(name); assert.deepEqual([facts.source, facts.kcal, facts.protein, facts.fat, facts.carbs], ['missing', 0, 0, 0, 0], name); }
+  for (const name of ['dragon beans', 'glass onions', 'moon cheese']) { const facts = await tableFacts(name); assert.deepEqual([facts.source, facts.kcal, facts.protein, facts.fat, facts.carbs], ['missing', 0, 0, 0, 0], name); }
 });
 
 // ── 3. Cooked amounts ──
-for (const [name, kcal] of Object.entries({ 'cooked sushi rice': 122, 'cooked quinoa': 123, 'cooked pasta': 148, 'cooked red lentils': 141, 'cooked chicken breast': 131 })) {
+for (const [name, kcal] of Object.entries({ 'cooked sushi rice': 113, 'cooked quinoa': 123, 'cooked pasta': 139, 'cooked red lentils': 130, 'cooked chicken breast': 131 })) {
   test(`100g of ${name} is counted cooked, whatever the AI says`, async () => near((await eaten(name, 100)).kcal, kcal, 8));
 }
-test('a table entry for cooked rice is not converted twice', async () => near((await eaten('cooked white rice', 100)).kcal, 130, 1));
-test('uncooked rice stays uncooked', async () => near((await eaten('uncooked jasmine rice', 100)).kcal, 365, 1));
+test('a table entry for cooked rice is not converted twice', async () => near((await eaten('cooked white rice', 100)).kcal, 157.5, 1));
+test('uncooked rice stays uncooked', async () => near((await eaten('uncooked jasmine rice', 100)).kcal, 340, 1));
 
 // ── 5. Calories and fibre ──
 test('fresh food has the calories the table lists', async () => {
@@ -54,16 +54,16 @@ test('fresh food has the calories the table lists', async () => {
   for (const name of ['broccoli', 'orange', 'mushroom', 'almonds', 'rolled oats']) assert.equal((await tableFacts(name)).kcal, await listed(name));
 });
 test('carbs leave out the fibre, as Australian labels do', async () => {
-  const { carbs, fibre } = await tableFacts('quinoa'); // 64.2 with the fibre, the American way
-  near(carbs, 57.2, 0.01); near(fibre, 7, 0.01);
+  const { carbs, fibre } = await tableFacts('pinto beans'); // 62.6 with the fibre, the American way
+  near(carbs, 47.1, 0.01); near(fibre, 15.5, 0.01);
 });
-test('numbers from an Australian label have their fibre apart already', async () => near((await tableFacts('oat milk')).carbs, 6.7, 0.01));
+test('numbers from an Australian label have their fibre apart already', async () => near((await tableFacts('oat milk')).carbs, 10.2, 0.01));
 test('no food has less than no carbs', async () => {
   for (const name of [...Object.keys(CANON), ...getHotPathKeys()]) assert.ok((await tableFacts(name)).carbs >= 0, name);
 });
 
 // ── 7. Light versions ──
-for (const [name, kcal] of Object.entries({ 'light cooking cream': 180, 'light thickened cream': 180, 'extra light cream cheese': 175, 'light cream cheese': 175, 'light sour cream': 136, 'light tasty cheese': 328, 'light milk': 42 })) {
+for (const [name, kcal] of Object.entries({ 'light cooking cream': 180, 'light thickened cream': 180, 'extra light cream cheese': 175, 'light cream cheese': 175, 'light sour cream': 207, 'light tasty cheese': 328, 'light milk': 42 })) {
   test(`${name} is not the full-fat one`, async () => near((await tableFacts(name)).kcal, kcal, 15));
 }
-test('light still means nothing for foods without a light version', async () => near((await tableFacts('light rye bread')).kcal, 251, 1));
+test('light still means nothing for foods without a light version', async () => near((await tableFacts('light rye bread')).kcal, 234, 1));

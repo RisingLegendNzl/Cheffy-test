@@ -86,7 +86,7 @@ test('a day says what goes well together, how it\'s spread, and where things com
   assert.ok(Math.abs(about.protein - about.meals.reduce((sum, { protein }) => sum + protein, 0)) <= 1 && Number.isInteger(about.protein)); // added up before it's rounded
   const from = Object.fromEntries(about.sources.map(({ id, text }) => [id, text]));
   assert.equal(from.omega3, 'salmon fillets at dinner');
-  assert.match(from.calcium, /^low fat milk at breakfast, feta at lunch$/);
+  assert.match(from.calcium, /^low fat milk at breakfast, feta and wholemeal bread at lunch, salmon fillets and broccoli at dinner$/);
   assert.deepEqual(about.sources.map(({ id }) => id), ['iron', 'zinc', 'magnesium', 'calcium', 'vitaminC', 'vitaminA', 'omega3']);
   assert.deepEqual(about.ideas, []);
 });
@@ -120,7 +120,7 @@ test('a day lists a food for vitamin C only when it has a fair bit', async () =>
   assert.equal(sources.find(({ id }) => id === 'vitaminC').text, 'broccoli at dinner');
 });
 test('it isn\'t said when a food may well have vitamin C', async () => {
-  const { ideas } = await together(await day(['Lunch', { 'dried brown lentils': 60, 'tomato pasta sauce': 150 }], ['Dinner', { 'chicken breast': 180, 'baby potatoes': 300, broccoli: 200 }]));
+  const { ideas } = await together(await day(['Lunch', { 'dried brown lentils': 60, dragonfruit: 150 }], ['Dinner', { 'chicken breast': 180, 'baby potatoes': 300, broccoli: 200 }]));
   assert.ok(!ideas.some(({ id }) => id === 'iron'), JSON.stringify(ideas));
 });
 test('little fibre: the white rice, pasta or bread can be swapped', async () => {

@@ -5,11 +5,12 @@
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
 import { addUp, amountIn, countedRows, describeAmount, inKcal, inKj, isLess, rowKey, tableRows } from '../helpers/nutrition';
+import { describeSmall, mostOf, vitaminsOf } from '../helpers/vitamins';
 
 const None = () => <span aria-hidden="true">–</span>;
 
 /** Energy goes in twice. Its unit is in the name, which keeps the columns narrow enough for a phone. */
-const linesOf = (row) => (row.id === 'energy'
+const linesOf = (row) => (row.say ? [row] : row.id === 'energy'
   ? [{ ...row, name: 'Energy (kcal)', say: inKcal }, { ...row, name: 'Energy (kJ)', say: inKj, again: true, hint: undefined }]
   : [{ ...row, say: (value, column) => describeAmount(value, row.unit, isLess(row, column)) }]);
 
@@ -44,6 +45,28 @@ const Label = ({ title, about, columns, rows, children }) => (
 const Fact = ({ name, children }) => <p className="ps-nip-fact"><b>{name}</b> {children}</p>;
 
 // ── A product ──
+
+const inWords = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
+const inText = (name) => (/^(?:Vitamin|Folate|[A-Z][a-z]+ \(B)/.test(name) ? name.replace(/^V/, 'v').replace(/^([A-Z])(?=[a-z])/, (letter) => letter.toLowerCase()) : name.toLowerCase());
+
+/** All the vitamins and minerals of a food. They're hardly ever on a label, so they come from FSANZ's tables, also for a product with one. */
+const Vitamins = ({ nutrients, name }) => {
+  const rows = vitaminsOf(nutrients), most = mostOf(rows);
+  if (rows.length === 0) return <p className="ps-note">Food Standards Australia New Zealand has no vitamins and minerals for {name}, so Cheffy can't say what's in it.</p>;
+  return (
+    <Label
+      title="Vitamins and minerals"
+      about={most.length > 0 && `Most of all ${inWords(most.map((row) => inText(row.name)))}.`}
+      columns={[{ head: 'Per 100g', amount: (row) => row.per100 }, { head: '% of a day', percent: (row) => row.daily }]}
+      rows={rows.map((row) => ({ ...row, say: (value) => describeSmall(value, row.unit) }))}
+    >
+      <div className="ps-nip-more">
+        <p>From the food tables of Food Standards Australia New Zealand, for “{nutrients.of}”{nutrients.near ? ", which is the closest food they have. Another food's vitamins can be a little different" : ''}. Cooking takes some of the vitamin C and folate away.</p>
+        <p>% of a day is for an average adult, by the Food Standards Code. It has none for potassium, and sodium is one to keep low.</p>
+      </div>
+    </Label>
+  );
+};
 
 // What the meals make of a label that's for the food with more or less water in it
 const COUNTED = {
@@ -82,7 +105,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
   if (label === undefined && (!asked || state === 'reading')) return <p className="ps-nip-wait" role="status">Reading the nutrition label...</p>;
 
   const title = 'Nutrition information', per100 = (unit) => ({ head: `Per 100${unit}`, amount: (row) => row.per100, column: 'per100' });
-  const inMeals = (picked || !product) && facts && !facts.added;
+  const inMeals = (picked || !product) && facts && !facts.added, hasVitamins = (picked || !product) && facts?.nutrients !== undefined; // they're the same for the others, and not in plans from before they were kept
   const words = label && (
     <>
       {label.stars && <Fact name="Health stars">{label.stars} out of 5</Fact>}
@@ -106,31 +129,40 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
     const instead = !label.used && WHY_NOT[label.why] && facts && !facts.added
       && `${WHY_NOT[label.why]}, so ${picked ? 'your meals use' : 'with this product, your meals would use'} Cheffy's own: ${inShort(facts)}.`;
     return (
-      <Label title={title} about={size && `${size}.`} columns={columns} rows={nutrients}>
-        <div className="ps-nip-more">
-          {words}
-          {hasDaily && <p>% of a day is for one serving, and an average adult who eats 8,700 kJ a day.</p>}
-          {label.used && COUNTED[label.how] && <p>{COUNTED[label.how](label)} That makes it {inShort(totalsOf(label))}.</p>}
-          <p>This is the product's label at {store}. {instead || (label.used && inMeals && 'Your meals are worked out with it.')}</p>
-        </div>
-      </Label>
+      <>
+        <Label title={title} about={size && `${size}.`} columns={columns} rows={nutrients}>
+          <div className="ps-nip-more">
+            {words}
+            {hasDaily && <p>% of a day is for one serving, and an average adult who eats 8,700 kJ a day.</p>}
+            {label.used && COUNTED[label.how] && <p>{COUNTED[label.how](label)} That makes it {inShort(totalsOf(label))}.</p>}
+            <p>This is the product's label at {store}. {instead || (label.used && inMeals && 'Your meals are worked out with it.')}</p>
+          </div>
+        </Label>
+        {hasVitamins && <Vitamins nutrients={facts.nutrients} name={name} />}
+      </>
     );
   }
 
   if (facts?.source === 'missing') return <p className="ps-note">There are no nutrition numbers for {name} yet, so your meals don't count it.</p>;
   if (!facts) return <p className="ps-note" role="alert">The nutrition for this product couldn't be looked up. Open it again to retry.</p>;
   const reason = !product || state === 'off' ? '' : label !== undefined ? `${store} has no nutrition numbers for this product.` : "The label couldn't be read just now.";
+  const { of: listedAs, near } = facts.nutrients || {};
+  const from = facts.source === 'estimate' ? `Cheffy doesn't know ${name} yet, so these numbers are a rough estimate.`
+    : listedAs && !near ? `These are the numbers of Food Standards Australia New Zealand for “${listedAs}”.` : `These are Cheffy's own numbers for ${name}.`;
   return (
-    <Label title={title} columns={[per100('g')]} rows={tableRows(facts)}>
-      <div className="ps-nip-more">
-        {words}
-        <p>
-          {reason} {facts.source === 'estimate' ? `Cheffy doesn't know ${name} yet, so these numbers are a rough estimate.` : `These are Cheffy's own numbers for ${name}.`}
-          {inMeals && ' Your meals are worked out with them.'}
-          {state === 'off' && product && ` To see product labels, connect ${store} in Settings.`}
-        </p>
-      </div>
-    </Label>
+    <>
+      <Label title={title} columns={[per100('g')]} rows={tableRows(facts)}>
+        <div className="ps-nip-more">
+          {words}
+          <p>
+            {reason} {from}
+            {inMeals && ' Your meals are worked out with them.'}
+            {state === 'off' && product && ` To see product labels, connect ${store} in Settings.`}
+          </p>
+        </div>
+      </Label>
+      {hasVitamins && <Vitamins nutrients={facts.nutrients} name={name} />}
+    </>
   );
 };
 

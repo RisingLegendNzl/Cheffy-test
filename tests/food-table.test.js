@@ -38,7 +38,7 @@ test('the numbers agree with Health Canada', () => {
 });
 test('black pepper has the numbers of black pepper', async () => {
   const facts = await tableFacts('black pepper');
-  assert.deepEqual([facts.source, facts.kcal, facts.protein, facts.fat, facts.carbs, facts.fibre], ['table', 1138 / 4.184, 10.4, 3.3, 38.6, 25.3]);
+  assert.deepEqual([facts.source, facts.kcal, facts.protein, facts.fat, facts.carbs, facts.fibre], ['table', 1156 / 4.184, 10.4, 3.3, 38.6, 25.3]);
 });
 test('the calories fit the protein, fat and carbs', () => {
   const alcohol = /wine|beer|vanilla|lime juice/, plants = /pepper|allspice|seeds?$|dried |bay|cardamom|cloves|coriander|fenugreek|garlic|marjoram|nutmeg|onion|rosemary|saffron|sage|tarragon|thyme|turmeric|mushrooms|yeast|baking|bran/; // the USDA counts those in their own way

@@ -11,13 +11,18 @@ const KJ_PER_KCAL = 4.184;
 const ORDER = ['energy', 'protein', 'fat', 'saturated', 'trans', 'polyunsaturated', 'monounsaturated', 'cholesterol', 'carbs', 'sugars', 'fibre', 'sodium'];
 const place = ({ id }) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
 
-// Cheffy's own table only knows these
+// What Cheffy's own table has. The ones in it that a label prints under another one come from FSANZ, as far as that's for the very
+// same food. Its vitamins and minerals are in vitamins.js.
+const listed = (id) => ({ nutrients }) => (nutrients && !nutrients.near ? nutrients[id] : undefined);
 const IN_TABLE = [
   { id: 'energy', name: 'Energy', unit: 'kJ', of: ({ kcal }) => kcal * KJ_PER_KCAL },
   { id: 'protein', name: 'Protein', unit: 'g', of: ({ protein }) => protein },
   { id: 'fat', name: 'Fat, total', unit: 'g', of: ({ fat }) => fat },
+  { id: 'saturated', name: 'Saturated', unit: 'g', part: true, of: listed('saturated') },
   { id: 'carbs', name: 'Carbohydrate', unit: 'g', of: ({ carbs }) => carbs },
+  { id: 'sugars', name: 'Sugars', unit: 'g', part: true, of: listed('sugars') },
   { id: 'fibre', name: 'Dietary fibre', unit: 'g', of: ({ fibre }) => fibre },
+  { id: 'sodium', name: 'Sodium', unit: 'mg', of: listed('sodium') },
 ];
 
 /** Cheffy's own numbers per 100g as label rows. None for a food it knows nothing about: that isn't zero. */

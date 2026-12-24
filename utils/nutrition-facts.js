@@ -11,7 +11,9 @@
  *   state     'cooked' when the numbers are for the food as it's eaten. Otherwise they're for what's bought.
  *   density   grams in a ml
  *   kcal, protein, fat, carbs without the fibre, and fibre when it's known
- *   micros    vitamins and minerals in Cheffy's own table: see utils/nutrients.js. Not in plans from before 25 December 2026.
+ *   micros    vitamins and minerals in Cheffy's own table, for putting meals together: see utils/nutrients.js. Not in plans from
+ *             before 25 December 2026.
+ *   nutrients all of FSANZ's vitamins and minerals per 100g, for the app to show. Null when it has none, and not in older plans.
  * }
  * The app works a meal out again when another product is picked: see web/src/helpers/nutrition.js, which has to count the
  * same way as amountOf() here.
@@ -22,7 +24,7 @@
 const { lookupIngredientNutrition } = require('../api/nutrition-search.js');
 const { toAsSold, normalizeToGramsOrMl } = require('./transforms.js');
 const { numbersOn, madeUpFrom } = require('./nutrition-label');
-const { nutrientsOf } = require('./nutrients');
+const { nutrientsOf, listedFor } = require('./nutrients');
 
 const quiet = () => {};
 
@@ -56,6 +58,7 @@ async function tableFacts(food, log = quiet) {
     protein, fat, carbs,
     ...(!missing && found.fiber >= 0 && { fibre: Number(found.fiber) }),
     micros: nutrientsOf(name, found),
+    nutrients: missing ? null : listedFor(name, found),
   };
 }
 

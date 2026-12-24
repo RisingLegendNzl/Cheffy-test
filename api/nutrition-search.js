@@ -411,6 +411,13 @@ const KEY_BY_NAME = new Map([
   ...LIST_KEYS.map((key) => [withoutPrepWords(key), key]),
 ].map(([name, key]) => [sameWords(name), key]).reverse());
 
+// normalizeKey takes these for their plain kind, but they have numbers of their own
+const NOT_THE_PLAIN_ONE = [
+  [/\blean\b.*\b(?:beef|mince)\b.*\b(?:mince|beef)\b|\b(?:beef mince|minced beef|ground beef)\b.*\blean\b/i, 'ground_beef_lean'], [/\bunsalted\b.*\bbutter\b|\bbutter\b.*\bunsalted\b/i, 'butter_unsalted'], [/\braw sugar\b/i, 'raw_sugar'],
+  [/\b(?:low fat|light|lite|skim)\b.*\blactose[ -]free\b|\blactose[ -]free\b.*\b(?:low fat|light|lite|skim)\b/i, 'low_fat_lactose_free_milk'], [/\blactose[ -]free\b(?: full cream)? milk\b/i, 'lactose_free_milk'],
+  [/\b(?:low|reduced|less)[ -](?:salt|sodium) soy sauce\b|\bsalt[ -]reduced soy sauce\b/i, 'low_salt_soy_sauce'], [/\bfresh (?:egg )?(?:pasta|fettuccine|spaghetti|linguine|tagliatelle|lasagne sheets)\b/i, 'fresh_pasta'], [/\bpink lady\b/i, 'pink_lady_apple'], [/\bfuji\b/i, 'fuji_apple'],
+].filter(([, key]) => isHotPath(key));
+
 /**
  * Finds the list entry for an ingredient, only when it is the same food.
  * Matching on part of a name is not safe: "almond milk" is not almonds.
@@ -831,7 +838,8 @@ async function lookupIngredientNutrition(ingredientKey, log = console.log) {
   
   // --- TIER 1: HOT-PATH (RFC-002 enforced) ---
   // Not for "light" foods: normalizedKey doesn't have that word, and matchToLists() looks for the light version first
-  let out = /\blight\b/i.test(query) ? null : lookupHotPath(normalizedKey, log);
+  const said = query.replace(/_/g, ' '), own = NOT_THE_PLAIN_ONE.find(([pattern]) => pattern.test(said));
+  let out = own ? lookupHotPath(own[1], log) : /\blight\b/i.test(query) ? null : lookupHotPath(normalizedKey, log);
 
   // --- TIER 2: CANONICAL ---
   if (!out) {
