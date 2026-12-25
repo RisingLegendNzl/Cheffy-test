@@ -8,8 +8,8 @@
  * The foods come from the Nutrition Coach skill (azanko/nutrition-coach-skill, MIT), for what shops here sell.
  *
  * It comes after everything somebody needs: what they can't have, the dishes they ask for, the targets and the budget. The foods
- * in it are still put on the list by code when the AI forgot them. web/src/helpers/focus.js has the same groups, and says what a
- * plan has of them.
+ * in it still get on the menu when the AI forgot them: see utils/plan-menu.js. web/src/helpers/focus.js has the same groups, and says
+ * what a plan has of them.
  */
 
 'use strict';
@@ -105,26 +105,14 @@ function describeFocus(focus, { limits = needsIn(), formData, days = WEEK } = {}
   ].filter(Boolean).join(' ');
 }
 
-/** Some days, spread out: 2 of 7 are the 2nd and the 6th */
-const spread = (many, days) => Array.from({ length: many }, (_, i) => Math.min(days, Math.max(1, Math.round((i + 0.5) * days / many + 0.5))));
-
 /**
- * The list with what the focus is about. A food for it that's on there already stays on, whatever comes off for the budget, and
- * what the AI forgot is put on.
- * @param {{ foods: object[] }} list - With the menu, from tidyWeek() in utils/week-list.js
- * @param {{ focus: object, limits: object, formData: object, days: number, isAtHome: (name: string) => boolean }} about
+ * What a menu has to have for its focus: { greens: 2, colour: 2 }, on how many days there's something of each.
+ * @param {object} focus - From focusIn()
+ * @param {{ limits: object, formData: object, days: number }} about
  */
-function withFocus({ foods, ...rest }, { focus, limits, formData, days, isAtHome }) {
-  const next = [...foods];
-  for (const { id, foods: ideas } of focus.any ? groupsOf(focus.parts.flatMap((part) => PARTS[part].groups), { limits, form: formData }) : []) {
-    const { pattern, dear, portion, role } = GROUPS[id], often = daysFor(id, days);
-    let at = next.findIndex(({ key }) => pattern.test(key) && !(isSmall(formData) && dear?.test(key) && !ideas.includes(key)));
-    if (at < 0) at = next.push({ key: ideas[0], role, amount: 0, days: [], usual: null, atHome: isAtHome(ideas[0]) }) - 1;
-    const food = next[at], on = new Set(food.days);
-    for (const day of [...spread(often, days), ...Array.from({ length: days }, (_, i) => i + 1)]) if (on.size < often) on.add(day);
-    next[at] = { ...food, amount: Math.max(food.amount, often * portion), days: [...on].sort((a, b) => a - b), ...(!food.asked && { asked: true, focus: true }) };
-  }
-  return { ...rest, foods: next };
-}
+const daysOf = (focus, { limits, formData, days }) => Object.fromEntries(focus.any ? groupsOf(focus.parts.flatMap((id) => PARTS[id].groups), { limits, form: formData }).map(({ id }) => [id, daysFor(id, days)]) : []);
 
-module.exports = { focusIn, describeFocus, withFocus, GROUPS, PARTS };
+/** Which of those groups are in a dish, by the names of its foods. What's too dear for a small budget doesn't count there. */
+const groupsWith = (names, groups, formData) => groups.filter((id) => names.some((name) => GROUPS[id].pattern.test(name) && !(isSmall(formData) && GROUPS[id].dear?.test(name))));
+
+module.exports = { focusIn, describeFocus, daysOf, groupsWith, GROUPS, PARTS };

@@ -38,8 +38,11 @@ async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, wish
     }
     return dishes.get(dish.id);
   };
-  await Promise.all(menuParts(repeats).map(async (types) => {
-    const isEarly = types.includes('Breakfast') || types.includes('Snack'), isMain = !isEarly, own = wishes.filter((wish) => wish.isEarly === isEarly), label = `Ideas for ${types.map((type) => type.toLowerCase()).join(' and ')}`;
+  const isFirst = (types) => types.includes('Breakfast') || types.includes('Snack'), questions = menuParts(repeats);
+  await Promise.all(questions.map(async (types) => {
+    const isEarly = isFirst(types), isMain = !isEarly, alike = questions.filter((other) => isFirst(other) === isEarly);
+    const own = wishes.filter((wish) => wish.isEarly === isEarly).filter((_, i) => i % alike.length === alike.indexOf(types)); // each in one question
+    const label = `Ideas for ${types.map((type) => type.toLowerCase()).join(' and ')}`;
     let leader = null, turnedDown = [];
     await askAI({
       models, label, log, ...MENU_AI,

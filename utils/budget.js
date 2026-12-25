@@ -36,9 +36,9 @@ function budgetFor(choice, days = WEEK) {
 //   aDish  what a dish they'd like better is worth, in dollars
 //   below  what a dollar counts as long as the shop is under its aim, and over: past the end of the range
 const SPENDING = {
-  'Extreme Budget': { aDish: 4, below: 1, over: 1.6 },
-  'Best Value': { aim: 0.35, top: 0.8, aDish: 9, below: 0.35, over: 2 },
-  'Quality Focus': { aim: 0.5, top: 0.95, aDish: 14, below: 0.12, over: 2.5 },
+  'Extreme Budget': { aDish: 4, below: 1, over: 4 },
+  'Best Value': { aim: 0.35, top: 0.8, aDish: 9, below: 0.35, over: 4 },
+  'Quality Focus': { aim: 0.5, top: 0.95, aDish: 14, below: 0.12, over: 4 },
 };
 const VARIETIES = ['High Repetition', 'Balanced Variety', 'Low Repetition'];
 // For each of those: how many different ones there are in a week, and how many times one can be there

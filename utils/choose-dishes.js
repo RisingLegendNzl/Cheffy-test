@@ -15,6 +15,8 @@
 
 'use strict';
 
+const { costOf } = require('./price-steps');
+
 // What takes away from a menu, as a part of what a dish is worth (aDish in utils/budget.js)
 const PLACE = 0.015;                    // for every place further down in what the AI wrote: its first idea is usually the best
 const OTHER_MEAL = 0.12;                // a lunch for dinner, or the other way around
@@ -22,7 +24,7 @@ const AGAIN = [0.06, 0.3, 1], TOO_OFTEN = 1.5; // the same dish once more, for w
 const ONE_KIND_LESS = 0.45;             // for every dish fewer than there should be, of the breakfasts, say
 const TWICE_A_DAY = 2.5, ALIKE = 0.28, NEXT_DAY = 0.08; // the same dish, another with the same main food or of the same kind, and the day after
 const GREENS = 0.5;                     // no vegetables, or no fruit
-const FOCUS = 0.7;                      // a day without what the focus of the menu asks for
+const FOCUS = 3;                        // a day without what the focus of the menu asks for: that's what they chose it for
 const NOT_ASKED = 100;                  // what they asked for isn't there
 const OFF = 0.12;                       // a day that's 10% further off a target than the portions can put right, and four times that for 20%
 // How far a day's dishes can be off by themselves, before the portions are set: [too little, too much]
@@ -33,13 +35,6 @@ const HAS_TO = 8;                       // the same when it's only about the mon
 const ROUNDS = 40, BETTER = 1e-6;
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-
-/** What an amount of a food costs in whole packs. More than all of its steps is that much more. */
-function costOf(steps, amount) {
-  if (!(amount > 0) || steps.length === 0) return 0;
-  const step = steps.find(({ upTo }) => upTo >= amount - 1e-6);
-  return step ? step.cost : steps.at(-1).cost * amount / steps.at(-1).upTo;
-}
 
 /**
  * A dish at the size of a meal: what goes in it, and what that comes to. Eggs, slices and bananas stay whole.
@@ -65,7 +60,7 @@ function sized(parts, foods, kcal) {
  * @param {object[]} ask.dishes - [{ id, type: the meal it's written for, parts: see sized(), harm: what's against it, 0 for nothing, place: in what
  *   the AI wrote, form: 'pasta', main: the key of its main protein, kin: the same for two that are hardly different, meets: numbers of the wishes
  *   it meets, focus: names of the groups it has }]
- * @param {Map<string, { steps: object[], per: object, role: string }>} ask.foods - steps: from priceSteps() in utils/week-shop.js. One of no
+ * @param {Map<string, { steps: object[], per: object, role: string }>} ask.foods - steps: from priceSteps() in utils/price-steps.js. One of no
  *   cost for what's at home. per: the kcal, p, f and c of a gram
  * @param {{ calories, protein, fat, carbs }} ask.targets - A day's
  * @param {(type: string) => number} ask.kcalFor - What a meal comes to
@@ -203,4 +198,4 @@ function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 
   };
 }
 
-module.exports = { chooseDishes, sized, costOf, isMainMeal: (type) => /^(?:lunch|dinner)/i.test(type) };
+module.exports = { chooseDishes, sized, isMainMeal: (type) => /^(?:lunch|dinner)/i.test(type) };

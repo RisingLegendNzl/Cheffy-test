@@ -73,5 +73,43 @@ function matcherFor(foods) {
   };
 }
 
+// Foods that are as good as the same in a dish. One pack does for all dishes, whatever each of them calls it.
+const any = (...names) => new RegExp(`^(?:${names.join('|')})$`);
+const FAMILIES = [
+  ['milk', any('(?:(?:full|cream|whole|low|reduced|fat|light|lite|skim|fresh|dairy) )*milk')],
+  ['tasty cheese', any('(?:(?:grated|shredded|sliced|mature|vintage|light|extra|sharp|mild|strong|reduced|low|fat|white) )*(?:cheddar|tasty|colby)(?: cheese)?(?: (?:slices?|block))?', '(?:(?:grated|shredded|sliced) )*cheese(?: slices?)?')],
+  ['yoghurt', any('(?:(?:greek|natural|plain|low|reduced|full|fat|free|light|unsweetened|style|thick) )*yogh?urt')],
+  ['white rice', any('(?:(?:jasmine|basmati|long|medium|grain|white|steamed|uncooked|dry) )*rice')],
+  ['short pasta', any('(?:(?:dried|dry|wholemeal|elbow|large|small|short|mini) )*(?:penne|macaroni|elbows?|spirals?|fusilli|rigatoni|shells?|farfalle|pasta)(?: rigate)?(?: pasta)?')],
+  ['long pasta', any('(?:(?:dried|dry|wholemeal|thin) )*(?:spaghetti|linguine|fettuc+ine|tagliatelle|angel hair)(?: pasta)?')],
+  ['bread', any('(?:(?:wholemeal|wholegrain|whole|grain|white|multigrain|mixed|seeded|sandwich|sliced|soft|sourdough|crusty|soy|linseed|and|rye|helga\'s) )*(?:bread|sourdough|toast)(?: (?:slices?|loaf))?')],
+  ['wraps', any('(?:(?:wholemeal|wholegrain|white|flour|soft|large|mini|plain|tortilla|multigrain) )*(?:wraps?|tortillas?)')],
+  ['beef mince', any('(?:(?:extra|lean|premium|regular|heart|smart) )*beef mince', '(?:lean )?(?:minced|ground) beef')],
+  ['stewing beef', any('(?:(?:diced|stewing|casserole|gravy|braising|slow|cooking|chuck|blade|lean) )*beef(?: (?:chuck|blade|casserole|stewing|gravy|cheeks?|shin))?(?: (?:steaks?|pieces|cubes))?(?<!^beef)', '(?:chuck|blade|braising) steaks?')],
+  ['potatoes', any('(?:(?:white|washed|brushed|baby|chat|red|creme|royale|desiree|small|large|mashing|roasting|floury|waxy) )*potato(?:es)?')],
+  ['brown onion', any('(?:(?:brown|yellow|white|small|large) )*onions?')],
+  ['lemon', any('(?:fresh )?lemons?(?: juice)?')], ['lime', any('(?:fresh )?limes?(?: juice)?')],
+  ['paprika', any('(?:(?:smoked|sweet|ground|mild|hungarian|spanish) )*paprika')], ['chilli', any('(?:(?:dried|ground|red|crushed|hot) )*chill?i (?:flakes|powder)', 'cayenne(?: pepper)?')],
+  ['mixed herbs', any('(?:(?:dried|mixed|italian) )*(?:herbs?|italian seasoning)(?: mix)?')], ['oats', any('(?:(?:rolled|quick|instant|traditional|wholegrain|porridge) )*oats')],
+  ['frozen berries', any('(?:frozen )?mixed berries', 'frozen berries')], ['frozen vegetables', any('frozen (?:(?:mixed|stir[- ]?fry|garden|winter) )*(?:vegetables|veg(?:gies)?)(?: mix)?')],
+  ['canned tomatoes', any('(?:canned|tinned) (?:(?:diced|crushed|chopped|whole|peeled|cherry) )*tomatoes')], ['peanut butter', any('(?:(?:crunchy|smooth|natural) )*peanut butter')],
+  ['white fish', any('(?:(?:white|firm|frozen|skinless) )*(?:fish|basa|hoki|hake|whiting)(?: fillets?)?')], ['parsley', any('(?:(?:flat|leaf|curly|continental|fresh|dried) )*parsley')], ['thyme', any('(?:(?:fresh|dried) )*thyme')], ['rosemary', any('(?:(?:fresh|dried) )*rosemary')],
+];
+// And when every dollar counts
+const NEARLY = [['stock', any('(?:(?:salt|reduced|beef|chicken|vegetable|low|liquid) )*(?:stock|broth)')], ['mustard', any('(?:(?:dijon|wholegrain|english|american|seeded) )*mustard')], ['vinegar', any('(?:(?:white|red|wine|apple|cider|malt) )*vinegar')], ['kidney beans', any('(?:canned )?(?:(?:red|kidney|black|four|bean|mixed|mix|pinto) )*beans?(?: mix)?(?<!^beans)(?<!^(?:mixed|red) beans)')]];
 
-module.exports = { matcherFor, atHomeIn, GOES_WITHOUT_SAYING, OLIVE_OIL, FRYING_OIL };
+const IN_ML = /\b(?:oils?|milk|juice|stock|broth|vinegar|cream|soy sauce|tamari|fish sauce|oyster sauce|mirin|worcestershire(?: sauce)?)\b(?! (?:powder|cheese|cubes?|crackers?))/i;
+/** What a food is measured in: 'g' or 'ml'. */
+const unitOf = (food) => (IN_ML.test(String(food || '').replace(/_/g, ' ')) ? 'ml' : 'g');
+
+/**
+ * The family a food is in, or null when nothing else will do.
+ * @param {string} food
+ * @param {{ isSmall?: boolean }} [about] - isSmall: on a small budget one kind of stock does for all dishes
+ */
+function familyOf(food, { isSmall = false } = {}) {
+  const names = [String(food || '').toLowerCase().replace(/_/g, ' ').replace(/[-,]/g, ' ').replace(/\s+/g, ' ').trim(), tidyName(food)];
+  return [...FAMILIES, ...(isSmall ? NEARLY : [])].find(([, pattern]) => names.some((name) => pattern.test(name)))?.[0] || null;
+}
+
+module.exports = { matcherFor, atHomeIn, familyOf, unitOf, GOES_WITHOUT_SAYING, OLIVE_OIL, FRYING_OIL };

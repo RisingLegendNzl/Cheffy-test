@@ -1,0 +1,125 @@
+'use strict';
+// From what the AI thinks of to a menu that can be bought (utils/plan-menu.js, utils/write-menu.js)
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { answer } = require('./stand-ins');
+const { openKitchen, COOKBOOK } = require('./stand-ins/kitchen');
+const { openShop } = require('../utils/shop');
+const { planMenu } = require('../utils/plan-menu');
+const { writeMenu } = require('../utils/write-menu');
+const { ideasFor, mealsFor } = require('../utils/plan-prompts');
+const { menuSizeFor } = require('../utils/budget');
+const { needsIn, notAllowed } = require('../utils/food-needs');
+const { focusIn } = require('../utils/focus');
+const { levelsIn } = require('../utils/complexity');
+const { forgetWhatWorks } = require('../utils/ask-ai');
+
+const FORM = { store: 'Coles', days: '3', eatingOccasions: '4', costPriority: 'Best Value', mealVariety: 'Balanced Variety', cuisine: '', gender: 'female', age: '30', height: '170', weight: '65', goal: 'maintain' };
+const EATS = { calories: 2400, protein: 130, fat: 80, carbs: 280 };
+const part = (share) => Object.fromEntries(Object.entries(EATS).map(([kind, value]) => [kind, value * share]));
+
+async function plan(more = {}, kitchen = {}) {
+  const formData = { ...FORM, ...more }, days = Number(formData.days), limits = needsIn(formData), said = [], events = [];
+  const opened = openKitchen(kitchen), shop = openShop('Coles', {}), ready = shop.start();
+  const result = await planMenu({
+    days, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: ideasFor({ days, formData, random: () => 0.4 }), models: ['gpt-6-luna', 'gpt-6.1-terra'],
+    store: 'Coles', shop, ready, isLate: () => false, log: (text) => said.push(text), sendEvent: (event, data) => events.push({ event, ...data }), random: () => 0.5,
+  });
+  return { ...result, said, events, asked: opened.asked, dishes: result.menu.flat(), names: result.menu.flat().map(({ name }) => name), foodNames: result.foods.map(({ name }) => name) };
+}
+
+test('there\'s a whole dish for every meal, made from what\'s on the list, for the shop\'s prices', async () => {
+  const { menu, foods, dishes, cost, needed, names, asked } = await plan(), known = new Map(foods.map((food) => [food.key, food]));
+  assert.deepEqual(menu.map((day) => day.map(({ type }) => type)), Array(3).fill(['Breakfast', 'Lunch', 'Dinner', 'Snack']));
+  for (const { name, parts } of dishes) { assert.ok(parts.length >= 2, name); for (const { key } of parts) assert.ok(known.has(key), `${name}: ${key}`); }
+  for (const { name, amount, there, steps, product, atHome } of foods) assert.ok(amount > 0 && there >= amount * 0.98 && steps.length > 0 && (product || atHome), `${name}: ${amount} of ${there}`);
+  assert.ok(Math.abs(foods.reduce((sum, food) => sum + food.cost, 0) - cost) < 0.01);
+  assert.ok(needed > 5 && needed <= cost, `$${needed} of $${cost}`);
+  const isOwn = (name) => COOKBOOK.some((dish) => dish.name === name);
+  assert.ok(menu.flat().filter(({ type }) => type !== 'Snack').every(({ name }) => isOwn(name)) && names.filter(isOwn).length >= 10, names.join(', ')); // the AI's own dishes go first
+  assert.equal(asked.length, 2); // two questions, and nothing more
+  for (const day of menu) assert.equal(new Set(day.map(({ name }) => name)).size, day.length);
+});
+test('a dish is there as soon as it\'s written, not when the answer is complete', async () => {
+  const formData = { ...FORM }, there = [], { repeats } = menuSizeFor(FORM.costPriority, { variety: FORM.mealVariety, days: 3, meals: mealsFor(4) });
+  openKitchen();
+  let isDone = false;
+  const usual = answer.ai, text = (request) => JSON.stringify(usual(request.messages.map(({ content }) => content).join('\n'), request));
+  answer.openai = (request) => { const said = text(request); return { ok: true, status: 200, body: (async function* pour() { for (let i = 0; i < said.length; i += 400) { yield Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: { content: said.slice(i, i + 400) } }] })}\n\n`); await new Promise((resolve) => { setTimeout(resolve, 5); }); } isDone = true; yield Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`); }()) }; };
+  try {
+    const dishes = await writeMenu({ days: 3, formData, limits: needsIn(formData), perMeal: { main: part(0.28), snack: part(0.16) }, ideas: ideasFor({ days: 3, formData }), repeats, wishes: [], models: ['gpt-6-luna'], log: () => {}, onDish: ({ name }) => there.push({ name, isDone }) });
+    assert.ok(there.filter((one) => !one.isDone).length >= 3, JSON.stringify(there));
+    assert.equal(there.length, dishes.length); // each only once
+    assert.deepEqual(dishes.filter(({ type }) => type === 'Lunch').map(({ place }) => place), dishes.filter(({ type }) => type === 'Lunch').map((_, i) => i));
+  } finally { answer.openai = null; }
+});
+test('what they asked for is on the menu, on a small budget too', async () => {
+  const { names, foodNames, asked, wished } = await plan({ cuisine: 'salmon', costPriority: 'Extreme Budget' });
+  assert.ok(names.some((name) => /Salmon/.test(name)) && foodNames.includes('salmon fillets'), names.join(', '));
+  assert.ok(!(await plan({ costPriority: 'Extreme Budget' })).foodNames.includes('salmon fillets'));
+  assert.deepEqual(wished, ['salmon']);
+  assert.ok(asked.some((prompt) => /They ask for: salmon\./.test(prompt)));
+});
+test('a dish they name that no AI wrote comes from the house', async () => {
+  const extra = [['Coles Macaroni', '500g', 1, [355, 12, 2, 71]], ['Coles Butter', '250g', 4, [730, 1, 81, 1]], ['Coles Plain Flour', '1kg', 1.4, [350, 11, 1, 71]], ['Coles Dijon Mustard', '200g', 2, [150, 7, 10, 5]], ['Coles Frozen Peas', '1kg', 2.6, [74, 5, 0.6, 9]]];
+  const { names, wished } = await plan({ cuisine: 'mac & cheese' }, { extra });
+  assert.ok(names.includes('Mac and Cheese with Peas'), names.join(', '));
+  assert.deepEqual(wished, ['mac & cheese']);
+});
+test('without any AI there\'s still a menu', async () => {
+  forgetWhatWorks();
+  openKitchen();
+  const lost = () => ({ ok: false, status: 500, text: async () => 'down' });
+  answer.openai = lost;
+  try {
+    const { menu, names, said } = await plan({}, {});
+    assert.equal(menu.flat().length, 12);
+    assert.ok(names.every(Boolean) && said.some((text) => /going on with what there is/.test(text)));
+  } finally { answer.openai = null; forgetWhatWorks(); }
+});
+test('every plan has olive oil, salt and pepper on the list, unless they\'re at home', async () => {
+  for (const costPriority of ['Extreme Budget', 'Best Value', 'Quality Focus']) {
+    const { foods } = await plan({ costPriority });
+    for (const name of ['olive oil', 'salt', 'black pepper']) assert.ok(foods.find((food) => food.name === name)?.cost > 0, `${costPriority}: ${name}`);
+    assert.ok(foods.find(({ name }) => name === 'olive oil').amount >= 36);
+  }
+  const { foods } = await plan({ pantry: 'olive oil, salt and pepper' });
+  for (const name of ['olive oil', 'salt', 'black pepper']) { const food = foods.find((one) => one.name === name); assert.deepEqual([food.atHome, food.cost], [true, 0], name); }
+});
+test('a jar the shop hasn\'t got isn\'t in the dish', async () => {
+  const dishes = COOKBOOK.map((dish) => (dish.name === 'Egg Fried Rice' ? { ...dish, foods: { ...dish.foods, 'szechuan peppercorns': 1 } } : dish)).sort((a, b) => /Egg Fried/.test(b.name) - /Egg Fried/.test(a.name));
+  const { dishes: chosen, foodNames } = await plan({ days: '3', cuisine: 'fried rice' }, { dishes }), rice = chosen.find(({ name }) => name === 'Egg Fried Rice');
+  assert.ok(rice && !rice.parts.some(({ key }) => /szechuan/.test(key)));
+  assert.ok(!foodNames.some((name) => /szechuan/.test(name)));
+});
+test('a dearer tier has other dishes, and each stays near its own range', async () => {
+  const costs = [];
+  for (const costPriority of ['Extreme Budget', 'Best Value', 'Quality Focus']) { const { cost } = await plan({ days: '7', costPriority }), { to } = menuSizeFor(costPriority, { variety: FORM.mealVariety, days: 7, meals: mealsFor(4) }); costs.push(cost); assert.ok(cost <= to, `${costPriority}: $${cost} of $${to}`); }
+  assert.ok(costs[0] < costs[1] && costs[1] < costs[2], costs.join(', '));
+});
+test('what they can\'t have is in no dish and in no product', async () => {
+  const limits = needsIn({ diet: 'vegetarian', allergies: ['nuts'] });
+  const { dishes, foodNames, foods } = await plan({ days: '7', diet: 'vegetarian', allergies: ['nuts'] });
+  assert.deepEqual([...foodNames, ...foods.flatMap(({ products = [] }) => products.map(({ name }) => name))].filter((name) => notAllowed(name, limits)), []);
+  assert.equal(dishes.length, 28);
+});
+test('the focus of a menu is in it, also when the AI forgot it', async () => {
+  const { foodNames, menu, foods } = await plan({ focus: 'dense', days: '3' }, { dishes: COOKBOOK.filter(({ foods: own }) => !Object.keys(own).some((name) => /spinach|berries/.test(name))), extra: [['Coles Navel Oranges', '1kg', 3.5, [42, 1, 0.1, 8]]] });
+  assert.ok(foodNames.some((name) => /spinach|celery|beetroot|lettuce/.test(name)), foodNames.join(', '));
+  const colour = foods.filter(({ name }) => /berries|orange/.test(name)).map(({ key }) => key);
+  assert.ok(menu.some((day) => day.some(({ parts }) => parts.some(({ key }) => colour.includes(key)))), foodNames.join(', '));
+});
+test('what they had lately isn\'t back so soon', async () => {
+  const first = await plan({ days: '3' }), recent = { dishes: [...new Set(first.names)].slice(0, 6), styles: [] };
+  const formData = { ...FORM }, limits = needsIn(formData), shop = (openKitchen(), openShop('Coles', {}));
+  const { menu } = await planMenu({ days: 3, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: { ...ideasFor({ days: 3, formData }), recent }, models: ['gpt-6-luna'], store: 'Coles', shop, ready: shop.start(), isLate: () => false, log: () => {}, sendEvent: () => {} });
+  const again = menu.flat().filter(({ name }) => recent.dishes.includes(name)).length, before = first.names.filter((name) => recent.dishes.includes(name)).length;
+  assert.ok(again < before / 2, `${again} of ${before}`);
+});
+test('the loading screen hears about every food and what it costs', async () => {
+  const { events, foods } = await plan(), last = events.filter(({ event }) => event === 'shopping:chosen').at(-1);
+  assert.ok(events.filter(({ event }) => event === 'ingredient:searching').length >= 15);
+  assert.deepEqual(last.items.map(({ key }) => key).sort(), foods.map(({ key }) => key).sort());
+  for (const { key } of last.items) assert.ok(events.some((one) => one.event === 'ingredient:searching' && one.key === key), key);
+});

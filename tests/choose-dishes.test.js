@@ -4,7 +4,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('./stand-ins');
-const { chooseDishes, sized, costOf } = require('../utils/choose-dishes');
+const { chooseDishes, sized } = require('../utils/choose-dishes');
+const { costOf } = require('../utils/price-steps');
 
 const pack = (grams, price) => Array.from({ length: 8 }, (_, i) => ({ upTo: grams * (i + 1), cost: price * (i + 1), units: i + 1 }));
 const per = (kcal, p, f, c) => ({ kcal: kcal / 100, p: p / 100, f: f / 100, c: c / 100 });

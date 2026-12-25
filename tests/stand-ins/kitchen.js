@@ -1,6 +1,6 @@
 /**
- * A pretend Coles and a pretend AI for whole plans. The AI writes a list for the plan, better products for some of it, and
- * meals out of whatever a day's prompt says there is.
+ * A pretend Coles and a pretend AI for whole plans. The AI writes the dishes to choose from, better products for some of what's bought,
+ * and the recipes.
  */
 
 'use strict';
@@ -35,44 +35,42 @@ const SHELVES = onShelf([
   ['Coles Garlic', '100g', 1.6, [125, 6, 0.3, 20]], ['Coles Lemons', '500g', 3, [28, 0.8, 0.2, 2]], ['Coles Ground Cumin', '35g', 1.6, [420, 18, 22, 34]], ['Coles Dried Oregano', '10g', 1.4, [260, 9, 4, 26]], ['Coles Smoked Paprika', '35g', 1.7, [313, 14, 13, 19]],
 ]);
 
-// The most important first: food, role, amount for a week, days
-const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
-const LIST = [
-  ['rolled oats', 'carbs', 560, EVERY_DAY], ['jasmine rice', 'carbs', 800, EVERY_DAY], ['free range eggs', 'protein', 700, [1, 3, 5, 7]], ['chicken breast', 'protein', 900, [1, 2, 4, 6]],
-  ['wholemeal bread', 'carbs', 700, EVERY_DAY], ['frozen mixed vegetables', 'veg', 1000, [1, 2, 4, 5, 7]], ['bananas', 'fruit', 900, EVERY_DAY], ['low fat milk', 'dairy', 2500, EVERY_DAY],
-  ['peanut butter', 'fat', 220, [1, 2, 4, 6]], ['olive oil', 'fat', 110, EVERY_DAY], ['greek yoghurt', 'dairy', 900, [2, 3, 5, 6, 7]], ['canned tuna in springwater', 'protein', 425, [3, 5, 7]],
-  ['penne pasta', 'carbs', 500, [3, 5, 6]], ['carrots', 'veg', 700, [1, 3, 5, 6]], ['apples', 'fruit', 700, [2, 4, 6, 7]], ['canned chickpeas', 'protein', 450, [2, 4, 6]],
-  ['canned diced tomatoes', 'veg', 800, [3, 5, 6]], ['salmon fillets', 'protein', 460, [3, 7]], ['broccoli', 'veg', 500, [2, 4, 7]], ['almonds', 'fat', 150, [3, 5, 7]],
-  ['lean beef mince', 'protein', 500, [5, 6]], ['potatoes', 'carbs', 1000, [2, 4, 7]], ['tasty cheese', 'dairy', 200, [1, 4, 6]], ['baby spinach', 'veg', 280, [1, 3, 6]],
-  ['frozen mixed berries', 'fruit', 500, [1, 3, 5]], ['soy sauce', 'flavour', 60, [1, 2, 4]], ['honey', 'flavour', 80, [2, 5, 7]],
-  ['garlic', 'flavour', 50, EVERY_DAY], ['lemon', 'flavour', 100, [1, 3, 5]], ['ground cumin', 'flavour', 8, [2, 4, 6]], ['dried oregano', 'flavour', 4, [3, 5, 7]], ['smoked paprika', 'flavour', 6, [1, 4, 6]],
-].map(([key, role, amount, days]) => ({ key, role, amount, days, pack: 500, price: 4 }));
+// What the pretend AI thinks of, its best ideas first: name, and what goes in it
+const COOKBOOK = Object.entries({
+  Breakfast: [
+    ['Banana and Peanut Butter Porridge', { 'rolled oats': 80, 'low fat milk': 250, bananas: 1, 'peanut butter': 20, honey: 5 }], ['Scrambled Eggs on Toast with Spinach', { 'free range eggs': 3, 'wholemeal bread': 2, 'baby spinach': 50, 'olive oil': 5 }],
+    ['Berry Overnight Oats', { 'rolled oats': 70, 'greek yoghurt': 120, 'low fat milk': 130, 'frozen mixed berries': 100, honey: 10 }], ['Apple and Almond Porridge', { 'rolled oats': 80, 'low fat milk': 250, apples: 1, almonds: 15, honey: 10 }],
+    ['Cheese Omelette with Toast', { 'free range eggs': 3, 'tasty cheese': 30, 'wholemeal bread': 2, 'baby spinach': 30, 'olive oil': 5 }], ['Yoghurt with Banana, Oats and Almonds', { 'greek yoghurt': 200, bananas: 1, 'rolled oats': 40, almonds: 15, honey: 10 }],
+    ['Eggs in Tomato Sauce with Toast', { 'free range eggs': 2, 'canned diced tomatoes': 200, 'wholemeal bread': 2, garlic: 5, 'smoked paprika': 2, 'olive oil': 5 }],
+  ],
+  Lunch: [
+    ['Garlic Soy Chicken with Rice and Broccoli', { 'chicken breast': 150, 'jasmine rice': 85, broccoli: 120, 'soy sauce': 15, garlic: 5, lemon: 10, 'olive oil': 8 }], ['Tuna and Tomato Pasta', { 'penne pasta': 100, 'canned tuna in springwater': 120, 'canned diced tomatoes': 200, garlic: 5, 'dried oregano': 1, lemon: 10, 'olive oil': 10 }],
+    ['Smoky Chickpea Stew with Toast', { 'canned chickpeas': 200, 'canned diced tomatoes': 200, carrots: 80, 'baby spinach': 50, 'wholemeal bread': 2, garlic: 5, 'smoked paprika': 2, 'ground cumin': 2, 'olive oil': 10 }], ['Egg Fried Rice', { 'jasmine rice': 90, 'free range eggs': 2, 'frozen mixed vegetables': 150, 'soy sauce': 15, garlic: 5, lemon: 5, 'olive oil': 8 }],
+    ['Baked Potato with Tuna and Cheese', { potatoes: 400, 'canned tuna in springwater': 100, 'tasty cheese': 35, broccoli: 100, garlic: 5, 'smoked paprika': 2, lemon: 10, 'olive oil': 8 }], ['Lemon Chicken Pasta with Spinach', { 'penne pasta': 100, 'chicken breast': 130, 'baby spinach': 60, lemon: 20, garlic: 5, 'dried oregano': 1, 'olive oil': 10 }],
+    ['Salmon Rice Bowl with Carrots', { 'salmon fillets': 130, 'jasmine rice': 85, carrots: 100, 'soy sauce': 15, lemon: 10, garlic: 5, 'olive oil': 5 }],
+  ],
+  Dinner: [
+    ['Beef Bolognese with Penne', { 'lean beef mince': 140, 'penne pasta': 100, 'canned diced tomatoes': 200, carrots: 80, garlic: 5, 'dried oregano': 1, 'smoked paprika': 1, 'olive oil': 8 }], ['Roast Chicken Thighs with Potatoes and Carrots', { 'chicken thigh fillets': 200, potatoes: 300, carrots: 120, garlic: 5, lemon: 20, 'dried oregano': 1, 'olive oil': 10 }],
+    ['Baked Salmon with Potatoes and Broccoli', { 'salmon fillets': 160, potatoes: 300, broccoli: 120, garlic: 5, lemon: 20, 'smoked paprika': 1, 'olive oil': 10 }], ['Cumin Chickpeas with Rice and Spinach', { 'canned chickpeas': 200, 'jasmine rice': 85, 'canned diced tomatoes': 150, 'baby spinach': 60, garlic: 5, 'ground cumin': 2, lemon: 10, 'olive oil': 10 }],
+    ['Chicken and Vegetable Fried Rice', { 'chicken thigh fillets': 150, 'jasmine rice': 90, 'frozen mixed vegetables': 150, 'soy sauce': 15, garlic: 5, lemon: 5, 'olive oil': 8 }], ['Beef and Potato Hash with Eggs', { 'lean beef mince': 120, potatoes: 300, carrots: 80, 'free range eggs': 1, garlic: 5, 'smoked paprika': 2, 'ground cumin': 1, 'olive oil': 10 }],
+    ['Chicken Stew with Carrots and Toast', { 'chicken breast': 170, 'canned diced tomatoes': 200, carrots: 120, potatoes: 150, 'wholemeal bread': 1, garlic: 5, 'dried oregano': 1, 'smoked paprika': 1, 'olive oil': 10 }],
+  ],
+  Snack: [
+    ['Apple with Peanut Butter', { apples: 1, 'peanut butter': 25 }], ['Yoghurt with Berries and Honey', { 'greek yoghurt': 170, 'frozen mixed berries': 80, honey: 10 }], ['Cheese on Toast', { 'wholemeal bread': 2, 'tasty cheese': 40 }], ['Peanut Butter and Banana Toast', { 'wholemeal bread': 2, 'peanut butter': 25, bananas: 1 }],
+    ['Banana and Oat Smoothie', { bananas: 1, 'low fat milk': 300, 'rolled oats': 30, 'peanut butter': 15 }], ['Boiled Eggs on Toast', { 'free range eggs': 2, 'wholemeal bread': 1 }], ['Yoghurt with Apple and Almonds', { 'greek yoghurt': 170, apples: 1, almonds: 15 }],
+  ],
+}).flatMap(([meal, dishes]) => dishes.map(([name, foods]) => ({ meal, name, foods })));
 
-const FOR_BREAKFAST = /oats|milk|yoghurt|banana|apple|berries|peanut|almond|honey/;
-const HINTS = [[/oats|rice|pasta/, 'dry'], [/chicken|salmon|mince|eggs|banana|apple|carrot|broccoli|spinach|potato/, 'raw']];
-const itemOf = ({ key, amount, unit }, share) => ({ key, qty_value: unit === 'egg' ? Math.max(1, Math.round(amount * share)) : Math.round(amount * share), qty_unit: unit, stateHint: HINTS.find(([pattern]) => pattern.test(key))?.[1] || 'as_pack' });
-
-/** Meals for a day out of what's on the prompt's list: breakfast things at breakfast and as a snack, the rest over lunch and dinner. */
-function cook(prompt) {
-  const foods = [...prompt.matchAll(/^- (.+): (\d+) ?(g|ml|egg)s?(?: \(.+\))?$/gm)].map(([, key, amount, unit]) => ({ key, amount: Number(amount), unit }));
-  const flavours = (/For flavour, as much as a dish needs: (.*)\./.exec(prompt)?.[1] || '').split(', ').filter((key) => key && key !== 'honey').map((key) => ({ key, qty_value: /sauce|stock/.test(key) ? 10 : 1, qty_unit: 'g', stateHint: 'as_pack' }));
-  const types = /Meals: (.*)\./.exec(prompt)[1].split(', '), early = foods.filter(({ key }) => FOR_BREAKFAST.test(key)), late = foods.filter((food) => !early.includes(food));
-  const snacks = types.filter((type) => type === 'Snack').length;
-  let snack = 0;
-  return { meals: types.map((type) => {
-    if (type === 'Breakfast') return { type, name: 'Morning Bowl', items: (snacks ? early.filter((_, i) => i % 2 === 0) : early).map((food) => itemOf(food, 1)) };
-    if (type === 'Snack') { snack += 1; return { type, name: `Snack Plate ${snack}`, items: early.filter((_, i) => i % 2 === 1).map((food) => itemOf(food, 1 / snacks)) }; }
-    return { type, name: type === 'Lunch' ? 'Lunch Bowl' : 'Dinner Plate', items: [...late.map((food) => itemOf(food, 0.5)), ...flavours.map((item) => ({ ...item }))] };
-  }) };
-}
+/** The kinds of meal a question about the menu is for: { Breakfast: 3, Snack: 3 } */
+const askedFor = (prompt) => Object.fromEntries([...(/^Write (.*?) to choose from/m.exec(prompt)?.[1] || '').matchAll(/(\d+) (breakfast|lunch|dinner|snack)/g)].map(([, count, meal]) => [meal[0].toUpperCase() + meal.slice(1), Number(count)]));
 
 /**
- * Sets up the shop and the AI. more: { list, menu, spares, swaps, cook, rename, recipe, coach, labels } to have another answer for one of them,
- * and extra: more products, written like the ones in SHELVES.
+ * Sets up the shop and the AI. more: { dishes, menu, swaps, rename, recipe, coach, labels } to have another answer for one of them, and extra:
+ * more products, written like the ones in SHELVES. dishes: what the AI thinks of, instead of COOKBOOK. menu: (usual, prompt, asked) => dishes
  */
 function openKitchen({ extra = [], ...more } = {}) {
   const added = onShelf(extra, 1001), shelves = () => [...SHELVES, ...added]; // a test can put more on SHELVES itself
-  const kitchen = { asked: [], list: LIST, swaps: [], cook, rename: () => 'Renamed Bowl', recipe: (usual) => usual, coach: (usual) => usual, labels: async ({ product }) => ({ data: shelves().find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
+  const kitchen = { asked: [], dishes: COOKBOOK, menu: (usual) => usual, swaps: [], rename: () => 'Renamed Bowl', recipe: (usual) => usual, coach: (usual) => usual, labels: async ({ product }) => ({ data: shelves().find(({ id }) => id === Number(product)).label, headers: {} }), ...more };
   answer.stored.clear();
   answer.ai = (prompt) => {
     kitchen.asked.push(prompt);
@@ -85,9 +83,13 @@ function openKitchen({ extra = [], ...more } = {}) {
       const ideas = [...(prompt.split('The ideas:\n')[1] || '').matchAll(/^(\d+)\. (.+)$/gm)].map(([, idea, name]) => ({ idea: Number(idea), name }));
       return kitchen.coach({ does: 'The main part', ideas: ideas.map(({ idea, name }) => ({ idea, fit: 'close', changes: `Like ${name}`, how: '' })), more: [] }, prompt);
     }
-    if (/"menu"/.test(prompt)) return { menu: kitchen.menu || EVERY_DAY.map((day) => ['Morning Bowl', `Lunch ${day}`, `Dinner ${day}`]), foods: kitchen.list, spares: kitchen.spares || [] };
+    if (/"dishes"/.test(prompt)) {
+      const wanted = askedFor(prompt), counts = {};
+      const usual = kitchen.dishes.filter(({ meal }) => { counts[meal] = (counts[meal] || 0) + 1; return counts[meal] <= (wanted[meal] || 0); });
+      return { dishes: kitchen.menu(usual, prompt, wanted) };
+    }
     if (/"swaps"/.test(prompt)) return { swaps: typeof kitchen.swaps === 'function' ? kitchen.swaps(prompt) : kitchen.swaps };
-    return kitchen.cook(prompt);
+    return {};
   };
   answer.axios = async (url, { params }) => {
     if (url.endsWith('/categories')) return { data: { categories: [{ id: 9, name: 'Pantry', children: [] }] }, headers: {} };
@@ -114,4 +116,4 @@ async function makePlan(formData = {}, nutritionalTargets = {}, more = {}) {
   return { ...done.data, events, logs: events.filter(({ name }) => name === 'log_message').map(({ data }) => data) };
 }
 
-module.exports = { openKitchen, makePlan, cook, LIST, SHELVES };
+module.exports = { openKitchen, makePlan, COOKBOOK, SHELVES };
