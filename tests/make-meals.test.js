@@ -42,11 +42,19 @@ test('every meal has its dish, at the size of a meal, and what people count is c
   assert.deepEqual([itemIn(breakfast, 'rolled oats').stateHint, itemIn(dinner, 'diced beef').stateHint, itemIn(breakfast, 'low fat milk').qty_unit], ['dry', 'raw', 'ml']);
 });
 test('what belongs together stays together', async () => {
-  const [{ chosen: [breakfast, dinner] }] = await meals([PORRIDGE, STEW]);
+  const [{ chosen: [breakfast, dinner, snack] }] = await meals([PORRIDGE, STEW, TOAST]);
   assert.equal(itemIn(breakfast, 'rolled oats').bond, itemIn(breakfast, 'low fat milk').bond);
   assert.ok(itemIn(breakfast, 'rolled oats').bond);
   assert.equal(itemIn(breakfast, 'bananas').bond, undefined);
+  assert.ok(itemIn(snack, 'peanut butter').bond && itemIn(snack, 'peanut butter').bond === itemIn(snack, 'wholemeal bread').bond); // a spread goes with the slices
+  assert.equal(itemIn(snack, 'bananas').bond, undefined);
   assert.equal(itemIn(dinner, 'full cream milk').follows, true); // nobody wants soup for mash
+});
+test('what\'s spread on bread goes by the slice, whatever the slices are rounded to', async () => {
+  for (const spread of [25, 30, 35]) {
+    const [{ chosen: [snack] }] = await meals([['Snack', 'Peanut Butter and Banana Toast', { 'wholemeal bread': 2, 'peanut butter': spread, bananas: 1 }]]), slices = itemIn(snack, 'wholemeal bread').qty_value, each = itemIn(snack, 'peanut butter').qty_value / slices;
+    assert.ok(each >= 0.75 * spread / 2 && each <= 1.35 * spread / 2, `${each}g on each of ${slices} slices instead of ${spread / 2}g`);
+  }
 });
 test('salt and pepper go in what\'s cooked, and not in porridge or on a peanut butter toast', async () => {
   const [{ chosen: [breakfast, lunch, dinner, snack] }] = await meals([PORRIDGE, SALAD, STEW, TOAST]), has = (meal) => ['salt', 'black pepper'].filter((name) => itemIn(meal, name)).length;

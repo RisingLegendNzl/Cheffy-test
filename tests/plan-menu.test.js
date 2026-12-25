@@ -4,7 +4,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { answer } = require('./stand-ins');
-const { openKitchen, COOKBOOK } = require('./stand-ins/kitchen');
+const { openKitchen, makePlan, COOKBOOK } = require('./stand-ins/kitchen');
 const { openShop } = require('../utils/shop');
 const { planMenu } = require('../utils/plan-menu');
 const { writeMenu } = require('../utils/write-menu');
@@ -37,7 +37,7 @@ test('there\'s a whole dish for every meal, made from what\'s on the list, for t
   assert.ok(Math.abs(foods.reduce((sum, food) => sum + food.cost, 0) - cost) < 0.01);
   assert.ok(needed > 5 && needed <= cost, `$${needed} of $${cost}`);
   const isOwn = (name) => COOKBOOK.some((dish) => dish.name === name);
-  assert.ok(menu.flat().filter(({ type }) => type !== 'Snack').every(({ name }) => isOwn(name)) && names.filter(isOwn).length >= 10, names.join(', ')); // the AI's own dishes go first
+  assert.ok(menu.flat().filter(({ type }) => /Lunch|Dinner/.test(type)).every(({ name }) => isOwn(name)) && names.filter(isOwn).length >= 8, names.join(', ')); // the AI's own dishes go first
   assert.equal(asked.length, 2); // two questions, and nothing more
   for (const day of menu) assert.equal(new Set(day.map(({ name }) => name)).size, day.length);
 });
@@ -60,6 +60,13 @@ test('what they asked for is on the menu, on a small budget too', async () => {
   assert.ok(!(await plan({ costPriority: 'Extreme Budget' })).foodNames.includes('salmon fillets'));
   assert.deepEqual(wished, ['salmon']);
   assert.ok(asked.some((prompt) => /They ask for: salmon\./.test(prompt)));
+});
+test('what they asked for and can\'t have today is named, also when the rest of it is there', async () => {
+  const mussels = { meal: 'Dinner', name: 'Garlic Mussels with Toast', foods: { mussels: 250, 'wholemeal bread': 2, broccoli: 100, garlic: 10, lemon: 10, 'olive oil': 10 } };
+  const { names, notThere, wished } = await plan({ cuisine: 'mussels, and fried rice' }, { dishes: [mussels, ...COOKBOOK] });
+  assert.ok(names.some((name) => /Fried Rice/.test(name)), names.join(', '));
+  assert.ok(notThere.includes('mussels'), notThere.join(', '));
+  assert.deepEqual(wished, ['fried rice']);
 });
 test('a dish they name that no AI wrote comes from the house', async () => {
   const extra = [['Coles Macaroni', '500g', 1, [355, 12, 2, 71]], ['Coles Butter', '250g', 4, [730, 1, 81, 1]], ['Coles Plain Flour', '1kg', 1.4, [350, 11, 1, 71]], ['Coles Dijon Mustard', '200g', 2, [150, 7, 10, 5]], ['Coles Frozen Peas', '1kg', 2.6, [74, 5, 0.6, 9]]];
@@ -111,11 +118,14 @@ test('the focus of a menu is in it, also when the AI forgot it', async () => {
   assert.ok(menu.some((day) => day.some(({ parts }) => parts.some(({ key }) => colour.includes(key)))), foodNames.join(', '));
 });
 test('what they had lately isn\'t back so soon', async () => {
-  const first = await plan({ days: '3' }), recent = { dishes: [...new Set(first.names)].slice(0, 6), styles: [] };
-  const formData = { ...FORM }, limits = needsIn(formData), shop = (openKitchen(), openShop('Coles', {}));
-  const { menu } = await planMenu({ days: 3, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: { ...ideasFor({ days: 3, formData }), recent }, models: ['gpt-6-luna'], store: 'Coles', shop, ready: shop.start(), isLate: () => false, log: () => {}, sendEvent: () => {} });
-  const again = menu.flat().filter(({ name }) => recent.dishes.includes(name)).length, before = first.names.filter((name) => recent.dishes.includes(name)).length;
-  assert.ok(again < before / 2, `${again} of ${before}`);
+  const formData = { ...FORM }, limits = needsIn(formData), first = await plan(), recent = [...new Set(first.names)].slice(0, 6);
+  const againWith = async (dishes) => {
+    openKitchen(); const shop = openShop('Coles', {});
+    const { menu } = await planMenu({ days: 3, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: { ...ideasFor({ days: 3, formData, random: () => 0.4 }), recent: { dishes, styles: [] } }, models: ['gpt-6-luna'], store: 'Coles', shop, ready: shop.start(), isLate: () => false, log: () => {}, sendEvent: () => {}, random: () => 0.5 });
+    return menu.flat().filter(({ name }) => recent.includes(name)).length;
+  };
+  const again = await againWith(recent), usual = await againWith([]);
+  assert.ok(again <= usual - 3, `${again} instead of ${usual}`);
 });
 test('the loading screen hears about every food and what it costs', async () => {
   const { events, foods } = await plan(), last = events.filter(({ event }) => event === 'shopping:chosen').at(-1);
@@ -137,6 +147,14 @@ test('when money is tight a dish can do without a jar that nothing else needs, b
   assert.notEqual(has(named, 'Banana and Honey Porridge', 'honey'), false);
   const rich = await plan({ costPriority: 'Quality Focus', cuisine: 'porridge' }, NOTHING_BUT(SPICED, ...rest));
   assert.notEqual(has(rich, 'Banana and Peanut Butter Porridge', 'honey'), false);
+});
+test('a spiced dish keeps something that makes it spiced, however tight money is', async () => {
+  const eggs = { meal: 'Breakfast', name: 'Eggs in Spiced Tomato Sauce with Toast', foods: { 'free range eggs': 2, 'canned diced tomatoes': 200, 'wholemeal bread': 2, 'ground cumin': 1, garlic: 5, 'olive oil': 5 } };
+  openKitchen({ dishes: [eggs, ...COOKBOOK.filter(({ meal, foods }) => meal !== 'Breakfast' && !foods['ground cumin'] && !foods['smoked paprika'])] }); // nothing else has any use for the cumin
+  const { mealPlan } = await makePlan({ days: '3', costPriority: 'Extreme Budget', mealVariety: 'High Repetition', avoid: 'oats, milk, cheese, tofu, beans, mushrooms, bananas' });
+  const own = mealPlan.flatMap(({ meals }) => meals).filter(({ name }) => name === eggs.name);
+  assert.ok(own.length > 0);
+  for (const { items } of own) assert.ok(items.some(({ key }) => key === 'ground cumin'), items.map(({ key }) => key).join(', '));
 });
 test('when money is tight olive oil does for a little butter in a main dish', async () => {
   const extra = [['Coles Butter', '250g', 4.5, [730, 1, 81, 1]], ['Coles Macaroni', '500g', 1, [355, 12, 2, 71]], ['Coles Plain Flour', '1kg', 1.4, [350, 11, 1, 71]]], mac = ['Lunch', 'Creamy Mac and Cheese with Broccoli', { macaroni: 100, 'tasty cheese': 60, 'low fat milk': 200, broccoli: 100, butter: 10, 'plain flour': 10, garlic: 5, 'smoked paprika': 1 }];

@@ -13,12 +13,12 @@
 const { normalizeKey } = require('../scripts/normalize.js');
 const { needsIn, notAllowed, unsure } = require('./food-needs');
 const { substitutesFor, amountFor, itemWith, roleOf, isFlavour, describedAs } = require('./substitutes');
-const { matcherFor, atHomeIn } = require('./week-list');
+const { matcherFor, atHomeIn } = require('./food-names');
 const { tableFacts } = require('./nutrition-facts');
 const { addSearchTerms } = require('./search-terms');
 const { lookFor } = require('./find-product');
 const { chooseProduct } = require('./product-checker');
-const { whyNot } = require('./plan-shop');
+const { whyNot } = require('./basket');
 const { factsFor } = require('./product-facts');
 const { buyFood, forApp, idAt } = require('./buy-food');
 const { inTurns } = require('./in-turns');

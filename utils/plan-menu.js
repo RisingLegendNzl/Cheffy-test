@@ -37,16 +37,20 @@ const STAPLES = [['olive oil', 12], ['salt', 4], ['black pepper', 3]];
 
 // What's against a dish, as a part of what one is worth: see utils/choose-dishes.js
 const LEANER = 0.08;                      // for every jar a dish does without
-const MOST_LEANER = 2, A_POT_OF_IT = 150; // jars, and grams or ml: stock is what a stew is made with
-const HOUSE = 0.5, MISNAMED = 0.4, MISSING = 0.12, BLAND = 0.1, RECENT = 0.9, OTHER_LEVEL = 0.2;
+const MOST_LEANER = 2, TASTY = 2;         // jars, and how many seasonings a lunch or dinner always keeps
+const A_POT_OF_IT = 150;                  // grams or ml: stock is what a stew is made with
+const HOUSE = 0.5, MISNAMED = 0.4, MISSING = 0.12, BLAND = 0.12, OTHER_LEVEL = 0.25, SWAPPED = 0.12;
+const RECENT = [0.4, 1.2, 1.5];           // a dish from the last plan, for who likes to repeat, now and then, or hardly ever
 const ONE_MORE = 1;                       // dish of each kind than the menu needs, so there's something to choose
 const TOO_DEAR = 1.03, FEW_NEW = 2, MOST_HELP = 6; // times the top of the budget, and then: house dishes that take a few new foods
 const MORE_THAN_THOUGHT = 1.08;           // times what the menu would cost, once the jars have a real price
-const A_LITTLE_MORE = 1.05;               // times what the cheapest menu takes
+const A_LITTLE_MORE = 1.05, PAST_IT = 5;  // times what the cheapest menu takes, and what a dollar over that counts: there's no range to stay in by then
+const A_LITTLE_LESS = 0.98;               // of the budget: the portions can take a pack more than the dishes did
 const MOST_ROUNDS = 6, MOST_OFFERS = 4;
 const ROOM = 1.4;                         // times what the menu takes of a food, for what the portions may need
 
 const STEPS = Object.keys(LEVELS);
+const levelsApart = (one, other) => Math.abs(STEPS.indexOf(one) - STEPS.indexOf(other));
 const isMain = (type) => type === 'Lunch' || type === 'Dinner';
 const wordsOf = (name) => new Set(name.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 3 && !/^(?:with|style|slow|homemade)$/.test(word)).map((word) => word.replace(/(?:es|s|y)$/, '')));
 /** Whether they had a dish lately, also under nearly the same name. */
@@ -115,13 +119,14 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
 
   // ── 3. The choice ──
   const weighed = ({ dishes, foods }) => {
+    const asWritten = (dish) => ({ ...dish, foods: dish.foods.filter(({ name }) => !dish.without.includes(name)) }); // barramundi that's another fish is still what they asked for
     const all = dishes.map((dish) => ({ ...dish, foods: dish.parts.map(({ key, grams, forTaste }) => ({ name: foods.get(key).name, grams, forTaste })) })), kin = [];
     return all.map((dish, i) => {
       const other = all.findIndex((one, j) => j < i && isAlike(one, dish)), level = levelOf(levels, dish.type), names = namesOf(dish), items = names.map((key) => ({ key })), misnamed = notInIt(dish.name, items);
       kin.push(other < 0 ? dish.id : kin[other]);
-      const harm = (dish.isHouse ? HOUSE : 0) + MISNAMED * misnamed.length + MISSING * dish.without.filter((name) => !isForTaste(name)).length + (tastesIn(items).length < fewestFor(dish.type, level) ? BLAND : 0) + (hadLately(dish.name, ideas.recent.dishes) ? RECENT : 0) + (dish.level ? OTHER_LEVEL * Math.abs(STEPS.indexOf(dish.level) - STEPS.indexOf(level)) : 0);
+      const harm = (dish.isHouse ? HOUSE : 0) + MISNAMED * misnamed.length + MISSING * dish.without.filter((name) => !isForTaste(name)).length + BLAND * Math.max(0, fewestFor(dish.type, level) - tastesIn(items).length) + (hadLately(dish.name, ideas.recent.dishes) ? RECENT[size.often] : 0) + (dish.level ? OTHER_LEVEL * levelsApart(dish.level, level) : 0);
       const main = mainOf(dish);
-      return { ...dish, harm, form: formOf(dish), main: dish.parts[names.indexOf(main)]?.key, kin: kin[i], meets: wanted.flatMap(({ isMet }, wish) => (isMet(dish) ? [wish] : [])), focus: groupsWith(names, Object.keys(groups), formData) };
+      return { ...dish, harm, form: formOf(dish), main: dish.parts[names.indexOf(main)]?.key, kin: kin[i], meets: wanted.flatMap(({ isMet }, wish) => (isMet(dish) || isMet(asWritten(dishes[i])) ? [wish] : [])), focus: groupsWith(names, Object.keys(groups), formData) };
     });
   };
   /**
@@ -130,22 +135,22 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
    */
   const andLeaner = (dishes) => dishes.flatMap((dish) => {
     const nameOf = ({ key }) => there.foods.get(key).name, priceOf = ({ key }) => { const { atHome, steps } = there.foods.get(key); return atHome ? 0 : (steps[0]?.cost || 0) / dishes.filter(({ parts }) => parts.some((part) => part.key === key)).length; };
-    const spare = tastesIn(dish.parts.map((part) => ({ key: nameOf(part) }))).length - fewestFor(dish.type, levelOf(levels, dish.type));
+    const spare = tastesIn(dish.parts.map((part) => ({ key: nameOf(part) }))).length - Math.max(isMain(dish.type) ? TASTY : 0, fewestFor(dish.type, levelOf(levels, dish.type)));
     const jars = dish.parts.filter((part) => part.forTaste && part.grams < A_POT_OF_IT && !isNamedAfter(dish.name, nameOf(part)) && !isMadeBy(dish.name, nameOf(part)) && priceOf(part) > 0).sort((a, b) => priceOf(b) - priceOf(a)).slice(0, Math.max(0, Math.min(MOST_LEANER, spare)));
-    return [dish, ...jars.map((_, i) => { const gone = new Set(jars.slice(0, i + 1)), left = (list) => list.filter((_, at) => !gone.has(dish.parts[at])); return { ...dish, id: `${dish.id}, ${i + 1} leaner`, parts: left(dish.parts), foods: left(dish.foods), harm: dish.harm + LEANER * (i + 1) }; })];
+    return [dish, ...jars.map((_, i) => { const gone = new Set(jars.slice(0, i + 1)), left = (list) => list.filter((_, at) => !gone.has(dish.parts[at])); return { ...dish, id: `${dish.id}, ${i + 1} leaner`, parts: left(dish.parts), foods: left(dish.foods), harm: dish.harm + LEANER * (i + 1) }; }).filter((leaner) => { const wrong = (one) => notInIt(dish.name, one.parts.map((part) => ({ key: nameOf(part) }))).length; return wrong(leaner) <= wrong(dish); })]; // eggs in a spiced sauce keep a spice
   });
   let chosen = null;
-  const choose = ({ to = size.to, ...more } = {}) => {
+  const choose = ({ to = A_LITTLE_LESS * size.to, over = size.over, ...more } = {}) => {
     const dishes = weighed(there);
-    return chooseDishes({ slots, dishes: isSmall ? andLeaner(dishes) : dishes, foods: there.foods, targets, kcalFor, budget: { ...size, to }, often: size.often, repeats: size.repeats, wishes: wanted.length, focus: groups, always, ...more });
+    return chooseDishes({ slots, dishes: isSmall ? andLeaner(dishes) : dishes, foods: there.foods, targets, kcalFor, budget: { ...size, to, over }, often: size.often, repeats: size.repeats, wishes: wanted.length, focus: groups, always, otherMeal: SWAPPED + OTHER_LEVEL * levelsApart(levels.Lunch, levels.Dinner), ...more });
   };
   const idsOf = ({ menu }) => menu.map(({ id }) => id);
   /** The best menu. When even the cheapest one with what they asked for is over the budget, that's what it's measured by. */
   const chooseBest = () => {
     const best = choose({ from: chosen && idsOf(chosen) });
-    if (!best || best.cost <= size.to) return best;
-    const { cost } = choose({ isCheapest: true, keepsWishes: true }), to = A_LITTLE_MORE * cost;
-    return to > size.to ? choose({ to, from: idsOf(best) }) : best;
+    if (!best || best.cost <= A_LITTLE_MORE * size.to) return best;
+    const { cost } = choose({ isCheapest: true, keepsWishes: true, from: idsOf(best) });
+    return choose({ to: A_LITTLE_MORE * Math.min(cost, best.cost), over: PAST_IT, from: idsOf(best) });
   };
 
   let isHelped = false, isRepriced = false;
@@ -188,21 +193,21 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
   const foods = [...chosen.amounts].map(([key, amount]) => {
     const food = there.foods.get(key), { cost, product, units, upTo } = stepFor(food.steps, amount);
     return {
-      ...food, amount, cost, product, units, there: Math.min(food.most, upTo), products: food.products || [], steps: product ? priceSteps([product], food.name, 2 * food.most) : food.steps,
+      ...food, insteadOf: there.standIns.find((one) => one.instead === food.name && chosen.menu.some((dish) => dish.swapped.includes(one.food) && dish.parts.some((part) => part.key === key)))?.food, amount, cost, product, units, there: Math.min(food.most, upTo), products: food.products || [], steps: product ? priceSteps([product], food.name, 2 * food.most) : food.steps,
       days: food.isStaple ? [...new Set(slots.map(({ day }) => day))] : [...new Set(slots.flatMap(({ day }, s) => (chosen.menu[s].parts.some((part) => part.key === key) ? [day] : [])))],
     };
   });
   // What the plan has to say about: what its dishes go without, and what they asked for and can't be made
-  const missed = new Set([...chosen.menu.flatMap(({ without }) => without), ...there.lost.filter(({ dish }) => dish.asked && !chosen.menu.some(({ asked }) => asked)).map(({ food }) => food)]), ofThis = (names) => names.filter((name) => missed.has(name));
-  const cost = Math.round(foods.reduce((sum, food) => sum + food.cost, 0) * 100) / 100, used = new Set(foods.map(({ name }) => name)), standIns = there.standIns.filter(({ instead }) => used.has(instead) && foods.find(({ name }) => name === instead).insteadOf);
+  const unmet = wanted.filter((_, wish) => !chosen.menu.some(({ meets }) => meets.includes(wish))), missed = new Set([...chosen.menu.flatMap(({ without }) => without), ...there.lost.filter(({ dish }) => unmet.some(({ isMet }) => isMet(dish))).map(({ food }) => food), ...foods.filter(({ isStaple, product, atHome }) => isStaple && !product && !atHome).map(({ name }) => name)]), ofThis = (names) => names.filter((name) => missed.has(name));
+  const cost = Math.round(foods.reduce((sum, food) => sum + food.cost, 0) * 100) / 100, used = new Set(foods.map(({ name }) => name)), swapped = new Set(chosen.menu.flatMap((dish) => dish.swapped)), standIns = there.standIns.filter(({ food, instead }) => used.has(instead) && swapped.has(food));
   sendEvent('shopping:chosen', { items: foods.map(({ key, name, cost: price, product, atHome }) => ({ key, name, cost: price, found: Boolean(product), ...(atHome && { atHome }) })) });
   const menu = Array.from({ length: days }, (_, d) => slots.flatMap(({ day, type }, s) => (day === d + 1 ? [{ ...chosen.menu[s], type }] : [])));
   log(`The menu: ${foods.length} foods for $${cost.toFixed(2)}, from ${there.dishes.length} dishes. The least these targets take is $${least.cost.toFixed(2)}.${chosen.isOnTarget ? '' : ' The dishes by themselves aren\'t quite on the targets.'}`, 'INFO', 'BUDGET', {
     menu: menu.map((day) => day.map(({ name, isHouse }) => (isHouse ? `${name} (house)` : name))), foods: foods.map(({ name, amount, unit, units, product, cost: price }) => `${name} ${Math.round(amount)}${unit}: ${units} × ${product?.size || '?'} $${price}`),
   });
   return {
-    menu, foods, cost, needed: least.isOnTarget ? Math.min(least.cost, cost) : null, isShut: there.isShut, standIns, notThere: ofThis(there.notThere), noNumbers: ofThis(there.noNumbers), unsure: there.unsure.filter(({ food }) => missed.has(food)),
-    wished: wanted.filter(({ isMet }) => chosen.menu.some(isMet)).map(({ said }) => said),
+    menu, foods, cost, needed: least.isOnTarget ? Math.round(100 * Math.min(least.cost, cost)) / 100 : null, isShut: there.isShut, standIns, notThere: ofThis(there.notThere), noNumbers: ofThis(there.noNumbers), unsure: there.unsure.filter(({ food }) => missed.has(food)),
+    wished: wanted.filter((wish) => !unmet.includes(wish)).map(({ said }) => said),
   };
 }
 

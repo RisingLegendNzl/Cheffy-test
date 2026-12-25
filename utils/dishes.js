@@ -20,6 +20,7 @@ const { notInIt } = require('./dish-check');
 const { completed, clashIn } = require('./goes-together');
 const { produceFor } = require('./loose-produce');
 const { pieceFor } = require('./pieces');
+const { getYield } = require('./transforms');
 const { GOES_WITHOUT_SAYING, OLIVE_OIL, FRYING_OIL } = require('./food-names');
 
 const TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
@@ -55,6 +56,7 @@ function gramsIn(name, value) {
   const amount = bottom ? top / bottom : Number(top), measure = MEASURES.find(([pattern]) => pattern.test(unit.toLowerCase()));
   if (!(amount > 0)) return 0;
   if (measure) return amount * measure[1];
+  if (/\b(?:stock|broth|bouillon) (?:cubes?|pots?|sachets?)\b/.test(name)) return amount * (amount <= MOST_WHOLE ? 5 : 1); // one is for a cup
   const piece = pieceFor(name);
   if (piece && (unit || amount <= MOST_PIECES)) return amount * piece.grams;
   if (/\bgarlic$/.test(name) && amount <= MOST_WHOLE) return amount * 5;
@@ -65,6 +67,16 @@ function gramsIn(name, value) {
 const nameIn = (text) => String(text ?? '').replace(/_/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, LONGEST_FOOD);
 /** The foods of a dish: [name, amount] pairs, however they're written down. */
 const pairsIn = (foods) => (Array.isArray(foods) ? foods.map((one) => [one?.name ?? one?.key, one?.grams ?? one?.amount]) : foods && typeof foods === 'object' ? Object.entries(foods) : []).slice(0, MOST_FOODS);
+
+// "250g cooked rice" is 80g of rice from the shop. Lentils and the like come cooked, in a tin.
+const COOKED = /\b(?:pre-?|freshly |leftover )*(?:cooked|steamed|reheated|(?:hard |soft |hard-|soft-)?boiled|leftover)\b/i, SOLD_COOKED = /\b(?:prawns?|shrimps?|ham|bacon|beetroots?|mussels?|crab)\b/i, PULSES = /^(?:(?:red|green|brown|black|white|dried) )*(?:lentils?|chickpeas?|(?:kidney |cannellini |butter |borlotti |black )?beans?|split peas?)$/;
+function asBought([food, value]) {
+  const said = String(food ?? '').replace(/_/g, ' '), name = nameIn(said);
+  if (!COOKED.test(said) || SOLD_COOKED.test(said)) return { name, grams: gramsIn(name, value) };
+  const plain = nameIn(said.replace(COOKED, ' ')), grams = gramsIn(plain, value);
+  if (PULSES.test(plain)) return { name: `canned ${plain}`, grams };
+  return { name: plain, grams: pieceFor(plain) ? grams : grams / (getYield(plain.replace(/ /g, '_')).yieldFactor || 1) };
+}
 
 // Words in a name that say what a dish tastes of, and what that takes
 const TASTES = { spicy: 'chilli flakes', chilli: 'chilli flakes', curry: 'curry powder', pesto: 'basil pesto', teriyaki: 'soy sauce', satay: 'peanut butter', cinnamon: 'ground cinnamon', mint: 'fresh mint', basil: 'fresh basil', coriander: 'fresh coriander', parsley: 'fresh parsley', dill: 'fresh dill', ginger: 'fresh ginger', cumin: 'ground cumin', paprika: 'smoked paprika', oregano: 'dried oregano', thyme: 'dried thyme', rosemary: 'dried rosemary' };
@@ -91,7 +103,7 @@ function tidyDish(raw, { types, limits = needsIn(), isSmall = false }) {
     if (known) known.grams = Math.min(MOST_GRAMS, known.grams + (stock?.amount || grams));
     else foods.set(same, { name: own, grams: Math.min(MOST_GRAMS, stock?.amount || grams) });
   };
-  for (const [food, value] of pairsIn(raw?.foods)) { const key = nameIn(food); put(key, gramsIn(key, value)); }
+  for (const pair of pairsIn(raw?.foods)) { const { name: food, grams } = asBought(pair); put(food, grams); }
 
   // Not in it, also not a little of it. What it's only seasoned with can be left out, unless it's named after that.
   for (const [same, { name: food }] of [...foods]) {

@@ -487,7 +487,7 @@ module.exports = async (request, response) => {
             // What the app's budget summary can't work out from the plan itself: see web/src/helpers/budget.js
             budget: {
                 ...budget, targets,
-                needed: filled.needed && Math.min(filled.needed, cost), // the least the calories and macros take, in dollars. Null when these foods can't reach them.
+                needed: filled.needed && Math.round(100 * Math.min(filled.needed, cost)) / 100, // the least the calories and macros take, in dollars. Null when these foods can't reach them.
                 better: better.filter(({ key }) => used.has(key)).map(({ name, product, instead, extra, why }) => ({ food: name, product: product.name, instead: instead.name, extra, why })),
                 asked: filled.wished, noNumbers: filled.noNumbers, standIns: filled.standIns.filter(inMeals), notThere: filled.notThere,
             },

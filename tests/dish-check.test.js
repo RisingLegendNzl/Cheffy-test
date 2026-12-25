@@ -5,7 +5,7 @@ require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { notInIt, notUsed, plainName, recipeProblems } = require('../utils/dish-check');
-const { openKitchen, makePlan, LIST } = require('./stand-ins/kitchen');
+const { openKitchen, makePlan, COOKBOOK } = require('./stand-ins/kitchen');
 
 const items = (...keys) => keys.map((key) => ({ key, qty_value: 50, qty_unit: 'g' }));
 
@@ -37,6 +37,13 @@ test('what richer recipes reach for is found too, when it was never bought', () 
   for (const [text, word] of [['Pour in a splash of white wine and let it bubble.', 'wine'], ['Stir in the cream.', 'cream'], ['Scatter over the capers.', 'capers'], ['Melt in two anchovies.', 'anchovies'], ['Stir in a spoon of harissa.', 'harissa'], ['Add the gochujang.', 'gochujang'], ['Top with panko.', 'breadcrumbs']]) assert.deepEqual(said(text), [word], text);
   for (const [text, ...keys] of [['Add the wine.', 'shaoxing wine'], ['Add the red wine vinegar.', 'red wine vinegar'], ['Stir in the cream.', 'coconut cream'], ['Whisk until creamy and smooth.'], ['Spread over the cream cheese.', 'cream cheese', 'tasty cheese'], ['Scatter over the crumbs.', 'wholemeal bread'], ['Fry the breadcrumbs until golden.', 'sourdough bread'], ['Stir in the crème fraîche.', 'creme fraiche']]) assert.deepEqual(said(text, ...keys), [], text);
 });
+test('less usual foods are known as well', () => {
+  for (const [name, wrong, right] of [['Steamed Mussels', 'raw prawns', 'mussels'], ['Crispy Calamari', 'white fish fillets', 'squid rings'], ['Bangers and Mash', 'chicken breast', 'beef sausages'], ['Kangaroo Stew', 'diced beef', 'kangaroo steak'], ['Smoky Beans', 'red lentils', 'canned cannellini beans'], ['Creamy Polenta', 'rice', 'polenta'], ['Bok Choy Stir-Fry', 'broccoli', 'bok choy']]) {
+    assert.equal(notInIt(name, items(wrong)).length, 1, name);
+    assert.deepEqual(notInIt(name, items(right)), [], name);
+  }
+  for (const [name, ...own] of [['Vanilla Bean Yoghurt', 'vanilla essence', 'greek yoghurt'], ['Beef in Oyster Sauce', 'rump steak', 'oyster sauce'], ['Chicken with Bean Sprouts', 'chicken breast', 'bean sprouts'], ['Green Bean Salad', 'green beans']]) assert.deepEqual(notInIt(name, items(...own)), [], name);
+});
 test('blueberries are not any berry, and sweet potato is not potato', () => {
   assert.deepEqual(notInIt('Strawberry Oats', items('rolled oats', 'frozen blueberries')), ['strawberry']);
   assert.deepEqual(notInIt('Sweet Potato Mash', items('potatoes')), ['sweet potato']);
@@ -56,18 +63,19 @@ test('a recipe is checked for its name, its steps and its description', () => {
 });
 
 const FORM = { days: '3', costPriority: 'Extreme Budget' };
-const mango = (kitchen) => { const usual = kitchen.cook; kitchen.cook = (prompt) => { const { meals } = usual(prompt); meals[0].name = 'Mango Morning Bowl'; return { meals }; }; };
+// An AI that calls a dish after a mango that isn't in it
+const MANGO = [{ ...COOKBOOK[0], name: 'Mango Morning Porridge', asked: true }, ...COOKBOOK.slice(1)];
 const mealsOf = ({ mealPlan }) => mealPlan.flatMap(({ meals }) => meals);
 test('a whole plan has no dish named after a food that was not bought', async () => {
-  const kitchen = openKitchen(); mango(kitchen);
-  const plan = await makePlan(FORM);
+  openKitchen({ dishes: MANGO });
+  const plan = await makePlan({ ...FORM, cuisine: 'something with mango' });
   for (const { name, items: own } of mealsOf(plan)) assert.deepEqual(notInIt(name, own), [], name);
   assert.ok(mealsOf(plan).some(({ name }) => name === 'Renamed Bowl'));
-  assert.ok(mealsOf(plan).some(({ name }) => name === 'Lunch Bowl')); // the ones that fit keep theirs
+  assert.ok(mealsOf(plan).some(({ name }) => COOKBOOK.some((dish) => dish.name === name))); // the ones that fit keep theirs
 });
 test('when the AI keeps the wrong name, the dish gets a plain one', async () => {
-  const kitchen = openKitchen({ rename: (name) => name }); mango(kitchen);
-  for (const { name, items: own } of mealsOf(await makePlan(FORM))) assert.deepEqual(notInIt(name, own), [], name);
+  openKitchen({ dishes: MANGO, rename: (name) => name });
+  for (const { name, items: own } of mealsOf(await makePlan({ ...FORM, cuisine: 'something with mango' }))) assert.deepEqual(notInIt(name, own), [], name);
 });
 test('a recipe that leaves an ingredient out is asked for again', async () => {
   let asked = 0;

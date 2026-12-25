@@ -36,14 +36,15 @@ function budgetFor(choice, days = WEEK) {
 //   aDish  what a dish they'd like better is worth, in dollars
 //   below  what a dollar counts as long as the shop is under its aim, and over: past the end of the range
 const SPENDING = {
-  'Extreme Budget': { aDish: 4, below: 1, over: 4 },
-  'Best Value': { aim: 0.35, top: 0.8, aDish: 9, below: 0.35, over: 4 },
-  'Quality Focus': { aim: 0.5, top: 0.95, aDish: 14, below: 0.12, over: 4 },
+  'Extreme Budget': { aDish: 4, below: 1, over: 12 },
+  'Best Value': { aim: 0.35, top: 0.8, aDish: 9, below: 0.35, over: 12 },
+  'Quality Focus': { aim: 0.5, top: 0.95, aDish: 14, below: 0.12, over: 12 },
 };
 const VARIETIES = ['High Repetition', 'Balanced Variety', 'Low Repetition'];
 // For each of those: how many different ones there are in a week, and how many times one can be there
 const KINDS = { Breakfast: [3, 4.5, 7], Lunch: [3.3, 5, 7], Dinner: [3.6, 6, 7], Snack: [3, 4.5, 7] }, TIMES = { Breakfast: [7, 3, 1], Lunch: [4, 2, 1], Dinner: [4, 2, 1], Snack: [6, 3, 2] };
 const FEWER_DAYS = 0.35;                      // a short plan needs more different dishes than its share of a week
+const NEVER_AGAIN = 2, TWICE = 2;             // who doesn't mind a dish now and then can have one twice in a few days
 const SPARES = 1, MORE_FOR_LESS = 1, LONG = 5; // dishes to choose from on top of that, a cheap dinner more on Low, and one more of each for a long plan
 const MOST_KINDS = 9;
 
@@ -61,7 +62,7 @@ function menuSizeFor(choice, { variety, days, meals }) {
   const repeats = Object.fromEntries([...new Set(meals)].map((type) => {
     const places = days * meals.filter((meal) => meal === type).length, kinds = Math.min(MOST_KINDS, places, Math.max(1, Math.round(KINDS[type][often] * (FEWER_DAYS + (1 - FEWER_DAYS) * days / WEEK))));
     const ask = kinds + SPARES + (type === 'Dinner' && known === 'Extreme Budget' ? MORE_FOR_LESS : 0) + (days >= LONG ? 1 : 0);
-    return [type, { kinds, most: Math.max(Math.ceil(places / kinds), Math.round(TIMES[type][often] * days / WEEK)), ask }];
+    return [type, { kinds, most: Math.max(Math.ceil(places / kinds), often < NEVER_AGAIN ? Math.min(TWICE, days) : 1, Math.round(TIMES[type][often] * days / WEEK)), ask }];
   }));
   return { aim: dollars(aim), top: dollars(top), from, to, ...rest, often, repeats };
 }

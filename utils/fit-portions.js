@@ -176,6 +176,7 @@ function fitPortions({ meals, targets, mealCalories, macrosOf, gramsOf, mostOf =
     const id = `${meal.dish === undefined ? `meal ${m}` : `${meal.dish} ${Math.round(wanted[m])}`} ${item.bond ? `with ${item.bond}` : item.normalizedKey || `${i} ${item.key}`} ${meal.dish !== undefined && !item.bond ? item.qty_value : ''}`;
     const part = known.get(id) || { items: [], uses: new Map(), macros: { kcal: 0, p: 0, f: 0, c: 0 }, start: item.qty_value, unit: item.qty_unit, low: 0, high: Infinity, most: Infinity };
     const { low, high, fixed } = limitsFor(item, gramsOf(item), wanted[m], typeof isLoose === 'function' ? isLoose(meal) : isLoose), most = mostOf(item) / item.qty_value;
+    if (isCounted(item.qty_unit) && !isCounted(part.unit)) Object.assign(part, { start: item.qty_value, unit: item.qty_unit }); // whole slices, and what's on them follows
     if (!part.uses.has(m)) part.uses.set(m, []);
     if ([...part.uses.keys()][0] === m) { const macros = macrosOf(item, meal.items); for (const kind in part.macros) part.macros[kind] += macros[kind]; }
     part.uses.get(m).push(item); part.items.push(item);

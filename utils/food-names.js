@@ -57,7 +57,7 @@ const TOO_LITTLE = /^(?:salt|sauce|paste|powder|seed|nut|spice|herb|juice)$/;
  */
 function matcherFor(foods) {
   const known = foods.map((food) => ({ food, plain: food.key.toLowerCase().trim(), ways: waysToSay(food.key), same: termsFor(food.key).same }));
-  const oil = foods.find(({ key, staple }) => staple && OLIVE_OIL.test(key));
+  const oil = foods.find(({ key }) => OLIVE_OIL.test(key));
   return (name) => {
     const plain = String(name || '').replace(/_/g, ' ').toLowerCase().trim();
     if (wordsOf(plain).length === 0) return null;

@@ -4,7 +4,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('./stand-ins');
-const { familyOf, atHomeIn } = require('../utils/food-names');
+const { familyOf, atHomeIn, matcherFor } = require('../utils/food-names');
 const { formOf, mainOf, isAlike, roleOf } = require('../utils/dish-kinds');
 const { usualPack } = require('../utils/usual-prices');
 const { DISHES } = require('../utils/house-dishes');
@@ -62,4 +62,36 @@ test('everything in the house dishes has a usual price', () => {
   assert.ok(usualPack('salmon fillets').price / usualPack('salmon fillets').pack_grams > 2 * usualPack('chicken thigh fillets').price / usualPack('chicken thigh fillets').pack_grams);
   assert.ok(usualPack('dragonfruit powder').price > 0); // also something nobody thought of
 });
-test('at home is still said shortly', () => { assert.ok(atHomeIn('milk, rice')('full cream milk')); assert.ok(!atHomeIn('milk')('coconut milk')); });
+test('a food only counts as being at home when they said so', () => {
+  for (const pantry of ['olive oil', 'Rice, extra virgin olive oil', 'salt, pepper and olive oil', 'EVOO', 'oil']) assert.equal(atHomeIn(pantry)('olive oil'), true, pantry);
+  for (const pantry of ['', 'rice', 'vegetable oil', 'canola oil, sesame oil', 'olives', 'no olive oil', 'out of olive oil']) assert.equal(atHomeIn(pantry)('olive oil'), false, pantry);
+  assert.equal(atHomeIn('not much rice left, no eggs')('free range eggs'), false);
+  // What's made from a food is something else
+  for (const [there, food, isThere] of [['tomatoes', 'tomato paste', false], ['chicken', 'chicken stock', false], ['garlic', 'garlic powder', false], ['chicken', 'chicken thigh fillets', true], ['soy', 'soy sauce', true], ['curry powder', 'curry powder', true], ['stock', 'chicken stock', true], ['pasta', 'penne pasta', true],
+    ['white rice', 'jasmine rice', true], ['rice', 'rice paper', false], ['milk', 'light milk', true], ['milk', 'coconut milk', false], ['milk', 'almond milk', false], ['almonds', 'almond milk', false], ['soy', 'soy milk', false], ['butter', 'peanut butter', false], ['peanut butter', 'butter', false], ['peanuts', 'peanut butter', false],
+    ['cream', 'sour cream', false], ['cheese', 'tasty cheese', true], ['cheese', 'cream cheese', false], ['potatoes', 'sweet potatoes', false], ['onions', 'spring onions', false], ['onions', 'brown onion', true], ['flour', 'plain flour', true], ['flour', 'almond flour', false], ['mustard', 'dijon mustard', true], ['mustard', 'mustard seeds', false], ['lemons', 'lemon juice', true]]) assert.equal(atHomeIn(there)(food), isThere, `${there}: ${food}`);
+});
+
+// ── Finding a food by what it's called ──
+const SHOP = ['rolled oats', 'white rice', 'plain greek yoghurt', 'free range eggs', 'canned tuna in springwater', 'peanut butter', 'chicken thigh', 'canned chickpeas', 'olive oil', 'coconut milk'].map((key) => ({ key }));
+const found = (name, foods = SHOP) => matcherFor(foods)(name)?.key ?? null;
+
+test('a food is known by its name on the list, however it is written', () => {
+  for (const [name, key] of [['rolled oats', 'rolled oats'], ['Rolled Oats ', 'rolled oats'], ['rolled_oats', 'rolled oats'], ['egg', 'free range eggs'], ['greek yogurt', 'plain greek yoghurt'], ['cooked white rice', 'white rice'], ['tinned chickpeas, drained', 'canned chickpeas']]) assert.equal(found(name), key, name);
+});
+test('and by a part of its name, when there is only one it can be', () => {
+  assert.equal(found('rice'), 'white rice');
+  assert.equal(found('tuna'), 'canned tuna in springwater');
+  assert.equal(found('chicken'), 'chicken thigh');
+  assert.equal(found('beef', [{ key: 'beef mince' }, { key: 'beef strips' }]), null);
+});
+test('a short name is the one food on the list that it can be, whatever the shop calls it', () => {
+  const list = ['jasmine rice', 'rice noodles', 'wholemeal bread', 'chicken thigh fillets', 'chicken stock', 'light milk', 'coconut milk', 'free range eggs', 'red wine vinegar', 'thickened cream', 'tasty cheese', 'feta', 'lemon', 'garlic', 'potatoes', 'sweet potatoes', 'red onion', 'spring onions', 'peanut butter', 'canned black beans', 'almonds'].map((key) => ({ key }));
+  for (const [name, key] of [['rice', 'jasmine rice'], ['white rice', 'jasmine rice'], ['cooked rice', 'jasmine rice'], ['noodles', 'rice noodles'], ['bread', 'wholemeal bread'], ['chicken', 'chicken thigh fillets'], ['stock', 'chicken stock'], ['milk', 'light milk'], ['eggs', 'free range eggs'], ['vinegar', 'red wine vinegar'],
+    ['cream', 'thickened cream'], ['cheese', 'tasty cheese'], ['feta cheese', 'feta'], ['lemon juice', 'lemon'], ['garlic powder', 'garlic'], ['potato', 'potatoes'], ['sweet potato', 'sweet potatoes'], ['onion', 'red onion'], ['beans', 'canned black beans']]) assert.equal(found(name, list), key, name);
+  // Made from it, or only named after it
+  for (const name of ['butter', 'almond milk', 'egg noodles', 'rice paper', 'peanuts', 'cream cheese', 'sour cream', 'green beans', 'brown rice', 'coconut', 'coconut cream', 'rice vinegar', 'sauce', 'chicken sausages']) assert.equal(found(name, list), null, name);
+});
+test('something else is not taken for it', () => {
+  for (const name of ['butter', 'milk', 'salmon fillets', 'cream', 'sesame oil', 'brown rice', '']) assert.equal(found(name), null, name);
+});

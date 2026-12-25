@@ -48,6 +48,15 @@ test('what was bought is used before anything more is', () => {
   assert.ok(used(plans, 'banana') <= 150, `${used(plans, 'banana')}`);
   onTarget(plans);
 });
+test('of what\'s counted nearly all of it is used, and not a piece less in every meal', () => {
+  const numbers = (kcal, protein, fat, carbs) => ({ source: 'table', per: 'g', state: 'as_sold', density: 1, kcal, protein, fat, carbs }), MORE = new Map([...facts, ['bread', numbers(240, 10, 3, 40)], ['beans', numbers(90, 5, 0.5, 13)]]);
+  const big = { calories: 3400, protein: 160, fat: 95, carbs: 470 }, share = (of) => Object.fromEntries(Object.entries(big).map(([kind, value]) => [kind, value * of])), slices = (count) => ({ key: 'bread', normalizedKey: 'bread', qty_value: count, qty_unit: 'slice', unitGrams: 38, stateHint: 'as_pack' });
+  const days = [1, 2, 3].map((n) => ({ dayNumber: n, chosen: [{ type: 'Breakfast', name: 'Beans on Toast', dish: 'a', items: [item('beans', 350), slices(5), item('olive oil', 5)] }, { type: 'Lunch', name: 'Chicken with Toast', dish: 'b', items: [item('chicken', 150), slices(3), item('rice', 80), item('olive oil', 10)] }, { type: 'Dinner', name: 'Chicken Rice', dish: 'c', items: [item('chicken', 150), item('rice', 160), item('olive oil', 15)] }, { type: 'Snack', name: 'Toast', dish: 'd', items: [slices(3), item('peanut butter', 40), item('banana', 120)] }] }));
+  const plenty = (key, amount) => [key, { key, role: ROLE[key] || 'carbs', unit: 'g', there: amount, steps: [{ upTo: amount, cost: 3 }, { upTo: 2 * amount, cost: 6 }] }], foods = new Map([...['beans', 'chicken', 'rice', 'banana'].map((key) => plenty(key, 5000)), plenty('olive oil', 500), plenty('peanut butter', 375), plenty('bread', 656)]);
+  const counted = fitWeek({ days, facts: MORE, targets: big, perMeal: { main: share(0.28), snack: share(0.16) }, foods, log: () => {} }).map(({ meals }) => meals.flatMap(({ items }) => items).filter(({ key }) => key === 'bread').map(({ qty_value }) => qty_value));
+  assert.ok(counted.flat().reduce((all, one) => all + one, 0) >= 15, JSON.stringify(counted)); // of the 17 slices in a loaf
+  assert.equal(new Set(counted.map(String)).size, 1, JSON.stringify(counted)); // the same dish is still the same every day
+});
 test('a day that needs more than there is gets it where that costs least', () => {
   const tight = shop({ chicken: [9, '250g'], yoghurt: [1, '1kg'] }); tight.get('chicken').there = 505; tight.get('yoghurt').there = 1010; // enough chicken for two days
   const plans = fit([1, 2, 3].map((n) => day(n)), tight);
@@ -91,6 +100,16 @@ test('when a day can\'t get there any other way its dishes get other proportions
   near(plan.totals.protein, targets.protein, 0.09, 'protein');
   for (const keys of mains(plan)) assert.ok(!keys.includes('tuna'), keys.join(', '));
   assert.ok(used([plan], 'chicken') > 1.75 * 150, `${used([plan], 'chicken')}g of chicken instead of 150g`);
+});
+
+test('a handful of leaves that hardly makes a difference isn\'t added', () => {
+  const LEAVES = new Map([...facts, ['spinach', { source: 'table', per: 'g', state: 'as_sold', density: 1, kcal: 23, protein: 2.9, fat: 0.4, carbs: 1.4 }]]);
+  const foods = new Map([...shop(), ['spinach', { key: 'spinach', role: 'veg', unit: 'g', there: 1000, steps: [{ upTo: 1000, cost: 0.1 }] }]].filter(([key]) => !['yoghurt', 'peanut butter'].includes(key)));
+  for (let chicken = 60; chicken <= 130; chicken += 5) {
+    const one = small(chicken, 90); one.chosen[0].items = [item('oats', 90), item('banana', 120)];
+    const [plan] = fitWeek({ days: [one], facts: LEAVES, targets, perMeal, foods, log: () => {} });
+    for (const { items } of plan.meals) assert.ok(!items.some(({ key }) => key === 'spinach'), `${chicken}g of chicken: ${items.map(({ key, qty_value }) => `${qty_value}g ${key}`).join(', ')}`);
+  }
 });
 
 // ── One recipe for one dish ──

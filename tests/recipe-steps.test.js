@@ -6,9 +6,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { waterProblems, waterIn, washedMeat, withoutWashedMeat } = require('../utils/recipe-steps');
 const { recipeProblems } = require('../utils/dish-check');
-const { recipePrompt, mealPlanPrompt } = require('../utils/plan-prompts');
-const { withStaples, matcherFor } = require('../utils/week-list');
-const { openKitchen, makePlan, LIST, SHELVES } = require('./stand-ins/kitchen');
+const { recipePrompt, menuPrompt } = require('../utils/plan-prompts');
+const { matcherFor } = require('../utils/food-names');
+const { openKitchen, makePlan, COOKBOOK, SHELVES } = require('./stand-ins/kitchen');
 
 const items = (...keys) => keys.map((key) => ({ key, qty_value: 50, qty_unit: 'g', stateHint: /rice|pasta|oats/.test(key) ? 'dry' : 'as_pack' }));
 
@@ -91,11 +91,6 @@ test('the ones that are in it are fine, and so are words that only look like the
     assert.deepEqual(own, [], step);
   }
 });
-test('olive oil, salt and pepper are on every list, once', () => {
-  const { foods } = withStaples({ menu: [], foods: [{ key: 'rolled oats', role: 'carbs', days: [1] }] }, { days: 2 });
-  assert.deepEqual(foods.map(({ key, role, days, atHome }) => [key, role, days, atHome]), [['rolled oats', 'carbs', [1], undefined], ['olive oil', 'fat', [1, 2], false], ['salt', 'flavour', [1, 2], false], ['black pepper', 'flavour', [1, 2], false]]);
-  assert.deepEqual(withStaples({ menu: [], foods: [] }, { days: 1, pantry: 'salt and pepper, rice' }).foods.map(({ atHome }) => atHome), [false, true, true]);
-});
 test('salt is not taken for soy sauce with less salt', () => {
   const find = matcherFor(['salt', 'black pepper', 'soy sauce'].map((key) => ({ key })));
   assert.deepEqual(['salt', 'sea salt', 'pepper', 'ground black pepper', 'salt reduced soy sauce'].map((name) => find(name)?.key), ['salt', 'salt', 'black pepper', 'black pepper', 'soy sauce']);
@@ -107,22 +102,22 @@ test('the rules say so', () => {
   assert.match(chef, /never .*wash.*raw meat/i);
   assert.match(chef, /water.*how much/i);
   assert.doesNotMatch(chef, /pepper and water can be added freely/i);
-  const planner = mealPlanPrompt({ day: 1, days: 1, formData: {}, targets: {}, perMeal: { main: {}, snack: {} }, foods: [] }).systemInstruction.parts[0].text;
-  assert.doesNotMatch(planner, /leave out[^.]*salt/i);
+  const cook = menuPrompt({ types: ['Dinner'], days: 1, formData: {}, perMeal: { main: { calories: 600, protein: 30, fat: 20, carbs: 70 }, snack: {} } }).systemInstruction.parts[0].text;
+  assert.match(cook, /leave out water, salt and pepper, they go without saying/i); // they're put in by code: utils/make-meals.js
 });
 
 // ── A whole plan ──
 const SEASONINGS = [['smoked paprika', 'Coles Smoked Paprika', '45g', 2], ['mixed herbs', 'Coles Mixed Herbs', '30g', 1.5], ['vegetable stock', 'Coles Vegetable Stock', '1L', 1.6], ['sweet chilli sauce', 'Coles Sweet Chilli Sauce', '500ml', 2.5]];
-const seasoned = () => LIST.concat(SEASONINGS.map(([key]) => ({ key, role: 'flavour', amount: 30, days: [1, 2, 3, 4, 5, 6, 7], pack: 100, price: 2 })));
 const withSeasonings = async (work) => {
   SEASONINGS.forEach(([, name, size, price], i) => SHELVES.push({ id: 200 + i, name, size, price, label: {} }));
   try { await work(); } finally { SHELVES.splice(-SEASONINGS.length); }
 };
 test('every seasoning the recipes use is on the shopping list, also on the cheapest budget', () => withSeasonings(async () => {
-  openKitchen({ list: seasoned() });
+  const jars = SEASONINGS.map(([key]) => key);
+  openKitchen({ dishes: COOKBOOK.map((dish, i) => (/Lunch|Dinner/.test(dish.meal) ? { ...dish, foods: { ...dish.foods, [jars[i % jars.length]]: 5 } } : dish)) });
   const { mealPlan, results, events } = await makePlan({ days: '7', eatingOccasions: '4', costPriority: 'Extreme Budget' }, { calories: 2600, protein: 140, fat: 80, carbs: 310 });
   const bought = events.find(({ name }) => name === 'shopping:chosen').data.items.map(({ name }) => name), meals = mealPlan.flatMap(({ meals: own }) => own);
-  assert.ok(bought.filter((name) => seasoned().some(({ key, role }) => key === name && role === 'flavour')).length >= 3, bought.join(', '));
+  assert.ok(bought.filter((name) => ['garlic', 'soy sauce', 'lemon', 'dried oregano', 'smoked paprika', 'ground cumin', ...jars].includes(name)).length >= 3, bought.join(', '));
   for (const key of ['salt', 'black_pepper']) assert.ok(results[key]?.price > 0, `${key} in ${Object.keys(results)}`);
   for (const meal of meals) { for (const { food } of meal.items) assert.ok(results[food], food); assert.deepEqual(recipeProblems(meal, meal), [], meal.name); }
 }));

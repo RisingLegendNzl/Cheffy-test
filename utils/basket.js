@@ -179,9 +179,12 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
   async function closestTo(food, isWorthIt) {
     const close = (substitutesFor(food.name, { limits })?.options || []).filter(({ fit }) => fit === 'close'), there = matcherFor([...foods.values()].filter((one) => one !== food && (one.atHome || one.products?.length > 0)).map((one) => ({ key: one.name, food: one })));
     for (const option of close) { const found = there(option.name); if (found) return { food: found.food, option }; }
-    for (const option of isWorthIt ? close.slice(0, TRIES) : []) {
-      if (isLate()) return null;
+    let left = isWorthIt ? TRIES : 0;
+    for (const option of close) {
+      if (left === 0 || isLate()) return null;
       const next = await foodFor(option.name);
+      if (next === food || next.finding) continue; // basa is white fish, and there's none of that
+      left -= 1;
       next.want = Math.max(next.want, food.want); next.most = Math.max(next.most, food.most);
       await find(next);
       if (next.products?.length > 0) return { food: next, option };
@@ -194,17 +197,23 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
   const standIns = [];
   let tried = new Set(), lookedUp = 0;
 
+  /** What a dish is made of: its first food, one with most of what it comes to, or the paste that makes it that dish. */
+  function isMadeOf(dish, part) {
+    const food = foods.get(part.key), energy = (one) => foods.get(one.key).per.kcal * one.grams;
+    if (food.forTaste) return isMadeBy(dish.name, food.name);
+    return dish.parts.find(({ forTaste }) => !forTaste) === part || energy(part) >= MOST_OF_IT * dish.parts.reduce((sum, one) => sum + energy(one), 0);
+  }
   /** Whether a dish is another one without a food: it's what it's made of, or what it's named after. */
   function isTheDish(dish, part) {
-    const food = foods.get(part.key), energy = (one) => foods.get(one.key).per.kcal * one.grams, others = dish.parts.filter((one) => one !== part).map(({ key }) => ({ key: foods.get(key).name }));
-    if (food.forTaste) return isMadeBy(dish.name, food.name) || isNamedAfter(dish.name, food.name);
-    return dish.parts.find(({ forTaste }) => !forTaste) === part || energy(part) >= MOST_OF_IT * dish.parts.reduce((sum, one) => sum + energy(one), 0) || notInIt(dish.name, others).some((word) => notInIt(dish.name, [...others, { key: food.name }]).every((one) => one !== word));
+    const food = foods.get(part.key), others = dish.parts.filter((one) => one !== part).map(({ key }) => ({ key: foods.get(key).name }));
+    if (isMadeOf(dish, part)) return true;
+    return food.forTaste ? isNamedAfter(dish.name, food.name) : notInIt(dish.name, others).some((word) => notInIt(dish.name, [...others, { key: food.name }]).every((one) => one !== word));
   }
 
   /**
    * The dishes that can be made from what the shop has, with what everything costs. Can be asked again once more was added or looked up.
    * @returns {Promise<{ dishes: object[], lost: object[], foods: Map<string, object>, notThere: string[], standIns: object[], noNumbers: string[], unsure: object[], isShut: boolean }>}
-   *   dishes: with parts: [{ key, grams, forTaste, each }], and without: the foods it gets by without
+   *   dishes: with parts: [{ key, grams, forTaste, each }], without: the foods it gets by without, and swapped: those that have a stand-in
    *   lost: [{ dish, food }] dishes that can't be made, and what they can't do without
    *   foods: { key, name, role, unit, table, per, atHome, usual, steps, products, product: ..., insteadOf }
    *   notThere: what the shop hasn't got. standIns: [{ food, instead, changes }]. noNumbers: foods nobody has the nutrition of
@@ -240,16 +249,21 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
     const noNumbers = [...foods.values()].filter((food) => !isCounted(food) && !became.has(food.key) && (food.atHome || food.products?.length > 0));
     for (const food of foods.values()) food.steps = stepsOf(food, isShut);
     const lost = [], dishes = all.map((dish) => {
-      const parts = new Map(), without = [];
+      const parts = new Map(), without = [], swapped = [], own = new Set(dish.parts.map(({ key }) => key));
       for (const part of dish.parts) {
         const { food, share } = now(part.key), known = parts.get(food.key), each = pieceFor(food.name)?.grams, grams = (known?.grams || 0) + part.grams * share;
-        if (food.steps.length === 0) { if (isTheDish(dish, part)) { lost.push({ dish, food: food.name }); return null; } without.push(food.name); continue; }
+        if (food.steps.length === 0) { if ((dish.asked ? isMadeOf : isTheDish)(dish, part)) { lost.push({ dish, food: food.name }); return null; } without.push(food.name); continue; }
+        if (food.key !== part.key && foods.get(part.key).steps.length === 0) {
+          if (!dish.asked && isTheDish(dish, part)) { lost.push({ dish, food: foods.get(part.key).name }); return null; } // rice cakes on bread are toast
+          if (part.forTaste && own.has(food.key)) { without.push(foods.get(part.key).name); continue; } // garlic for ginger is no use in a dish with garlic
+          swapped.push(foods.get(part.key).name);
+        }
         parts.set(food.key, { key: food.key, grams: each ? Math.max(1, Math.round(grams / each)) * each : grams, forTaste: food.forTaste, ...(each && { each }) });
       }
-      return parts.size > 1 ? { ...dish, parts: [...parts.values()], without } : null;
+      return parts.size > 1 ? { ...dish, parts: [...parts.values()], without, swapped } : null;
     }).filter(Boolean);
     return {
-      dishes, lost, foods, isShut, standIns, notThere: isShut ? [] : without.filter(({ key, isStaple }) => !became.has(key) && !isStaple).map(({ name }) => name), noNumbers: noNumbers.map(({ name }) => name),
+      dishes, lost, foods, isShut, standIns, notThere: isShut ? [] : without.filter(({ key }) => !became.has(key)).map(({ name }) => name), noNumbers: noNumbers.map(({ name }) => name),
       unsure: [...foods.values()].filter(({ ruledOut }) => ruledOut).map(({ name, ruledOut }) => ({ food: name, say: ruledOut.say })),
     };
   }

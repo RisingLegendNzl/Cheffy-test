@@ -21,7 +21,7 @@ const idAt = (store, shop, product) => product && (product.product_id || (shop &
 
 /**
  * Puts a food from the shop on the list and reads its label.
- * @param {object} food - From fillShop() in utils/plan-shop.js
+ * @param {object} food - From planMenu() in utils/plan-menu.js
  * @param {() => boolean} options.isOver - True once there's no time left for labels
  * @param {object} options.limits - What they can't have, from needsIn() in utils/food-needs.js
  */

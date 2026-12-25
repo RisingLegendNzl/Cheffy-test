@@ -70,6 +70,24 @@ test('a dish gets by without a side the shop hasn\'t got, and doesn\'t without w
   assert.deepEqual(dishes[0].without, ['edamame']);
   assert.deepEqual(notThere.sort(), ['edamame', 'kangaroo steak']);
 });
+test('a dish they asked for does without a side that\'s only in its name', async () => {
+  const { basket } = setUp(), roast = () => dish('Dinner', 'Baked Salmon with Rice and Mango', { 'salmon fillets': 160, 'jasmine rice': 80, mango: 100, garlic: 5, lemon: 20 });
+  await basket.add({ ...roast(), asked: true }); await basket.add({ ...roast(), id: 'the same, not asked for' });
+  await basket.add(dish('Dinner', 'Kangaroo Steak with Potatoes', { 'kangaroo steak': 180, potatoes: 300, garlic: 5 }, { asked: true })); // and what it's made of has to be there
+  await basket.priced();
+  const { dishes, lost } = await basket.menu();
+  assert.deepEqual(dishes.map(({ asked, without }) => [asked, without]), [[true, ['mango']]]);
+  assert.deepEqual(lost.map(({ food }) => food).sort(), ['kangaroo steak', 'mango']);
+});
+test('a dish nobody asked for doesn\'t get another food for the one it\'s named after', async () => {
+  const { basket } = setUp(), cakes = (more) => dish('Snack', 'Rice Cakes with Peanut Butter', { 'rice cakes': 30, 'peanut butter': 25, bananas: 1 }, more);
+  await basket.add(dish('Snack', 'Peanut Butter Toast', { 'wholemeal bread': 2, 'peanut butter': 25 }));
+  await basket.add(cakes()); await basket.add(dish('Dinner', 'Chicken with Greens', { 'chicken breast': 150, potatoes: 300, broccolini: 100, garlic: 5, lemon: 10 })); await basket.add(dish('Dinner', 'Chicken with Broccoli', { 'chicken breast': 150, broccoli: 100, garlic: 5 }));
+  await basket.priced();
+  const { dishes, lost, foods } = await basket.menu();
+  assert.deepEqual(lost.map(({ food }) => food), ['rice cakes']);
+  assert.ok(namesIn(dishes.find(({ name }) => name === 'Chicken with Greens'), foods).includes('broccoli'), 'a side can be another one');
+});
 test('the closest food takes the place of one the shop hasn\'t got: from the basket, or looked up for what they asked for', async () => {
   const { basket } = setUp({ kitchen: { extra: [['Coles Rainbow Trout Fillets', '400g', 18, [190, 20, 12, 0]]] } });
   const usual = answer.axios;

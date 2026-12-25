@@ -15,7 +15,7 @@
 'use strict';
 
 const { portionDay, mealTargets, gramsOf } = require('./portion-day');
-const { fitPortions, plateFor } = require('./fit-portions');
+const { fitPortions, plateFor, isCounted } = require('./fit-portions');
 const { weightsOf, macrosOf } = require('./nutrition-facts');
 const { placeFor } = require('./goes-together');
 const { pieceFor } = require('./pieces');
@@ -30,14 +30,14 @@ const ROUNDS = 6;          // of getting by with what was bought: less of one fo
 const MOST_CHANGES = 5;    // to a day that can't reach its targets
 const FOODS_TO_TRY = 5, SPARE_TO_TRY = 3, MEALS_TO_TRY = 2;
 const FAR_OFF = 0.8;       // a day misses its targets by this much before its dishes get other proportions: 91% of the protein, say
-const BETTER = 0.85;       // what's left of the miss after a change, at most
+const BETTER = 0.85, NOTICED = 0.2; // what's left of the miss after a change, at most, and how much it's at least, unless that's all there was
 const A_USUAL_MEAL = 600, A_BIT = 0.15; // kcal, and where between the least worth using and the most anyone would want an addition starts
 const NO_COST = 0.5;       // dollars that are added to what a change costs, to weigh it against what it brings
 const LARGEST_CUT = 0.4;   // of a food, to save a pack
 const WORTH_IT = 0.3;      // dollars
 const SLIPS = 0.3;         // how much further off a day may get for that, next to FINE
 const MISS_COSTS = 5;      // dollars a day that's as far off again as FINE is worth
-const SAME_IS_WORTH = 0.35; // how much further off a day may get for a dish that's the same every time
+const SAME_IS_WORTH = 0.2;  // how much further off a day may get for a dish that's the same every time
 
 /** How much the days take of each food, the way it's bought. */
 function amountsIn(plans, facts) {
@@ -93,12 +93,22 @@ function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }
   let caps = new Map(), state = days.map((day) => ({ day, plan: fit(day, caps) }));
   /** The days again, with the parts in less of the foods they're for. Only days that have those are fitted again. */
   const withLess = (parts) => {
-    const next = new Map(caps), changed = new Set();
-    state.forEach((one, d) => itemsOf(one).forEach(({ item, given }) => {
+    const next = new Map(caps), changed = new Set(), counted = new Map();
+    state.forEach((one, d) => one.plan.meals.forEach(({ items }, m) => items.forEach((item, i) => {
       if (!parts.has(item.normalizedKey)) return;
-      next.set(given, item.qty_value * parts.get(item.normalizedKey));
+      const { dish, items: own } = one.day.chosen[m], less = item.qty_value * parts.get(item.normalizedKey);
       changed.add(d);
-    }));
+      if (!isCounted(item.qty_unit)) { next.set(own[i], less); return; }
+      next.set(own[i], Math.floor(less + 1e-6));
+      const same = `${item.normalizedKey} ${dish === undefined ? `${d} ${m}` : `${dish} ${item.qty_value}`}`, group = counted.get(same) || { key: item.normalizedKey, items: [], left: less % 1, most: item.qty_value };
+      group.items.push(own[i]); counted.set(same, group);
+    })));
+    // Whole slices: what's lost by rounding down goes back, one each to the meals that are the same
+    for (const key of new Set([...counted.values()].map((group) => group.key))) {
+      const groups = [...counted.values()].filter((group) => group.key === key).sort((a, b) => b.left - a.left), had = groups.reduce((sum, { items, most }) => sum + items.length * most, 0);
+      let spare = Math.floor(had * parts.get(key) + 1e-6) - groups.reduce((sum, { items }) => sum + items.reduce((all, one) => all + next.get(one), 0), 0);
+      for (const { items, most } of groups) if (spare >= items.length && next.get(items[0]) < most) { items.forEach((one) => next.set(one, next.get(one) + 1)); spare -= items.length; }
+    }
     return { caps: next, state: state.map((one, d) => (changed.has(d) ? { ...one, plan: fit(one.day, next) } : one)) };
   };
 
@@ -150,7 +160,7 @@ function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }
         for (const [e, day] of way.days) next[e] = { day, plan: fit(day, way.caps) };
         const left = missOf(next[d].plan), worse = way.days.reduce((sum, [e]) => sum + (e === d ? 0 : Math.max(0, missOf(next[e].plan) - missOf(state[e].plan))), 0);
         return { ...way, state: next, left: left + worse, worth: (miss - left - worse) / (NO_COST + Math.max(0, bill(next) - cost)) };
-      }).filter(({ left }) => left <= miss * BETTER).sort((a, b) => b.worth - a.worth)[0];
+      }).filter(({ left }) => left <= miss * BETTER && miss - left >= Math.min(miss, NOTICED)).sort((a, b) => b.worth - a.worth)[0];
       const { day } = state[d], best = weighed(helpersFor(state[d].plan).flatMap((item) => waysToAdd(d, item))) || (miss > FAR_OFF && !day.isLoose && weighed([{ days: [[d, { ...day, isLoose: true }]], caps, text: 'other proportions in its dishes' }]));
       if (!best) break;
       ({ caps, state } = best);

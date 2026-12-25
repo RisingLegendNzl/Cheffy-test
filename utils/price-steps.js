@@ -45,8 +45,9 @@ const stepFor = (steps, amount) => steps.find(({ upTo }) => upTo >= amount - 1e-
 /** What an amount of a food costs in whole packs. More than all of its steps is that much more. */
 function costOf(steps, amount) {
   if (!(amount > 0) || steps.length === 0) return 0;
-  const { cost, upTo } = stepFor(steps, amount);
-  return upTo >= amount - 1e-6 ? cost : cost * amount / upTo;
+  for (let i = 0; i < steps.length; i += 1) if (steps[i].upTo >= amount - 1e-6) return steps[i].cost; // this is asked millions of times
+  const { cost, upTo } = steps.at(-1);
+  return cost * amount / upTo;
 }
 
 module.exports = { priceSteps, usualSteps, stepFor, costOf };

@@ -4,17 +4,17 @@
 require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openKitchen, makePlan, LIST } = require('./stand-ins/kitchen');
+const { openKitchen, makePlan, COOKBOOK } = require('./stand-ins/kitchen');
 
 const budgetHelpers = import('../web/src/helpers/budget.js');
-const BARRA = { key: 'barramundi fillets', role: 'protein', amount: 600, days: [1, 3], pack: 300, price: 12 };
-const without = (pattern) => LIST.filter(({ key }) => !pattern.test(key));
+const BARRA = { meal: 'Dinner', name: 'Baked Barramundi with Rice and Broccoli', foods: { 'barramundi fillets': 170, 'jasmine rice': 85, broccoli: 120, garlic: 5, lemon: 20, 'olive oil': 10 } };
+const without = (pattern) => COOKBOOK.filter(({ foods }) => !Object.keys(foods).some((name) => pattern.test(name)));
 const foodsIn = ({ results }) => Object.values(results).map(({ originalIngredient }) => originalIngredient);
 
 test('a food they asked for that isn\'t there gets the closest one from the store', async () => {
-  openKitchen({ list: [BARRA, ...without(/salmon/)], extra: [['Coles Basa Fillets', '500g', 9, [90, 17, 2, 0]], ['Coles Raw Prawns', '500g', 14, [85, 20, 0.6, 0]]] });
+  openKitchen({ dishes: [BARRA, ...without(/salmon/)], extra: [['Coles Snapper Fillets', '500g', 19, [100, 20, 2, 0]], ['Coles Raw Prawns', '500g', 14, [85, 20, 0.6, 0]]] });
   const plan = await makePlan({ days: '7', cuisine: 'barramundi with rice' }), names = foodsIn(plan);
-  assert.ok(names.includes('white fish fillets') || names.includes('basa fillets'), names.join());
+  assert.ok(names.includes('snapper'), names.join()); // white fish and basa would have been closer, and that shop has neither
   const [standIn] = plan.budget.standIns, instead = Object.values(plan.results).find(({ insteadOf }) => insteadOf);
   assert.equal(standIn.food, 'barramundi fillets');
   assert.equal(instead.insteadOf, 'barramundi fillets');
@@ -25,24 +25,24 @@ test('a food they asked for that isn\'t there gets the closest one from the stor
   const { budgetRows } = await budgetHelpers, { note } = budgetRows(plan).find(({ id }) => id === 'changes');
   assert.match(note, new RegExp(`${standIn.instead} instead of barramundi fillets`, 'i'));
 });
-test('something close that\'s on the list already is used before anything else is bought', async () => {
-  openKitchen({ list: [BARRA, ...LIST] });
+test('something close that\'s bought already is used before anything else is looked up', async () => {
+  openKitchen({ dishes: [BARRA, ...COOKBOOK] });
   const plan = await makePlan({ days: '7', cuisine: 'barramundi' });
   assert.deepEqual(plan.budget.standIns.map(({ food, instead }) => [food, instead]), [['barramundi fillets', 'salmon fillets']]);
-  assert.ok(foodsIn(plan).includes('salmon fillets'), 'so that one stays now');
+  assert.ok(foodsIn(plan).includes('salmon fillets'));
 });
 test('what takes a food\'s place is something they can have', async () => {
-  const milk = { key: 'cooking cream', role: 'dairy', amount: 400, days: [2, 4], pack: 300, price: 3 };
-  openKitchen({ list: [milk, ...LIST], extra: [['Coles Evaporated Milk', '375g', 2, [80, 7, 2, 11], { contains: 'Milk' }]] });
-  const plan = await makePlan({ days: '7' });
-  assert.ok(plan.budget.standIns.some(({ food }) => food === 'cooking cream') || plan.budget.notThere.includes('cooking cream'));
-  openKitchen({ list: [milk, ...LIST], extra: [['Coles Evaporated Milk', '375g', 2, [80, 7, 2, 11], { contains: 'Milk' }]] });
-  const careful = await makePlan({ days: '7', allergies: ['milk'] });
-  assert.ok(!foodsIn(careful).some((name) => /milk|cream|yoghurt|cheese/.test(name)));
-  assert.deepEqual(careful.budget.standIns, []);
+  const CREAMY = { meal: 'Lunch', name: 'Creamy Chicken Pasta', foods: { 'penne pasta': 100, 'chicken breast': 130, 'cooking cream': 60, 'baby spinach': 60, garlic: 5, lemon: 10, 'olive oil': 8 } }, extra = [['Coles Evaporated Milk', '375g', 2, [80, 7, 2, 11], { contains: 'Milk' }]];
+  openKitchen({ dishes: [CREAMY, ...COOKBOOK], extra });
+  const careful = await makePlan({ days: '7', allergies: ['milk'], cuisine: 'creamy chicken pasta' });
+  assert.ok(!foodsIn(careful).some((name) => /milk|cream|yoghurt|cheese/.test(name)), foodsIn(careful).join());
+  assert.ok(!careful.budget.standIns.some(({ instead }) => /milk|cream/.test(instead)));
 });
-test('a food with nothing close to it is still named as missing', async () => {
-  openKitchen({ list: [{ key: 'dragon fruit', role: 'fruit', amount: 400, days: [1], pack: 400, price: 6 }, ...LIST] });
-  const plan = await makePlan({ days: '3' });
+test('a food with nothing close to it is named as missing when a dish goes without it, and not when nobody would notice', async () => {
+  const FRUITY = COOKBOOK.map((dish) => (dish.meal === 'Snack' ? { ...dish, foods: { ...dish.foods, 'dragon fruit': 40 } } : dish));
+  openKitchen({ dishes: FRUITY });
+  const plan = await makePlan({ days: '3', eatingOccasions: '4', costPriority: 'Quality Focus' });
   assert.deepEqual([plan.budget.notThere, plan.budget.standIns], [['dragon fruit'], []]);
+  openKitchen({ dishes: [...COOKBOOK, { meal: 'Dinner', name: 'Dragon Fruit Salad with Prawns', foods: { 'dragon fruit': 200, 'raw prawns': 150, lemon: 10 } }] });
+  assert.deepEqual((await makePlan({ days: '3' })).budget.notThere, []); // it was only an idea
 });

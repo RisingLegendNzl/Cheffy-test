@@ -72,9 +72,32 @@ test('the days can come to their targets', () => {
   assert.ok(menu.filter(({ main }) => main === 'chicken' || main === 'salmon').length >= 3); // that takes some
 });
 test('the cheapest there is costs no more than what\'s chosen', () => assert.ok(choose({ isCheapest: true }).cost <= choose().cost + 1e-9));
+test('for a big appetite a dish that still fits on a plate goes before a mountain of vegetables', () => {
+  const foods = new Map([...FOODS, ['potatoes', { steps: pack(2000, 4), per: per(70, 2, 0.1, 14), role: 'carbs' }], ['pasta', { steps: pack(500, 1.5), per: per(350, 12, 2, 70), role: 'carbs' }], ['mince', { steps: pack(500, 6), per: per(220, 19, 16, 0), role: 'protein' }]]);
+  const mains = [dish('Lunch', 'potato and veg pan', { potatoes: 400, beans: 150, veg: 200, oil: 8 }, { main: 'beans', form: 'pan' }), dish('Dinner', 'potato curry', { potatoes: 400, beans: 150, veg: 200, curry: 5, oil: 8 }, { main: 'beans', form: 'curry' }), dish('Lunch', 'pasta with mince', { pasta: 100, mince: 120, veg: 150, oil: 8 }, { place: 1, main: 'mince', form: 'pasta' }), dish('Dinner', 'rice and mince', { rice: 90, mince: 120, veg: 150, soy: 10, oil: 5 }, { place: 1, main: 'mince', form: 'rice' })];
+  const menuFor = (calories) => names(choose({ dishes: [...DISHES.filter(({ type }) => /Breakfast|Snack/.test(type)), ...mains], foods, slots: slotsFor(1), targets: { calories, protein: calories * 0.045, fat: calories * 0.03, carbs: calories * 0.135 }, kcalFor: (type) => calories * (type === 'Snack' ? 0.16 : 0.28), budget: HIGH }));
+  assert.ok(!menuFor(3600).some((name) => /potato/.test(name)), menuFor(3600).join(', '));
+  assert.ok(menuFor(1800).some((name) => /potato/.test(name)), menuFor(1800).join(', ')); // on a usual plate they're fine
+});
 test('the focus of a menu is in it on enough days', () => {
   const dishes = DISHES.map((one) => (one.id === 'eggs on toast' ? { ...one, focus: ['greens'] } : one)), days = ({ menu }) => menu.filter(({ id }) => id === 'eggs on toast').length;
   assert.ok(days(choose({ dishes, focus: { greens: 2 } })) >= 2);
+});
+test('something that\'s only worth its pack when two days have it is found too', () => {
+  const foods = new Map([...FOODS, ['greens', { steps: pack(500, 15), per: per(23, 2.9, 0.4, 1.4), role: 'veg' }]]); // a day without it is as bad as $12
+  const green = [dish('Lunch', 'green fried rice', { rice: 80, chicken: 120, greens: 100, soy: 15, oil: 8 }, { place: 3, main: 'chicken', form: 'rice' }), dish('Dinner', 'green curry', { beans: 180, rice: 80, greens: 100, curry: 5, oil: 8 }, { place: 3, main: 'beans', form: 'curry' })].map((one) => ({ ...one, focus: ['greens'] }));
+  const { menu } = choose({ dishes: [...DISHES, ...green], foods, focus: { greens: 2 } });
+  assert.ok(menu.filter(({ focus }) => focus).length >= 2, menu.map(({ id }) => id).join(', '));
+});
+test('no other start gets to a much better menu than the one that\'s chosen', () => {
+  let seed = 7;
+  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }, some = (list) => list[Math.floor(random() * list.length)];
+  const many = Array.from({ length: 5 }, (_, n) => DISHES.map((one) => ({ ...one, id: `${one.id} ${n}`, place: n, parts: one.parts.filter((_, i) => i === 0 || random() < 0.85).map((part) => ({ ...part, grams: part.each ? part.grams : part.grams * (0.7 + 0.6 * random()) })) }))).flat();
+  for (const [days, budget] of [[3, LOW], [7, { aim: 70, to: 90, aDish: 9, below: 0.3, over: 4 }]]) {
+    const ask = { slots: slotsFor(days), dishes: many, budget, often: 1, repeats: repeats(2, days) }, { score } = choose(ask);
+    const others = Array.from({ length: 10 }, () => choose({ ...ask, from: ask.slots.map(({ type }) => some(many.filter((one) => one.type === type)).id) }).score);
+    assert.ok(score <= Math.min(...others) * 1.05, `${days} days: ${score.toFixed(2)}, and ${Math.min(...others).toFixed(2)} from another start`);
+  }
 });
 test('a week with five meals a day is chosen in no time', () => {
   const many = Array.from({ length: 5 }, (_, n) => DISHES.map((one) => ({ ...one, id: `${one.id} ${n}`, parts: one.parts.map((part) => ({ ...part, grams: part.grams * (1 + n / 20) })) }))).flat(), began = Date.now();

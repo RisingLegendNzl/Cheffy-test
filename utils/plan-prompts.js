@@ -68,11 +68,15 @@ const MAINS = `
 LUNCHES AND DINNERS
 - Each is a proper meal with protein, something starchy such as potatoes, rice, pasta, noodles or bread, plenty of vegetables, and a sauce, gravy or dressing. Oats are for breakfast.
 - Mix the kinds of dishes: something from the oven, a stir-fry, a curry or a stew, a soup, pasta or noodles, a salad that's a meal, something in a wrap or on toast. No main food cooked the same way twice.
-- Fresh food that's bought for one dish only is mostly wasted, so use it in two or three, each time in another way.`;
+- Fresh food that's bought for one dish only is mostly wasted, so use it in two or three, each time in another way.
+- Where it suits the dish, put foods together that help each other: tomatoes, capsicum, lemon or broccoli with beans, lentils or spinach, since vitamin C helps the body take up iron from plants. The dish comes first.`;
 
 const ANSWER = `
 Answer with one line of JSON and nothing else. "asked": true only for a dish they ask for by name, or that's made of a food they ask for; leave it out for all others:
 {"dishes":[{"meal":"Breakfast","name":"...","foods":{"rolled oats":80,"low fat milk":250,"...":1},"asked":true}]}`;
+
+// Different seasonings on a small budget, as [a few days, a week]: for the breakfasts and snacks, and for the lunches and dinners
+const FEW_JARS = { early: [2, 3], mains: [6, 9] }, LONG = 5;
 
 const levelLine = (type, level) => { const { menu, foods, tastes } = LEVELS[level], isEarly = type === 'Breakfast'; return `${type} is ${level}: ${menu}. ${foods.join(' to ')} foods and ${isEarly ? Math.floor(tastes[0] / 2) : tastes[0]} to ${tastes[1]} seasonings.`; };
 
@@ -191,6 +195,7 @@ function menuPrompt({ types, days, formData, perMeal, ideas = ideasFor({ days, f
     describeFocus(focusIn(formData), { limits, formData, days }),
     pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits.`,
     `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. All food for ${days === 1 ? 'the day' : `the ${days} days`} comes to $${from} to $${to}, and only whole packs are sold. So the dishes share what they're made of, with these other meals too: ${basics.join(', ')}. ${isSmall ? 'Nearly everything comes from that list, with one or two other foods in a dish at most.' : 'Add what makes each dish good.'}`,
+    isSmall && `Every jar costs about $2 as well. So all of these dishes together take no more than ${FEW_JARS[isEarly ? 'early' : 'mains'][days >= LONG ? 1 : 0]} different seasonings, and nothing's bought for a few grams of it: ${isEarly ? 'a ripe banana sweetens a porridge as well as honey does' : 'olive oil does what butter does'}.`,
     `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,
   ].filter(Boolean).join('\n'), 0.7);
 }

@@ -51,6 +51,14 @@ test('one oil to cook with, one line for one food, and stock as the liquid', () 
   const dish = read({ meal: 'Dinner', name: 'Chicken Fried Rice', foods: { 'chicken breast': 150, 'jasmine rice': 80, 'vegetable oil': 10, 'olive oil': 5, 'sesame oil': 5, 'chicken stock powder': 4, carrots: 60, carrot: 20 } }, { types: ['Dinner'] });
   assert.deepEqual(foods(dish), { 'chicken breast': 150, 'jasmine rice': 80, 'olive oil': 15, 'sesame oil': 5, 'chicken stock': 200, carrots: 80 });
 });
+test('what\'s said by its cooked weight is bought dry or raw', () => {
+  const lunch = (own) => foods(read({ meal: 'Lunch', name: 'Something Warm', foods: own }, { types: ['Lunch'] }));
+  assert.deepEqual(lunch({ 'cooked jasmine rice': 240, 'free range eggs': 2 }), { 'jasmine rice': 80, 'free range eggs': 100 });
+  assert.deepEqual(lunch({ 'penne pasta (cooked)': 250, 'pasta sauce': 100 }), { 'penne pasta': 100, 'pasta sauce': 100 });
+  assert.deepEqual(lunch({ 'leftover cooked chicken breast': 120, 'steamed rice': 150 }), { 'chicken breast': 160, rice: 50 });
+  assert.deepEqual(lunch({ 'hard-boiled eggs': 2, 'cooked lentils': 150 }), { eggs: 100, 'canned lentils': 150 });
+  assert.deepEqual(lunch({ 'cooked prawns': 150, 'boiled potatoes': 200 }), { 'cooked prawns': 150, potatoes: 222 }); // the prawns are sold that way
+});
 test('what they can\'t have never gets in: not the main food, and no seasoning either', () => {
   const vegan = needsIn({ diet: 'vegan' });
   assert.match(read({ meal: 'Breakfast', name: 'Yoghurt Bowl', foods: { 'greek yoghurt': 200, bananas: 1 } }, { limits: vegan }).why, /yoghurt/);

@@ -19,20 +19,23 @@ const { costOf } = require('./price-steps');
 
 // What takes away from a menu, as a part of what a dish is worth (aDish in utils/budget.js)
 const PLACE = 0.015;                    // for every place further down in what the AI wrote: its first idea is usually the best
-const OTHER_MEAL = 0.12;                // a lunch for dinner, or the other way around
-const AGAIN = [0.06, 0.3, 1], TOO_OFTEN = 1.5; // the same dish once more, for who likes to repeat, now and then, or hardly ever
+const OTHER_MEAL = 0.12;                // a lunch for dinner, or the other way around. Unless the meals are more unlike than that: see otherMeal
+const AGAIN = [0.06, 0.3, 1], TOO_OFTEN = 4; // the same dish once more, for who likes to repeat, now and then, or hardly ever. And past the most they'd have it.
 const ONE_KIND_LESS = 0.45;             // for every dish fewer than there should be, of the breakfasts, say
-const TWICE_A_DAY = 2.5, ALIKE = 0.28, NEXT_DAY = 0.08; // the same dish, another with the same main food or of the same kind, and the day after
+const ALIKE = 0.5, NEXT_DAY = 0.08;    // another with the same main food or of the same kind that day, and the same dish the day after
 const GREENS = 0.5;                     // no vegetables, or no fruit
-const FOCUS = 3;                        // a day without what the focus of the menu asks for: that's what they chose it for
-const NOT_ASKED = 100;                  // what they asked for isn't there
-const OFF = 4;                          // dollars for a day that's 10% further off a target than the portions can put right, and four times that for 20%
+const FOCUS = 10;                       // a day without what the focus of the menu asks for: that's what they chose it for
+const NOT_ASKED = 100, TWICE_A_DAY = 25; // what they asked for isn't there, and the same dish twice on a day
+const OFF = 1.25, HAS_TO = 15;           // a day that's 10% further off a target than the portions can put right is as bad as this many dollars over the budget, and 20% is
+                                        // four times that. When it's only about the money that many dollars, since the targets are all there is then.
 // How far a day's dishes can be off by themselves, before the portions are set: [too little, too much]
 const ROOM = { p: [0.08, 0.3], f: [0.25, 0.2], c: [0.14, 0.15], kcal: [0.04, 0.06] };
 const VEG = 250, FRUIT = 150;           // grams a day at least, on any budget
+const A_PLATE = { Snack: 400 }, A_FULL_PLATE = 850, TOO_MUCH = 3, A_MOUNTAIN = [0.25, 12], SWELLS = 2.4; // grams once it's cooked: past that it's a mountain. Rice and pasta take up water, and oats have their milk.
 const [LEAST, MOST] = [0.4, 2.4];       // times what the dish is written for
-const HAS_TO = 8;                       // times that when it's only about the money: then the targets are all there is
 const ROUNDS = 40, BETTER = 1e-6;
+const KICKS = 5, MOST_KICKED = 4;      // for every day, how many times it starts again from elsewhere, and in how many places the menu's another one then
+const PROMISING = 2;                    // how far off the best a start can be, for looking further from there
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -47,10 +50,11 @@ function sized(parts, foods, kcal) {
   const counted = parts.filter(({ each }) => each).map((part) => ({ ...part, grams: Math.max(1, Math.round(part.grams * size / part.each)) * part.each }));
   const tastes = parts.filter(({ each, forTaste }) => forTaste && !each).map((part) => ({ ...part, grams: part.grams * clamp(size, 0.7, 1.6) })), rest = parts.filter(({ each, forTaste }) => !each && !forTaste);
   const left = clamp((kcal - energy(counted) - energy(tastes)) / (energy(rest) || 1), LEAST, MOST), all = [...counted, ...tastes, ...rest.map((part) => ({ ...part, grams: part.grams * left }))];
-  const total = (of) => all.reduce((sum, { key, grams }) => sum + of(foods.get(key)) * grams, 0);
+  const total = (of) => all.reduce((sum, { key, grams }) => sum + of(foods.get(key)) * grams, 0), isDry = ({ per, role }, key) => role === 'carbs' && per.kcal > 3 && !/oat|flour|crumb/.test(key);
   return {
     amounts: all.map(({ key, grams }) => [key, grams]), kcal: total(({ per }) => per.kcal), p: total(({ per }) => per.p), f: total(({ per }) => per.f), c: total(({ per }) => per.c),
     veg: total(({ role }) => (role === 'veg' ? 1 : 0)), fruit: total(({ role }) => (role === 'fruit' ? 1 : 0)),
+    cooked: all.reduce((sum, { key, grams }) => sum + grams * (isDry(foods.get(key), key) ? SWELLS : 1), 0),
   };
 }
 
@@ -71,137 +75,163 @@ function sized(parts, foods, kcal) {
  * @param {number} [ask.wishes] - How many they have
  * @param {{ [group: string]: number }} [ask.focus] - On how many days there has to be something of each
  * @param {[string, number][]} [ask.always] - Foods that are bought anyway, with the least of it
+ * @param {number} [ask.otherMeal] - What's against a lunch for dinner, more when one of them has to be simpler
  * @param {boolean} [ask.isCheapest] - Only for what it costs: as little as possible, whatever anyone thinks of it. keepsWishes: but with
  *   everything they asked for, and what the focus is about
  * @param {string[]} [ask.from] - The ids of a menu to start from, when only little has changed since that was chosen
- * @returns {{ menu: object[], amounts: Map<string, number>, cost: number, unmet: number[], isOnTarget: boolean }|null} menu: a dish for every slot. unmet: wishes
+ * @returns {{ menu: object[], amounts: Map<string, number>, cost: number, unmet: number[], isOnTarget: boolean, score: number }|null} menu: a dish for every slot.
+ *   score: what's against it in all, in dollars. unmet: wishes
  */
-function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 1, repeats, wishes = 0, focus = {}, always = [], isCheapest = false, keepsWishes = false, from = null }) {
-  const keys = [...foods.keys()], at = new Map(keys.map((key, i) => [key, i])), steps = keys.map((key) => foods.get(key).steps), days = [...new Set(slots.map(({ day }) => day))];
+function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 1, repeats, wishes = 0, focus = {}, always = [], otherMeal = OTHER_MEAL, isCheapest = false, keepsWishes = false, from = null }) {
   const isMain = (type) => type === 'Lunch' || type === 'Dinner', fits = (dish, type) => dish.type === type || (isMain(dish.type) && isMain(type));
   const options = slots.map(({ type }) => dishes.flatMap((dish, i) => (fits(dish, type) ? [i] : [])));
   if (options.some((list) => list.length === 0)) return null;
 
-  const sizes = new Map();
-  const sizeOf = (i, type) => {
+  // Everything by its number, since this goes through many thousands of menus
+  const keys = [...foods.keys()], at = new Map(keys.map((key, k) => [key, k])), steps = keys.map((key) => foods.get(key).steps), least = new Float64Array(keys.length);
+  for (const [key, amount] of always) if (at.has(key)) least[at.get(key)] = amount;
+  const days = [...new Set(slots.map(({ day }) => day))], dayOf = slots.map(({ day }) => days.indexOf(day)), types = Object.keys(repeats), typeOf = slots.map(({ type }) => types.indexOf(type)), isMainAt = slots.map(({ type }) => isMain(type));
+  const numbered = (names) => { const known = new Map(); return names.map((name) => (name ? known.get(name) ?? known.set(name, known.size).get(name) : -1)); };
+  const kinOf = numbered(dishes.map(({ kin, id }) => kin || id)), mainOf = numbered(dishes.map(({ main }) => main)), formOf = numbered(dishes.map(({ form }) => form)), mostOf = [];
+  dishes.forEach(({ type }, i) => { mostOf[kinOf[i]] = mostOf[kinOf[i]] ?? repeats[type]?.most ?? 1; });
+  const groups = Object.keys(focus), needed = groups.map((group) => focus[group]), groupsOf = dishes.map((dish) => (dish.focus || []).map((group) => groups.indexOf(group)).filter((g) => g >= 0)), meetsOf = dishes.map(({ meets = [] }) => meets.filter((wish) => wish < wishes));
+  const likeOf = dishes.map(({ harm = 0, place = 0 }) => harm + PLACE * place), near = slots.map((_, s) => slots.flatMap((__, t) => (t !== s && Math.abs(dayOf[t] - dayOf[s]) <= 1 ? [t] : [])));
+  const sizes = new Map(), sizeOf = (i, type) => {
     const name = `${type} ${i}`;
-    if (!sizes.has(name)) { const { amounts, ...rest } = sized(dishes[i].parts, foods, kcalFor(type)); sizes.set(name, { ...rest, at: Int32Array.from(amounts, ([key]) => at.get(key)), grams: Float64Array.from(amounts, ([, grams]) => grams) }); }
+    if (!sizes.has(name)) { const { amounts, kcal, p, f, c, veg, fruit, cooked } = sized(dishes[i].parts, foods, kcalFor(type)), plate = A_PLATE[type] || A_FULL_PLATE; sizes.set(name, { at: amounts.map(([key]) => at.get(key)), grams: amounts.map(([, grams]) => grams), totals: [kcal, p, f, c], veg, fruit, tooMuch: TOO_MUCH * Math.max(0, cooked / plate - 1) + A_MOUNTAIN[1] * Math.max(0, cooked / plate - 1 - A_MOUNTAIN[0]) }); }
     return sizes.get(name);
   };
-  const perSlot = slots.map(({ type }, s) => new Map(options[s].map((i) => [i, sizeOf(i, type)])));
-  const dayOf = slots.map(({ day }) => days.indexOf(day)), kinOf = dishes.map(({ kin, id }) => kin || id), groups = Object.entries(focus), goal = { kcal: targets.calories, p: targets.protein, f: targets.fat, c: targets.carbs };
-  const like = dishes.map(({ harm = 0, place = 0 }) => harm + PLACE * place), least = new Float64Array(keys.length), sums = new Float64Array(keys.length);
-  for (const [key, amount] of always) if (at.has(key)) least[at.get(key)] = amount;
+  const sizeAt = slots.map(({ type }, s) => { const list = []; for (const i of options[s]) list[i] = sizeOf(i, type); return list; });
 
-  /** The amounts of a menu, in sums, and what they cost. */
-  const billOf = (menu) => {
-    sums.fill(0);
-    menu.forEach((i, s) => { const { at: which, grams } = perSlot[s].get(i); for (let k = 0; k < which.length; k += 1) sums[which[k]] += grams[k]; });
-    let cost = 0;
-    for (let k = 0; k < sums.length; k += 1) cost += costOf(steps[k], Math.max(sums[k], least[k]));
-    return cost;
-  };
-  const priceOf = (cost) => budget.below * Math.min(cost, budget.aim) + clamp(cost - budget.aim, 0, Math.max(0, budget.to - budget.aim)) + budget.over * Math.max(0, cost - Math.max(budget.to, budget.aim));
-
-  /** How far the days are off their targets, past what the portions can put right. */
-  const offOf = (menu) => days.reduce((all, _, d) => {
-    const total = { kcal: 0, p: 0, f: 0, c: 0 };
-    menu.forEach((i, s) => { if (dayOf[s] === d) { const one = perSlot[s].get(i); for (const kind in total) total[kind] += one[kind]; } });
-    for (const kind in total) {
-      if (!(goal[kind] > 0)) continue;
-      const share = total[kind] / goal[kind] - 1, [low, high] = ROOM[kind], off = Math.max(0, -share - low, share - high) * 10;
+  // ── What a menu comes to ──
+  const goals = [targets.calories, targets.protein, targets.fat, targets.carbs], room = [ROOM.kcal, ROOM.p, ROOM.f, ROOM.c], isTaste = !isCheapest, isAsked = !isCheapest || keepsWishes;
+  const priceOf = (cost) => (isCheapest ? cost : budget.below * Math.min(cost, budget.aim) + clamp(cost - budget.aim, 0, Math.max(0, budget.to - budget.aim)) + budget.over * Math.max(0, cost - Math.max(budget.to, budget.aim)));
+  const offCosts = isCheapest ? HAS_TO : OFF * budget.over, costAt = (k, amount) => costOf(steps[k], Math.max(amount > 1e-6 ? amount : 0, least[k])); // what's left after rounding isn't a pack
+  let menu, sums, costs, bill, totals, offs, groupDays, daysWith, met, times, kinds, kindsIn, veg, fruit, score;
+  /** How far a day is off its targets, past what the portions can put right. more: another meal in it */
+  const offOf = (d, more) => {
+    let all = 0;
+    for (let n = 0; n < 4; n += 1) {
+      if (!(goals[n] > 0)) continue;
+      const share = (totals[4 * d + n] + (more ? more[n] : 0)) / goals[n] - 1, off = 10 * Math.max(0, -share - room[n][0], share - room[n][1]);
       all += off * off;
     }
     return all;
-  }, 0);
+  };
+  const short = (amount, aDay) => Math.max(0, 1 - amount / (aDay * days.length));
 
-  /** What they asked for and don't get. */
-  const askedFor = (menu) => {
-    let harm = 0;
-    for (const [group, needed] of groups) harm += FOCUS * Math.max(0, needed - new Set(menu.flatMap((i, s) => (dishes[i].focus?.includes(group) ? [dayOf[s]] : []))).size);
-    for (let wish = 0; wish < wishes; wish += 1) if (!menu.some((i) => dishes[i].meets?.includes(wish))) harm += NOT_ASKED;
-    return harm;
-  };
-  const harmOf = (menu) => {
-    let harm = askedFor(menu);
-    if (isCheapest) return keepsWishes ? harm : 0;
-    menu.forEach((i, s) => { harm += like[i] + (dishes[i].type === slots[s].type ? 0 : OTHER_MEAL); });
-    // The same dish, or one that's hardly another
-    const times = new Map(), byType = new Map();
-    menu.forEach((i, s) => { const kin = kinOf[i], { type } = slots[s]; times.set(kin, (times.get(kin) || 0) + 1); byType.set(type, (byType.get(type) || new Set()).add(kin)); });
-    menu.forEach((i, s) => {
-      const kin = kinOf[i], first = menu.findIndex((other) => kinOf[other] === kin);
-      if (first === s) { const count = times.get(kin), { most } = repeats[slots[s].type]; harm += AGAIN[often] * (count - 1) + TOO_OFTEN * Math.max(0, count - most); }
-    });
-    for (const [type, kinds] of byType) harm += ONE_KIND_LESS * Math.max(0, repeats[type].kinds - kinds.size);
-    for (let s = 0; s < menu.length; s += 1) for (let t = s + 1; t < menu.length; t += 1) {
-      const gap = dayOf[t] - dayOf[s];
-      if (gap > 1) continue;
-      const one = dishes[menu[s]], other = dishes[menu[t]], isSame = kinOf[menu[s]] === kinOf[menu[t]];
-      if (gap === 1) { if (isSame && isMain(slots[s].type)) harm += NEXT_DAY; continue; }
-      if (isSame) harm += TWICE_A_DAY;
-      else if (isMain(slots[s].type) === isMain(slots[t].type)) harm += ALIKE * ((one.main && one.main === other.main ? 1 : 0) + (one.form && one.form === other.form ? 1 : 0));
+  /** What it makes of the score to put a dish in a slot that's empty, in dollars. */
+  const weigh = (s, i) => {
+    const one = sizeAt[s][i], d = dayOf[s], kin = kinOf[i], t = typeOf[s];
+    let more = 0, harm = 0;
+    for (let n = 0; n < one.at.length; n += 1) more += costAt(one.at[n], sums[one.at[n]] + one.grams[n]) - costs[one.at[n]];
+    if (isAsked) {
+      for (const g of groupsOf[i]) if (groupDays[g][d] === 0 && daysWith[g] < needed[g]) harm -= FOCUS;
+      for (const wish of meetsOf[i]) if (met[wish] === 0) harm -= NOT_ASKED;
     }
-    let veg = 0, fruit = 0;
-    menu.forEach((i, s) => { const one = perSlot[s].get(i); veg += one.veg; fruit += one.fruit; });
-    harm += GREENS * (Math.max(0, 1 - veg / (VEG * days.length)) + Math.max(0, 1 - fruit / (FRUIT * days.length)));
-    return harm;
+    for (const other of near[s]) if (dayOf[other] === d && menu[other] >= 0 && kinOf[menu[other]] === kin) harm += TWICE_A_DAY;
+    if (isTaste) {
+      harm += likeOf[i] + one.tooMuch + (dishes[i].type === slots[s].type ? 0 : otherMeal);
+      // The same dish, or one that's hardly another
+      if (times[kin] > 0) harm += AGAIN[often] + (times[kin] >= mostOf[kin] ? TOO_OFTEN : 0);
+      if (kindsIn[t][kin] === 0 && kinds[t] < repeats[types[t]].kinds) harm -= ONE_KIND_LESS;
+      for (const other of near[s]) {
+        const j = menu[other];
+        if (j < 0) continue;
+        if (dayOf[other] !== d) { if (kinOf[j] === kin && isMainAt[s]) harm += NEXT_DAY; }
+        else if (kinOf[j] !== kin && isMainAt[other] === isMainAt[s]) harm += ALIKE * ((mainOf[i] >= 0 && mainOf[i] === mainOf[j] ? 1 : 0) + (formOf[i] >= 0 && formOf[i] === formOf[j] ? 1 : 0));
+      }
+      harm += GREENS * (short(veg + one.veg, VEG) - short(veg, VEG) + short(fruit + one.fruit, FRUIT) - short(fruit, FRUIT));
+    }
+    return priceOf(bill + more) - priceOf(bill) + budget.aDish * harm + offCosts * (offOf(d, one.totals) - offs[d]);
   };
-  const scoreOf = (menu) => priceOf(billOf(menu)) + budget.aDish * harmOf(menu) + OFF * (isCheapest ? HAS_TO : 1) * offOf(menu);
+  /** Counts a dish in or out. */
+  const count = (s, i, by) => {
+    const one = sizeAt[s][i], d = dayOf[s], kin = kinOf[i], t = typeOf[s];
+    for (let n = 0; n < one.at.length; n += 1) { const k = one.at[n]; sums[k] += by * one.grams[n]; const cost = costAt(k, sums[k]); bill += cost - costs[k]; costs[k] = cost; }
+    for (let n = 0; n < 4; n += 1) totals[4 * d + n] += by * one.totals[n];
+    offs[d] = offOf(d);
+    for (const g of groupsOf[i]) { groupDays[g][d] += by; if (groupDays[g][d] === (by > 0 ? 1 : 0)) daysWith[g] += by; }
+    for (const wish of meetsOf[i]) met[wish] += by;
+    times[kin] += by; kindsIn[t][kin] += by;
+    if (kindsIn[t][kin] === (by > 0 ? 1 : 0)) kinds[t] += by;
+    veg += by * one.veg; fruit += by * one.fruit;
+  };
+  const put = (s, i) => { score += weigh(s, i); menu[s] = i; count(s, i, 1); };
+  const take = (s) => { const i = menu[s]; menu[s] = -1; count(s, i, -1); score -= weigh(s, i); return i; };
+  /** Starts over with a menu, so nothing that was rounded adds up. */
+  const load = (dishAt) => {
+    const kin = Math.max(...kinOf) + 1;
+    menu = slots.map(() => -1); sums = new Float64Array(keys.length); costs = Float64Array.from(keys, (_, k) => costAt(k, 0)); bill = costs.reduce((sum, cost) => sum + cost, 0);
+    totals = new Float64Array(4 * days.length); offs = Float64Array.from(days, (_, d) => offOf(d)); groupDays = groups.map(() => new Int32Array(days.length)); daysWith = groups.map(() => 0); met = new Int32Array(wishes);
+    times = new Int32Array(kin); kinds = types.map(() => 0); kindsIn = types.map(() => new Int32Array(kin)); veg = 0; fruit = 0;
+    score = priceOf(bill) + offCosts * offs.reduce((sum, off) => sum + off, 0) + budget.aDish * ((isAsked ? FOCUS * needed.reduce((sum, count) => sum + count, 0) + NOT_ASKED * wishes : 0) + (isTaste ? ONE_KIND_LESS * types.reduce((sum, type) => sum + (slots.some((slot) => slot.type === type) ? repeats[type].kinds : 0), 0) + 2 * GREENS : 0));
+    dishAt.forEach((i, s) => put(s, i));
+  };
 
-  // ── Looking for the best menu ──
-  /** The best dish for a slot with the others as they are. */
-  const bestFor = (menu, s, now, skip) => {
-    let best = null;
-    for (const i of options[s]) {
-      if (i === menu[s] || skip?.(i)) continue;
-      const next = menu.with(s, i), score = scoreOf(next);
-      if (score < (best?.score ?? now) - BETTER) best = { menu: next, score };
-    }
-    return best;
+  // ── Looking for the best one ──
+  /** The best dish for a slot with the others as they are. False when that's the one that's there. */
+  const settle = (s, skip) => {
+    const now = take(s);
+    let best = -1, least = Infinity;
+    for (const i of options[s]) { if (skip?.(i)) continue; const by = weigh(s, i); if (by < least - (i === now ? 0 : BETTER)) { best = i; least = by; } }
+    put(s, best < 0 ? now : best);
+    return best >= 0 && best !== now;
   };
-  const improve = (start) => {
-    let state = { menu: start, score: scoreOf(start) };
-    const take = (next) => { if (next && next.score < state.score - BETTER) { state = next; return true; } return false; };
+  /** Does something to a few slots, and puts them back when that's no better. */
+  const attempt = (change) => {
+    const before = score, had = [...menu];
+    change();
+    if (score < before - BETTER) return true;
+    had.forEach((i, s) => { if (menu[s] !== i) { count(s, menu[s], -1); menu[s] = i; count(s, i, 1); } });
+    score = before;
+    return false;
+  };
+  /** enough: how low the score has to be by the best dish for every slot, to go on from there */
+  const improve = (enough = Infinity) => {
     for (let round = 0; round < ROUNDS; round += 1) {
       let moved = false;
-      for (let s = 0; s < slots.length; s += 1) moved = take(bestFor(state.menu, s, state.score)) || moved;
+      for (let s = 0; s < slots.length; s += 1) moved = settle(s) || moved;
+      if (moved) continue;
       // A dish for another one wherever it is, and two that change places
-      for (const i of new Set(state.menu)) for (const j of new Set(options[state.menu.indexOf(i)])) {
-        if (i === j || !state.menu.includes(i)) continue;
-        const next = state.menu.map((one, s) => (one === i && perSlot[s].has(j) ? j : one));
-        moved = take({ menu: next, score: scoreOf(next) }) || moved;
+      for (const i of new Set(menu)) {
+        const there = menu.flatMap((one, s) => (one === i ? [s] : []));
+        if (there.length > 1) for (const j of options[there[0]]) if (j !== i && menu[there[0]] === i) moved = attempt(() => { there.forEach(take); there.forEach((s) => put(s, j)); }) || moved;
       }
-      for (let s = 0; s < slots.length; s += 1) for (let t = s + 1; t < slots.length; t += 1) {
-        const [one, other] = [state.menu[s], state.menu[t]];
-        if (one === other || dayOf[s] === dayOf[t] || !perSlot[s].has(other) || !perSlot[t].has(one)) continue;
-        const next = state.menu.with(s, other).with(t, one);
-        moved = take({ menu: next, score: scoreOf(next) }) || moved;
+      if (score <= enough) for (let s = 0; s < slots.length; s += 1) for (let t = s + 1; t < slots.length; t += 1) {
+        const [one, other] = [menu[s], menu[t]];
+        if (one !== other && dayOf[s] !== dayOf[t] && sizeAt[s][other] && sizeAt[t][one]) moved = attempt(() => { take(s); take(t); put(s, other); put(t, one); }) || moved;
       }
       // Without a food at all: a pack that's only half used is only saved when every dish with it goes
-      if (!moved) for (const key of new Set(state.menu.flatMap((i) => dishes[i].parts.map((part) => part.key)))) {
-        const has = (i) => dishes[i].parts.some((part) => part.key === key), left = state.menu.flatMap((i, s) => (has(i) ? [s] : []));
-        if (left.length > slots.length / 2) continue;
-        let next = { menu: state.menu, score: Infinity };
-        for (const s of left) next = bestFor(next.menu, s, Infinity, has) || next;
-        moved = (next.menu !== state.menu && take(next)) || moved;
+      if (!moved) for (const key of new Set(menu.flatMap((i) => dishes[i].parts.map((part) => part.key)))) {
+        const has = (i) => dishes[i].parts.some((part) => part.key === key), there = menu.flatMap((i, s) => (has(i) ? [s] : []));
+        if (there.length > 1 && there.length <= slots.length / 2 && costs[at.get(key)] > 0 && there.every((s) => options[s].some((i) => !has(i)))) moved = attempt(() => there.forEach((s) => settle(s, has))) || moved;
       }
       if (!moved) break;
     }
-    return state;
   };
-  // From what the AI had in mind, and from each slot's best by itself
+  // From what the AI had in mind, or the menu there was. Then again and again with a few other dishes in it, to see where that goes.
   const turns = new Map(), asWritten = slots.map(({ type }, s) => {
-    const own = options[s].filter((i) => dishes[i].type === type), list = own.length > 0 ? own : options[s], { kinds } = repeats[type], turn = turns.get(type) || 0;
+    const own = options[s].filter((i) => dishes[i].type === type), list = own.length > 0 ? own : options[s], { kinds: many } = repeats[type], turn = turns.get(type) || 0;
     turns.set(type, turn + 1);
-    return [...list].sort((a, b) => like[a] - like[b])[turn % Math.min(list.length, Math.max(1, kinds))];
+    return [...list].sort((a, b) => likeOf[a] - likeOf[b])[turn % Math.min(list.length, Math.max(1, many))];
   });
-  const before = from?.map((id, s) => options[s].find((i) => dishes[i].id === id) ?? asWritten[s]), greedy = [...asWritten];
-  if (!before) for (let s = 0; s < slots.length; s += 1) greedy.splice(0, greedy.length, ...(bestFor(greedy, s, Infinity)?.menu || greedy));
-  const [best] = (before ? [before] : [asWritten, greedy]).map(improve).sort((a, b) => a.score - b.score), cost = billOf(best.menu);
+  load(slots.map((_, s) => options[s].find((i) => dishes[i].id === from?.[s]) ?? asWritten[s]));
+  improve();
+  let best = { menu: [...menu], score }, seed = 1; // the same question always gets the same answer
+  const below = (count) => { seed = (seed * 48271) % 2147483647; return seed % count; };
+  for (let kick = 0; kick < KICKS * days.length; kick += 1) {
+    load(best.menu);
+    const others = new Set(Array.from({ length: 2 + below(MOST_KICKED - 1) }, () => below(slots.length)));
+    for (const s of others) { take(s); put(s, options[s][below(options[s].length)]); }
+    for (let s = 0; s < slots.length; s += 1) if (!others.has(s)) settle(s);
+    improve(best.score + PROMISING * budget.aDish);
+    if (score < best.score - BETTER) best = { menu: [...menu], score };
+  }
+  load(best.menu);
   return {
-    menu: best.menu.map((i) => dishes[i]), amounts: new Map(keys.map((key, k) => [key, Math.max(sums[k], least[k])]).filter(([, amount]) => amount > 0)), cost: Math.round(cost * 100) / 100,
-    unmet: Array.from({ length: wishes }, (_, i) => i).filter((wish) => !best.menu.some((i) => dishes[i].meets?.includes(wish))), isOnTarget: offOf(best.menu) < 0.5,
+    menu: best.menu.map((i) => dishes[i]), amounts: new Map(keys.map((key, k) => [key, Math.max(sums[k], least[k])]).filter(([, amount]) => amount > 1e-6)), cost: Math.round(bill * 100) / 100,
+    unmet: [...met].flatMap((many, wish) => (many === 0 ? [wish] : [])), isOnTarget: offs.reduce((sum, off) => sum + off, 0) < 0.5, score: best.score,
   };
 }
 

@@ -1,8 +1,8 @@
 /**
  * utils/seasoning.js
  * ===================
- * What a dish gets its taste from. The menu says it for every dish (utils/plan-prompts.js), so it's on the shopping list, and it's put
- * back in a meal that was made without: "Chicken Souvlaki" of only chicken, rice, salt and pepper isn't one.
+ * What a dish gets its taste from: how much of each seasoning one person's dish takes, how many it needs, and which ones it's nothing
+ * without. "Chicken Souvlaki" of only chicken, rice, salt and pepper isn't one.
  */
 
 'use strict';
@@ -57,43 +57,4 @@ function isNamedAfter(dish, food) {
 const IS_THE_DISH = /\b(?:(?!tomato )\w+ paste|pesto|miso|curry powder|masala|teriyaki|satay|laksa|hoisin|harissa|gochujang|jerk|cajun|taco|enchilada|black bean sauce)\b/;
 const isMadeBy = (dish, food) => IS_THE_DISH.test(plain(food)) && isNamedAfter(dish, food);
 
-const IS_MAIN = [false, true, true]; // breakfast, lunch and dinner. The snacks come after those.
-/**
- * The seasonings of a menu in the order they're worth buying: each time the one that most dishes are still waiting for. A dish waits for
- * two of its own, a breakfast or a snack for one, and that one counts half.
- * @param {{ taste: string[] }[][]} menu - Each day's dishes
- * @returns {{ order: string[], enough: number }} enough: how many it takes for every lunch and dinner to have two, or all it has
- */
-function orderOfTastes(menu) {
-  const dishes = menu.flatMap((day) => day.map(({ taste }, place) => ({ taste, isMain: Boolean(IS_MAIN[place]), waits: Math.min(IS_MAIN[place] ? 2 : 1, taste.length) })));
-  const uses = new Map(), order = [];
-  for (const key of dishes.flatMap(({ taste }) => taste)) uses.set(key, (uses.get(key) || 0) + 1);
-  let enough = 0;
-  for (const left = new Set(uses.keys()); left.size > 0;) {
-    const helps = new Map([...left].map((key) => [key, dishes.reduce((sum, { taste, isMain, waits }) => sum + (waits > 0 && taste.includes(key) ? (isMain ? 1 : 0.5) : 0), 0)]));
-    const [next] = [...left].sort((a, b) => helps.get(b) - helps.get(a) || uses.get(b) - uses.get(a));
-    left.delete(next); order.push(next);
-    for (const dish of dishes) if (dish.waits > 0 && dish.taste.includes(next)) { dish.waits -= 1; if (dish.isMain) enough = order.length; }
-  }
-  return { order, enough };
-}
-
-const words = (name) => new Set(plain(name).split(/[^a-z]+/).filter((word) => word.length > 3 && !/^(?:with|bowl|plate|salad|style|and)$/.test(word)));
-/**
- * A meal with the seasonings of its dish back in it, when it has fewer than a dish needs. The very same meal when it's fine.
- * @param {object} meal - { type, name, items }
- * @param {{ name: string, taste: string[] }} [dish] - What the menu had for it
- * @param {{ find: (name: string) => object|null, level: string }} about - find: a food in the shop by its name, with its normalizedKey
- */
-function seasoned(meal, dish, { find, level }) {
-  const tastes = tastesIn(meal.items), short = fewestFor(meal.type, level) - tastes.length;
-  if (!dish || short <= 0) return meal;
-  const own = dish.taste.map(find).filter((food, i, all) => food && all.indexOf(food) === i), there = new Set(meal.items.map(({ normalizedKey }) => normalizedKey));
-  // When it became another dish, its seasonings went with it
-  const known = words(dish.name), isTheDish = [...words(meal.name)].some((word) => known.has(word)) || own.some(({ normalizedKey }) => there.has(normalizedKey));
-  const added = isTheDish ? own.filter(({ normalizedKey }) => !there.has(normalizedKey)).slice(0, short) : [];
-  if (added.length === 0) return meal;
-  return { ...meal, items: [...meal.items, ...added.map(({ key, normalizedKey, unit = 'g' }) => ({ key, normalizedKey, qty_value: spoonful(key), qty_unit: unit, stateHint: 'as_pack' }))] };
-}
-
-module.exports = { spoonful, measured, tastesIn, seasoned, orderOfTastes, isNamedAfter, isMadeBy, fewestFor };
+module.exports = { spoonful, measured, tastesIn, isNamedAfter, isMadeBy, fewestFor };

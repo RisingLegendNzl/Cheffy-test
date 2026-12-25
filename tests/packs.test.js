@@ -64,13 +64,13 @@ test('410g of drained chickpeas takes two cans', async () => {
 });
 
 // ── Stock ──
-const { openKitchen, makePlan, cook, LIST } = require('./stand-ins/kitchen');
+const { openKitchen, makePlan, COOKBOOK } = require('./stand-ins/kitchen');
 const CUBES = ['Oxo Chicken Stock Cubes', '71g', 2, [230, 12, 9, 22]], CARTON = ['Campbells Real Stock Chicken', '1L', 3.5, [8, 1, 0.1, 0.6]];
-/** A plan with 300ml of stock at dinner, by whatever name the AI has for it. */
-const withStock = async (onSale, key, amount, unit) => {
-  openKitchen({ extra: onSale, list: [...LIST, { key, role: 'flavour' }], menu: [[{ dish: 'Morning Bowl', taste: [] }, { dish: 'Lunch Bowl', taste: [] }, { dish: 'Dinner Plate', taste: [key] }]],
-    cook: (prompt) => ({ meals: cook(prompt).meals.map((meal) => ({ ...meal, items: [...meal.items.filter((item) => !/stock/.test(item.key)), ...(meal.type === 'Dinner' ? [{ key, qty_value: amount, qty_unit: unit }] : [])] })) }) });
-  const { mealPlan, results } = await makePlan({ costPriority: 'Quality Focus', days: '1' }), result = Object.values(results).find(({ originalIngredient }) => /stock/.test(originalIngredient));
+/** A plan with a stew at dinner that takes 300ml of stock, by whatever name the AI has for it. */
+const withStock = async (onSale, key, amount) => {
+  const stew = { meal: 'Dinner', name: 'Chicken Stew with Potatoes', foods: { 'chicken thigh fillets': 170, potatoes: 250, carrots: 100, [key]: amount, garlic: 5, 'dried oregano': 1, 'olive oil': 8 } };
+  openKitchen({ extra: onSale, dishes: [stew, ...COOKBOOK] });
+  const { mealPlan, results } = await makePlan({ costPriority: 'Quality Focus', days: '1', cuisine: 'stew' }), result = Object.values(results).find(({ originalIngredient }) => /stock/.test(originalIngredient));
   return { item: mealPlan[0].meals.flatMap(({ items }) => items).find((one) => /stock/.test(one.key)), result, bought: result.allProducts.find(({ url }) => url === result.currentSelectionURL) };
 };
 test('the list says how much of the cubes that takes', async () => {
@@ -83,14 +83,14 @@ test('the list says how much of the cubes that takes', async () => {
 test('a dish gets all of its stock when that\'s made from a cube', async () => {
   const { getUnitsToBuy } = await import('../web/src/helpers/packs.js');
   for (const onSale of [[CUBES], [CARTON], [CUBES, CARTON]]) {
-    const { item, result, bought } = await withStock(onSale, 'chicken stock', 300, 'ml');
+    const { item, result, bought } = await withStock(onSale, 'chicken stock', '300ml');
     assert.ok(item.qty >= 200 && item.unit === 'ml', `${bought.name}: ${item.qty}${item.unit}`);
     assert.equal(getUnitsToBuy(result, bought), 1);
   }
 });
 test('a recipe has stock in it, also when the AI says cubes or powder', async () => {
-  for (const [key, amount, unit] of [['chicken stock cubes', 6, 'g'], ['chicken stock powder', 5, 'g'], ['chicken stock cube', 1, 'each']]) {
-    const { item, result } = await withStock([CARTON], key, amount, unit);
+  for (const [key, amount] of [['chicken stock cubes', '6g'], ['chicken stock powder', '5g'], ['chicken stock cube', '1 cube']]) {
+    const { item, result } = await withStock([CARTON], key, amount);
     assert.deepEqual([item.key, item.unit, result.originalIngredient], ['chicken stock', 'ml', 'chicken stock'], key);
     assert.ok(item.qty >= 150 && item.qty <= 480, `${key}: ${item.qty}ml`); // 300ml, or up to 1.6 times that in a big bowl
   }

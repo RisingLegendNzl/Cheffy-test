@@ -4,12 +4,11 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openKitchen, makePlan, cook, LIST } = require('./stand-ins/kitchen');
+const { openKitchen, makePlan, COOKBOOK } = require('./stand-ins/kitchen');
 const { STYLES, BREAKFASTS, pickStyles, pickBreakfasts, describeStyles, describeRecent, recentIn } = require('../utils/flavour-styles');
-const { spoonful, measured, tastesIn, seasoned, orderOfTastes, isNamedAfter } = require('../utils/seasoning');
-const { tidyWeek, matcherFor } = require('../utils/week-list');
+const { spoonful, measured, tastesIn, isNamedAfter } = require('../utils/seasoning');
 const { needsIn, notAllowed } = require('../utils/food-needs');
-const { weekPrompt, mealPlanPrompt, recipePrompt } = require('../utils/plan-prompts');
+const { menuPrompt, ideasFor, recipePrompt } = require('../utils/plan-prompts');
 const { tableFacts } = require('../utils/nutrition-facts');
 const { isForTaste, plateFor } = require('../utils/fit-portions');
 
@@ -90,56 +89,21 @@ test('dishes from the last plans aren\'t made again, and what the app sends is o
 });
 
 // ── What the AIs hear ──
-const asked = (more = {}) => weekPrompt({ days: 7, formData: FORM, targets: TARGETS, random: dice(77), ...more });
-test('the list is asked for with this plan\'s flavours, and without a dish to copy', () => {
-  const { contents, systemInstruction } = asked(), question = contents[0].parts[0].text, rules = systemInstruction.parts[0].text;
+const asked = ({ seed = 77, types = ['Lunch', 'Dinner'], recent } = {}) => menuPrompt({ types, days: 7, formData: FORM, perMeal: { main: TARGETS, snack: TARGETS }, ideas: ideasFor({ days: 7, formData: FORM, recent, random: dice(seed) }) });
+test('the dishes are asked for with this plan\'s flavours, and without a dish to copy', () => {
+  const { contents, systemInstruction } = asked(), question = contents[0].parts[0].text, rules = systemInstruction.parts[0].text, early = asked({ types: ['Breakfast'] });
   assert.match(question, /Flavours for this plan: /);
-  assert.match(question, /Breakfasts this time: /);
-  assert.notEqual(question, asked({ random: dice(4321) }).contents[0].parts[0].text);
-  assert.match(question, /\d+ foods, and \d+ more that are only there for their taste/);
-  for (const text of [rules, mealPlanPrompt({ day: 1, days: 1, formData: FORM, targets: TARGETS, perMeal: { main: TARGETS, snack: TARGETS }, foods: [] }).systemInstruction.parts[0].text]) assert.doesNotMatch(text, /Overnight Oats|Lemon Chicken/i);
-  assert.match(rules, /"taste"/);
+  assert.match(early.contents[0].parts[0].text, /Breakfasts this time: /);
+  assert.doesNotMatch(early.contents[0].parts[0].text, /Flavours for this plan/); // those are for lunch and dinner
+  assert.notEqual(question, asked({ seed: 4321 }).contents[0].parts[0].text);
+  for (const text of [rules, early.systemInstruction.parts[0].text]) assert.doesNotMatch(text, /Banana Porridge|Lemon Chicken/i);
   assert.match(asked({ recent: { dishes: ['Berry Overnight Oats'], styles: [] } }).contents[0].parts[0].text, /Berry Overnight Oats/);
 });
 test('the ones that cook hear how food gets its taste', () => {
-  const planner = mealPlanPrompt({ day: 1, days: 1, formData: FORM, targets: TARGETS, perMeal: { main: TARGETS, snack: TARGETS }, foods: [] }).systemInstruction.parts[0].text;
-  assert.match(planner, /sour/i); assert.match(planner, /stock 1\d0 to \d00ml/i); assert.match(planner, /one kitchen/i);
+  const cook = asked().systemInstruction.parts[0].text;
+  assert.match(cook, /sour/i); assert.match(cook, /stock 150 to 400/i); assert.match(cook, /one kitchen/i);
   const chef = recipePrompt({ name: 'Rice', type: 'Lunch', level: 'intermediate', items: [{ key: 'jasmine rice', qty_value: 80, qty_unit: 'g' }] }).systemInstruction.parts[0].text;
   assert.match(chef, /spices.*hot oil/i); assert.match(chef, /sour.*last/i); assert.match(chef, /taste it/i);
-});
-
-// ── The menu says what each dish tastes of ──
-const row = (key, role, amount, days = [1, 2], more) => ({ key, role, amount, days, pack: 500, price: 3, ...more });
-const MENU = [[{ dish: 'Cinnamon Porridge', taste: ['ground cinnamon'] }, { dish: 'Tuna Pasta', taste: ['garlic', 'lemon', 'salt', 'olive oil'] }, { dish: 'Chicken Souvlaki', taste: ['Garlic', 'lemon', 'dried oregano'] }], ['Plain Toast', { name: 'Egg Rice', taste: 'soy sauce' }, { dish: 'Lentil Dal', taste: ['garlic', 'ground cumin', 'motor oil'] }]];
-const FOODS = [row('rolled oats', 'carbs', 200), row('chicken thigh', 'protein', 300), row('garlic', 'flavour', 10, [1]), row('ground cinnamon', 'flavour', 2, [1]), row('dried oregano', 'flavour', 2, [1]), row('soy sauce', 'flavour', 15, [2]), row('lemon', 'flavour', 60, [1])];
-const tidy = (more) => tidyWeek({ menu: MENU, foods: FOODS }, { days: 2, meals: 3, ...more });
-
-test('each dish knows which foods on the list it gets its taste from', () => {
-  const { menu } = tidy();
-  assert.deepEqual(menu[0].map(({ name, taste }) => [name, taste]), [['Cinnamon Porridge', ['ground cinnamon']], ['Tuna Pasta', ['garlic', 'lemon']], ['Chicken Souvlaki', ['garlic', 'lemon', 'dried oregano']]]);
-  assert.deepEqual(menu[1].map(({ name, taste }) => [name, taste]), [['Plain Toast', []], ['Egg Rice', ['soy sauce']], ['Lentil Dal', ['garlic', 'ground cumin']]]);
-});
-test('a seasoning a dish needs is on the list, also when the AI forgot to put it there', () => {
-  const { foods } = tidy(), cumin = foods.find(({ key }) => key === 'ground cumin');
-  assert.deepEqual([cumin.role, cumin.days, cumin.atHome], ['flavour', [2], false]);
-  assert.ok(cumin.amount >= 1 && cumin.amount <= 5);
-  assert.ok(!foods.some(({ key }) => /motor/.test(key))); // that's no seasoning
-  assert.deepEqual(foods.find(({ key }) => key === 'garlic').days, [1, 2]);
-  assert.ok(!tidy({ limits: needsIn({ avoid: 'cumin' }) }).foods.some(({ key }) => /cumin/.test(key)));
-  assert.equal(tidy({ pantry: 'cumin' }).foods.find(({ key }) => key === 'ground cumin').atHome, true);
-});
-test('the seasonings that go in most dishes come first, after the foods', () => {
-  const { foods } = tidy(), at = foods.findIndex(({ role }) => role === 'flavour');
-  assert.ok(foods.slice(at).every(({ role }) => role === 'flavour'));
-  assert.deepEqual(foods.slice(at, at + 2).map(({ key }) => key), ['garlic', 'lemon']); // three dishes and two
-});
-test('they come in the order that gives every lunch and dinner two of its own soonest, and it says how many that takes', () => {
-  const dish = (...taste) => ({ name: 'A dish', taste }), chilli = dish('garlic', 'cumin', 'smoked paprika'), wrap = dish('garlic', 'lemon');
-  const { order, enough } = orderOfTastes([[dish('cinnamon'), wrap, chilli], [dish(), wrap, dish('garlic', 'ginger', 'soy sauce')], [dish('cinnamon'), wrap, chilli]]);
-  assert.deepEqual(order.slice(0, 5), ['garlic', 'lemon', 'cumin', 'cinnamon', 'ginger']); // the paprika is for dishes that have two by then, so it can wait
-  assert.equal(enough, 5);
-  assert.deepEqual(orderOfTastes([[dish(), dish('soy sauce'), dish()]]), { order: ['soy sauce'], enough: 1 });
-  assert.deepEqual(orderOfTastes([]), { order: [], enough: 0 });
 });
 
 test('it knows which seasonings a dish is named after', () => {
@@ -161,60 +125,41 @@ test('an amount of a seasoning that can\'t be meant becomes what a dish takes', 
   assert.deepEqual(amounts(['chicken thigh', 1], ['garlic', 2, 'clove'], ['garlic bread', 80], ['baking powder', 1], ['parmesan', 60]), [1, 2, 80, 1, 60]); // not a seasoning, not in grams, or not known
 });
 const meal = (type, name, ...keys) => ({ type, name, items: keys.map((key) => ({ key, normalizedKey: key, qty_value: 50, qty_unit: 'g' })) });
-const SHOP = matcherFor([...FOODS, row('ground cumin', 'flavour', 5), row('smoked paprika', 'flavour', 5)].map((food) => ({ ...food, normalizedKey: food.key, unit: /sauce/.test(food.key) ? 'ml' : 'g' })));
-test('a dish that lost its seasonings gets them back, and only its own', () => {
-  const souvlaki = { name: 'Chicken Souvlaki', taste: ['garlic', 'lemon', 'dried oregano'] };
-  const plain = seasoned(meal('Dinner', 'Chicken Souvlaki', 'chicken thigh', 'salt', 'olive oil'), souvlaki, { find: SHOP, level: 'intermediate' });
-  assert.deepEqual(plain.items.slice(3).map(({ key, qty_unit, normalizedKey }) => [key, qty_unit, normalizedKey]), [['garlic', 'g', 'garlic'], ['lemon', 'g', 'lemon'], ['dried oregano', 'g', 'dried oregano']]);
-  const fine = meal('Dinner', 'Chicken Souvlaki', 'chicken thigh', 'garlic', 'lemon', 'smoked paprika');
-  assert.equal(seasoned(fine, souvlaki, { find: SHOP, level: 'intermediate' }), fine); // enough of its own already
-  const other = meal('Dinner', 'Beef Stir Fry', 'beef strips', 'soy sauce');
-  assert.equal(seasoned(other, souvlaki, { find: SHOP, level: 'intermediate' }), other); // it became another dish
-  const gone = seasoned(meal('Dinner', 'Chicken Souvlaki', 'chicken thigh'), { ...souvlaki, taste: ['saffron'] }, { find: SHOP, level: 'intermediate' });
-  assert.equal(gone.items.length, 1); // that one wasn't bought
-  assert.equal(seasoned(meal('Lunch', 'Chicken Souvlaki', 'chicken thigh'), souvlaki, { find: SHOP, level: 'simple' }).items.length, 2); // a simple one needs less
-});
 test('salt, pepper and olive oil don\'t count as what a dish tastes of', () => {
   assert.deepEqual(tastesIn(meal('Dinner', 'A', 'salt', 'black pepper', 'olive oil', 'chicken thigh', 'garlic', 'parmesan', 'sesame oil').items).map(({ key }) => key), ['garlic', 'parmesan', 'sesame oil']);
 });
 
 // ── Whole plans ──
-const JARS = [['garlic', 1.6], ['ground cumin', 1.6], ['dried oregano', 1.4], ['lemon', 1], ['smoked paprika', 1.7], ['soy sauce', 1.9], ['fresh ginger', 2.2], ['tomato paste', 1.6], ['dijon mustard', 2], ['chilli flakes', 1.6]];
-const SHELF = JARS.filter(([key]) => key !== 'soy sauce').map(([key, price]) => [`Coles ${key.replace(/\b\w/g, (letter) => letter.toUpperCase())}`, '100g', price, [100, 4, 1, 15]]);
-const TASTY = [...LIST.filter(({ role }) => role !== 'flavour'), ...JARS.map(([key, price]) => ({ key, role: 'flavour', amount: 30, days: [1, 2, 3, 4, 5, 6, 7], pack: 100, price }))];
-const menuOf = (days) => Array.from({ length: days }, (_, d) => [{ dish: 'Morning Bowl', taste: [] }, { dish: 'Lunch Bowl', taste: ['garlic', 'lemon'] }, { dish: 'Dinner Plate', taste: [['garlic', 'ground cumin', 'smoked paprika'], ['garlic', 'soy sauce', 'fresh ginger']][d % 2] }]);
-
-test('every budget and every length keeps enough seasonings, and every lunch and dinner tastes of something', async () => {
-  for (const costPriority of ['Extreme Budget', 'Best Value', 'Quality Focus']) for (const days of [1, 3, 7]) {
-    openKitchen({ extra: SHELF, list: TASTY, menu: menuOf(days), cook: (prompt) => { const { meals } = cook(prompt); return { meals: meals.map((one) => ({ ...one, items: one.items.filter(({ key }) => !JARS.some(([jar]) => jar === key)) })) }; } }); // the AI forgets all of them
-    const plan = await makePlan({ costPriority, days: String(days) }, TARGETS), name = `${costPriority}, ${days} days`;
-    for (const { dayNumber, meals } of plan.mealPlan) for (const { type, items } of meals.filter((one) => one.type !== 'Breakfast')) {
-      const tastes = tastesIn(items).map(({ key }) => key);
-      assert.ok(tastes.length >= (type === 'Dinner' ? 2 : 1), `${name}: ${type} on day ${dayNumber} only has ${tastes.join(', ') || 'salt and pepper'}`);
-    }
+const itemsOf = ({ mealPlan }) => mealPlan.flatMap(({ meals }) => meals);
+test('every budget and every length keeps its seasonings, and every lunch and dinner tastes of something', async () => {
+  for (const costPriority of ['Extreme Budget', 'Best Value', 'Quality Focus']) for (const days of ['1', '3', '7']) {
+    openKitchen();
+    const plan = await makePlan({ costPriority, days }, TARGETS);
+    for (const { type, name, items } of itemsOf(plan).filter((one) => /Lunch|Dinner/.test(one.type))) assert.ok(tastesIn(items).length >= 2, `${costPriority}, ${days} days: ${name} only has ${tastesIn(items).map(({ key }) => key).join(', ') || 'salt and pepper'}`);
   }
 });
-test('what a dish is made with is bought before a jar that no dish on the menu has', async () => {
-  const stock = ['Massel Chicken Style Stock Powder', '168g', 5.5, [215, 8, 6, 30]], dish = (name, ...taste) => ({ dish: name, taste });
-  openKitchen({ extra: [...SHELF, stock], list: [...TASTY, { key: 'chicken stock', role: 'flavour' }], menu: [[dish('Morning Bowl'), dish('Lunch Bowl', 'garlic', 'lemon'), dish('Dinner Plate', 'chicken stock', 'garlic')]] });
-  const { results } = await makePlan({ costPriority: 'Best Value', days: '1' }, TARGETS);
-  assert.ok(Object.values(results).some(({ originalIngredient }) => originalIngredient === 'chicken stock'), Object.values(results).map(({ originalIngredient }) => originalIngredient).join(', '));
+test('no jar is bought that no dish on the menu has', async () => {
+  for (const costPriority of ['Extreme Budget', 'Quality Focus']) {
+    openKitchen();
+    const plan = await makePlan({ costPriority, days: '3' }, TARGETS), used = new Set(itemsOf(plan).flatMap(({ items }) => items.map(({ food }) => food)));
+    assert.deepEqual(Object.keys(plan.results).filter((key) => !used.has(key)), []);
+  }
 });
 test('nobody is told to use 1g of lemon, or 10g of salt', async () => {
-  openKitchen({ extra: SHELF, list: TASTY, menu: menuOf(1), cook: (prompt) => { const { meals } = cook(prompt); return { meals: meals.map((one) => ({ ...one, items: one.items.map((item) => (item.key === 'salt' ? { ...item, qty_value: 10 } : JARS.some(([jar]) => jar === item.key) ? { ...item, qty_value: 1 } : item)) })) }; } });
-  const { mealPlan: [{ meals }] } = await makePlan({ costPriority: 'Quality Focus', days: '1' }, TARGETS), items = meals.flatMap((one) => one.items), of = (food) => items.filter(({ key }) => key === food).map(({ qty }) => qty);
-  assert.ok(of('lemon').length > 0 && of('lemon').every((qty) => qty >= 10), `lemon ${of('lemon')}`);
+  openKitchen({ dishes: COOKBOOK.map((dish) => ({ ...dish, foods: { ...dish.foods, ...(dish.foods.lemon && { lemon: 1 }), ...(dish.foods.garlic && { garlic: 1 }), salt: 10 } })) });
+  const items = itemsOf(await makePlan({ costPriority: 'Quality Focus', days: '3' }, TARGETS)).flatMap((one) => one.items), of = (food) => items.filter(({ key }) => key === food).map(({ qty }) => qty);
+  assert.ok(of('lemon').length > 0 && of('lemon').every((qty) => qty >= 5), `lemon ${of('lemon')}`);
   assert.ok(of('garlic').length > 0 && of('garlic').every((qty) => qty >= 3), `garlic ${of('garlic')}`);
-  assert.ok(of('salt').length > 0 && of('salt').every((qty) => qty <= 5), `salt ${of('salt')}`);
+  assert.ok(of('salt').length > 0 && of('salt').every((qty) => qty <= 3), `salt ${of('salt')}`);
 });
 test('the plan remembers its flavours, for the next one to go for others', async () => {
   const { asked: prompts } = openKitchen(), { about } = await makePlan({ days: '3' }, TARGETS);
   assert.ok(about.styles.length >= 2 && about.styles.every((id) => ids(STYLES).includes(id)), JSON.stringify(about.styles));
-  const [, named] = /Flavours for this plan: (.*)/.exec(prompts.find((prompt) => /"menu"/.test(prompt)));
+  const [, named] = /Flavours for this plan: (.*)/.exec(prompts.find((prompt) => /Flavours for this plan/.test(prompt)));
   for (const id of about.styles) assert.ok(named.includes(STYLES.find((style) => style.id === id).name));
 });
 test('what they had lately reaches the AI that makes the list', async () => {
   const { asked: prompts } = openKitchen();
   await makePlan({ days: '1' }, TARGETS, { recent: { dishes: ['Orange Yoghurt Seed Bowl'], styles: ['greek'] } });
-  assert.ok(prompts.find((prompt) => /"menu"/.test(prompt)).includes('Orange Yoghurt Seed Bowl'));
+  assert.ok(prompts.filter((prompt) => /"dishes"/.test(prompt)).every((prompt) => prompt.includes('Orange Yoghurt Seed Bowl')));
 });

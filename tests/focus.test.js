@@ -3,11 +3,11 @@
 require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openKitchen, makePlan, LIST } = require('./stand-ins/kitchen');
-const { focusIn, describeFocus, withFocus, GROUPS, PARTS } = require('../utils/focus');
+const { openKitchen, makePlan, COOKBOOK } = require('./stand-ins/kitchen');
+const { focusIn, describeFocus, daysOf, groupsWith, GROUPS, PARTS } = require('../utils/focus');
 const { needsIn } = require('../utils/food-needs');
 const { claimIn } = require('../utils/claims');
-const { mealPlanPrompt, weekPrompt } = require('../utils/plan-prompts');
+const { menuPrompt } = require('../utils/plan-prompts');
 const helper = import('../web/src/helpers/focus.js');
 
 const form = (more = {}) => ({ age: '30', costPriority: 'Best Value', focus: 'mix', ...more });
@@ -37,18 +37,15 @@ test('the AI hears which foods, and never what it\'s for', () => {
   assert.match(text, /oily fish/); assert.match(text, /salmon fillets/); assert.match(text, /pumpkin seeds/); assert.match(text, /beetroot|spinach/);
   assert.match(text, /after what they can't eat/i); assert.match(text, /no alcohol/i);
   const formData = { ...form(), store: 'Coles', eatingOccasions: '3', mealVariety: 'Balanced Variety', goal: 'maintain', gender: 'female', height: 165, weight: 60 }, targets = { calories: 2000, protein: 100, fat: 65, carbs: 240 };
-  const week = JSON.stringify(weekPrompt({ days: 7, formData, targets })), day = JSON.stringify(mealPlanPrompt({ day: 1, days: 7, formData, targets, perMeal: { main: targets, snack: targets }, foods: [{ key: 'salmon fillets', role: 'protein', amount: 150, unit: 'g' }] }));
-  assert.ok(week.includes('oily fish') && day.includes('heart and circulation'));
-  for (const prompt of [week, day]) assert.doesNotMatch(prompt, /libido|aphrodis|sexual|testost/i);
-  assert.ok(!JSON.stringify(weekPrompt({ days: 7, formData: { ...formData, focus: '' }, targets })).includes('oily fish'));
+  const ask = (more = {}) => [['Breakfast'], ['Lunch', 'Dinner']].map((types) => JSON.stringify(menuPrompt({ types, days: 7, formData: { ...formData, ...more }, perMeal: { main: targets, snack: targets } })));
+  for (const prompt of ask()) { assert.ok(prompt.includes('oily fish') && prompt.includes('heart and circulation')); assert.doesNotMatch(prompt, /libido|aphrodis|sexual|testost/i); }
+  for (const prompt of ask({ focus: '' })) assert.ok(!prompt.includes('oily fish'));
 });
 test('what somebody types about it goes no further, the rest does', () => {
   const formData = { ...form({ focus: '' }), store: 'Coles', cuisine: 'Libido-boosting dinners with salmon, aphrodisiac desserts, heart-healthy bowls' }, targets = { calories: 2000, protein: 100, fat: 65, carbs: 240 };
-  for (const prompt of [weekPrompt({ days: 7, formData, targets }), mealPlanPrompt({ day: 1, days: 7, formData, targets, perMeal: { main: targets, snack: targets }, foods: [] })]) {
-    const { text } = prompt.contents[0].parts[0];
-    assert.match(text, /dinners with salmon, desserts, heart-healthy bowls/); assert.doesNotMatch(text, /libido|aphrodis/i);
-  }
-  assert.doesNotMatch(weekPrompt({ days: 7, formData: { ...formData, cuisine: 'libido boosting' }, targets }).contents[0].parts[0].text, /They ask for/);
+  const ask = (cuisine) => menuPrompt({ types: ['Lunch', 'Dinner'], days: 7, formData: { ...formData, cuisine }, perMeal: { main: targets, snack: targets } }).contents[0].parts[0].text;
+  assert.match(ask(formData.cuisine), /dinners with salmon, desserts, heart-healthy bowls/); assert.doesNotMatch(ask(formData.cuisine), /libido|aphrodis/i);
+  assert.doesNotMatch(ask('libido boosting'), /feel like eating/);
 });
 test('foods they can\'t have aren\'t named, and others take their place', () => {
   const vegan = asked({ diet: 'vegan', allergies: ['treenut'] });
@@ -62,27 +59,17 @@ test('a small budget gets the cheap ones', () => {
   assert.match(cheap, /canned sardines/); assert.doesNotMatch(cheap, /salmon fillets|mussels|walnuts/);
 });
 
-// ── What has to be on the list ──
-const listed = (...keys) => keys.map((key, i) => ({ key, role: 'protein', amount: 300, days: [1 + (i % 3)], usual: null, atHome: false }));
-const added = (foods, more = {}, days = 7) => { const formData = form(more); return withFocus({ menu: [], foods }, { focus: focusIn(formData), limits: needsIn(formData), formData, days, isAtHome: () => false }).foods; };
-test('what the focus is about stays on the list, and is put on it when the AI forgot', () => {
-  const foods = added(listed('chicken breast', 'salmon fillets', 'jasmine rice'), { focus: 'circulation' });
-  const salmon = foods.find(({ key }) => key === 'salmon fillets'), greens = foods.find(({ key }) => /spinach|beetroot|rocket/.test(key));
-  assert.ok(salmon.asked && salmon.focus && greens.asked && greens.focus);
-  assert.ok(!foods.find(({ key }) => key === 'chicken breast').asked);
-  assert.ok(salmon.days.length >= 2 && greens.days.length >= 4, JSON.stringify([salmon.days, greens.days])); // over the week
-  assert.ok(salmon.amount >= 240 && greens.amount >= 200);
-  assert.equal(new Set(foods.map(({ key }) => key)).size, foods.length);
-});
-test('a food they asked for themselves stays theirs', () => {
-  const [salmon] = added([{ ...listed('salmon fillets')[0], asked: true }], { focus: 'omega3' });
-  assert.ok(salmon.asked && !salmon.focus);
-});
-test('nothing they can\'t have is added, and a day or two has no more than fits in it', () => {
-  const vegan = added(listed('firm tofu'), { diet: 'vegan', allergies: ['treenut', 'sesame'] }), limits = needsIn({ diet: 'vegan', allergies: ['treenut', 'sesame'] }), { notAllowed } = require('../utils/food-needs');
-  assert.ok(vegan.length > 3 && vegan.every(({ key }) => !notAllowed(key, limits)), vegan.map(({ key }) => key).join());
-  for (const food of added(listed('chicken breast'), {}, 1)) assert.deepEqual(food.days, [1]);
-  assert.deepEqual(added(listed('chicken breast'), { focus: '' }), listed('chicken breast'));
+// ── What has to be on the menu ──
+test('it says on how many days there\'s something of each group, and which dishes have it', () => {
+  const needed = (more = {}, days = 7) => { const formData = form(more); return daysOf(focusIn(formData), { limits: needsIn(formData), formData, days }); };
+  assert.deepEqual(needed({ focus: 'circulation' }), { oilyFish: 2, greens: 4 });
+  assert.deepEqual(needed({ focus: 'dense' }, 3), { greens: 2, colour: 2 });
+  assert.deepEqual(needed({ focus: 'dense' }, 1), { greens: 1, colour: 1 });
+  assert.deepEqual(needed({ focus: 'circulation', diet: 'vegan' }), { plantOmega: 5, greens: 4 }); // seeds instead of fish
+  assert.deepEqual(needed({ focus: '' }), {});
+  assert.deepEqual(groupsWith(['salmon fillets', 'potatoes', 'baby spinach'], ['oilyFish', 'greens', 'colour'], form()), ['oilyFish', 'greens']);
+  assert.deepEqual(groupsWith(['salmon fillets'], ['oilyFish'], form({ costPriority: 'Extreme Budget' })), []); // the tinned ones do for that
+  assert.deepEqual(groupsWith(['canned sardines'], ['oilyFish'], form({ costPriority: 'Extreme Budget' })), ['oilyFish']);
 });
 test('every food it can add has numbers in Cheffy\'s table, and is in its own group', async () => {
   const { tableFacts } = require('../utils/nutrition-facts');
@@ -93,7 +80,7 @@ test('every food it can add has numbers in Cheffy\'s table, and is in its own gr
 });
 
 // ── In a plan ──
-const SHELVES = [['Coles Sardines In Springwater', '110g', 1.5, [177, 19, 10.5, 0], { contains: 'Fish' }], ['Coles Pumpkin Seeds', '200g', 4, [538, 30, 45, 2]], ['Coles Beetroot Bunch', '1kg', 4, [40, 1.6, 0.1, 8]], ['Coles Strawberries', '250g', 3.5, [32, 0.7, 0.2, 6]], ['Coles Lean Beef Mince', '500g', 8, [150, 21, 7, 0]]];
+const SHELVES = [['Coles Sardines In Springwater', '110g', 1.5, [177, 19, 10.5, 0], { contains: 'Fish' }], ['Coles Spaghetti', '500g', 1, [357, 12.5, 1.6, 71], { contains: 'Gluten, Wheat' }], ['Coles Pumpkin Seeds', '200g', 4, [538, 30, 45, 2]], ['Coles Beetroot Bunch', '1kg', 4, [40, 1.6, 0.1, 8]], ['Coles Strawberries', '250g', 3.5, [32, 0.7, 0.2, 6]], ['Coles Lean Beef Mince', '500g', 8, [150, 21, 7, 0]]];
 const eaten = ({ mealPlan }) => mealPlan.map(({ meals }) => meals.flatMap(({ items }) => items.map(({ key }) => key)));
 test('a plan with a focus has its foods in the meals, on a small budget too', async () => {
   for (const costPriority of ['Best Value', 'Extreme Budget']) {
@@ -121,8 +108,7 @@ test('a lighter dinner really is smaller, and the day still adds up', async () =
   }
 });
 test('a name or a recipe with a promise in it doesn\'t get through', async () => {
-  const claims = (prompt) => ({ meals: require('./stand-ins/kitchen').cook(prompt).meals.map((meal, i) => ({ ...meal, name: i === 0 ? 'Heart-Healthy Bowl' : meal.name })) });
-  openKitchen({ extra: SHELVES, cook: claims, recipe: (usual) => ({ ...usual, description: 'A quick bowl. Great for your libido and testosterone.' }) });
+  openKitchen({ extra: SHELVES, dishes: COOKBOOK.map((dish) => (dish.meal === 'Breakfast' ? { ...dish, name: `Heart-Healthy ${dish.name}` } : dish)), recipe: (usual) => ({ ...usual, description: 'A quick bowl. Great for your libido and testosterone.' }) });
   const { mealPlan } = await makePlan({ days: '1', age: '30', focus: 'mix' });
   for (const { name, description, instructions } of mealPlan.flatMap(({ meals }) => meals)) assert.equal(claimIn([name, description, ...instructions].join(' ')), null, `${name}: ${description}`);
   assert.ok(mealPlan[0].meals.every(({ name, description }) => name && description === 'A quick bowl.'));

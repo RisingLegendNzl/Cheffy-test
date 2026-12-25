@@ -3,7 +3,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openKitchen, makePlan, LIST, SHELVES } = require('./stand-ins/kitchen');
+const { openKitchen, makePlan, COOKBOOK, SHELVES } = require('./stand-ins/kitchen');
 
 const packs = import('../web/src/helpers/packs.js'), nutrition = import('../web/src/helpers/nutrition.js');
 const itemsOf = ({ mealPlan }) => mealPlan.flatMap(({ meals }) => meals).flatMap(({ items }) => items);
@@ -12,13 +12,13 @@ const priceOf = async ({ results }) => (await packs).priceList(results).total;
 // ── What was there before ──
 test('foods whose label could not be read are marked in the plan', async () => {
   openKitchen({ labels: async () => { throw Object.assign(new Error('429'), { response: { status: 429, headers: {}, data: { message: 'You have exceeded the MONTHLY quota' } } }); } });
-  const { results } = await makePlan();
-  assert.equal(results.rolled_oats.labelMissed, true);
+  const { results } = await makePlan(), known = Object.values(results).filter(({ facts }) => facts);
+  assert.ok(known.length > 5 && known.filter(({ originalIngredient }) => !/salt|pepper/.test(originalIngredient)).some(({ labelMissed }) => labelMissed === true), JSON.stringify(known.map(({ originalIngredient, labelMissed }) => [originalIngredient, labelMissed])));
 });
 test('foods with a label, or without one at the shop, are not marked', async () => {
   const kitchen = openKitchen(), read = kitchen.labels, noLabel = SHELVES.find(({ name }) => /Rice/.test(name)).id;
   kitchen.labels = async (params) => (Number(params.product) === noLabel ? { data: {}, headers: {} } : read(params));
-  const { results } = await makePlan({ days: '7' });
+  const { results } = await makePlan({ days: '7', cuisine: 'porridge, rice' });
   assert.equal(results.rolled_oats.labelMissed, undefined);
   assert.equal(results.jasmine_rice.labelMissed, undefined);
 });
@@ -26,7 +26,7 @@ test('the portions are fitted with the labels that were read the second time', a
   let failed = 0;
   const kitchen = openKitchen(), read = kitchen.labels;
   kitchen.labels = async (params) => { if (failed < 4) { failed += 1; throw new Error('timeout of 15000ms exceeded'); } return read(params); };
-  const { results, mealPlan } = await makePlan();
+  const { results, mealPlan } = await makePlan({ cuisine: 'porridge' });
   assert.equal(failed, 4);
   assert.ok(Object.values(results).every(({ labelMissed }) => !labelMissed));
   const breakfast = mealPlan[0].meals[0], { addUp } = await nutrition;
@@ -35,21 +35,18 @@ test('the portions are fitted with the labels that were read the second time', a
   assert.ok(Math.abs(addUp([oats], results).parts[0].kcal - oats.amount * 3.8) < 1);
 });
 test('eggs, cooked rice and light cream are counted as what they are', async () => {
-  const kitchen = openKitchen({ list: [...LIST, { key: 'cooking cream', role: 'dairy', amount: 300, days: [1] }, { key: 'light cooking cream', role: 'dairy', amount: 300, days: [1] }].sort((a, b) => /cream|egg/.test(b.key) - /cream|egg/.test(a.key)) });
-  SHELVES.push({ id: 91, name: 'Coles Cooking Cream', size: '300ml', price: 1, label: {} }, { id: 92, name: 'Coles Light Cooking Cream', size: '300ml', price: 1, label: {} });
-  const usual = kitchen.cook;
-  kitchen.cook = (prompt) => { const { meals } = usual(prompt); meals[1].items = meals[1].items.filter(({ key }) => key !== 'jasmine rice').concat({ key: 'cooked jasmine rice', qty_value: 250, qty_unit: 'g', stateHint: 'as_pack' }); return { meals }; };
-  const plan = await makePlan({ days: '7', costPriority: 'Quality Focus', mealVariety: 'Low Repetition' }), items = itemsOf(plan), { results } = plan;
-  SHELVES.splice(-2);
-
+  const CREAMY = [['Creamy Tomato Pasta with Chicken', { 'penne pasta': 90, 'cooking cream': 60, 'canned diced tomatoes': 200, 'chicken breast': 120, garlic: 5, 'dried oregano': 1, lemon: 10, 'olive oil': 5 }], ['Creamy Potatoes with Tuna', { potatoes: 350, 'light cooking cream': 60, 'canned tuna in springwater': 100, broccoli: 100, garlic: 5, lemon: 10, 'smoked paprika': 1, 'olive oil': 5 }], ['Egg Fried Rice', { 'cooked jasmine rice': 270, 'free range eggs': 3, 'frozen mixed vegetables': 150, 'soy sauce': 15, garlic: 5, lemon: 5, 'olive oil': 8 }]];
+  openKitchen({ dishes: [...CREAMY.map(([name, foods]) => ({ meal: 'Lunch', name, foods })), ...COOKBOOK], extra: [['Coles Cooking Cream', '300ml', 1, [347, 2, 36, 3]], ['Coles Light Cooking Cream', '300ml', 1, [180, 3, 17, 4]]] });
+  const plan = await makePlan({ days: '7', costPriority: 'Quality Focus', cuisine: 'creamy tomato pasta, potatoes, fried rice' }), items = itemsOf(plan), { results } = plan;
   const eggs = items.find(({ key }) => /egg/.test(key));
   assert.ok(Math.abs(eggs.amount - eggs.qty * 59.33) < 0.1, `${eggs.qty} eggs, ${eggs.amount}g`);
   assert.ok(Math.abs(results[eggs.food].eggGrams - 59.33) < 0.01);
-  const cooked = items.find(({ key }) => key === 'cooked jasmine rice');
-  assert.equal(cooked.food, 'jasmine_rice');
-  assert.ok(Math.abs(cooked.bought - cooked.amount / 3) < 0.1);
-  const [full, light] = ['cooking cream', 'light cooking cream'].map((name) => results[items.find(({ key }) => key === name).food].facts.kcal);
-  assert.deepEqual([full, light], [347, 180]);
+  const { meals } = plan.mealPlan.find((day) => day.meals.some(({ name }) => name === 'Egg Fried Rice')), rice = meals.find(({ name }) => name === 'Egg Fried Rice').items.find(({ key }) => /rice/.test(key));
+  assert.deepEqual([rice.key, rice.food], ['jasmine rice', 'jasmine_rice']);
+  assert.ok(rice.qty >= 60 && rice.qty <= 150, `${rice.qty}g dry`); // not the 270g it weighs once it's cooked
+  const creams = Object.values(results).filter(({ originalIngredient }) => /cream/.test(originalIngredient)).map(({ originalIngredient, facts }) => [originalIngredient, facts.kcal]);
+  assert.ok(creams.length > 0);
+  for (const [name, kcal] of creams) assert.ok(Math.abs(kcal - (name === 'cooking cream' ? 347 : 180)) < 10, `${name}: ${kcal}`);
 });
 test('the app adds the plan up to what the server says', async () => {
   openKitchen();
@@ -64,13 +61,13 @@ test('the app adds the plan up to what the server says', async () => {
 const WEEK = { days: '7', eatingOccasions: '5', mealVariety: 'Low Repetition' }, EATS = { calories: 2600, protein: 140, fat: 80, carbs: 310 };
 const onTarget = ({ mealPlan }) => mealPlan.forEach(({ dayNumber, totals }) => { for (const [kind, room] of [['calories', 0.04], ['protein', 0.1], ['fat', 0.12], ['carbs', 0.1]]) assert.ok(Math.abs(totals[kind] / EATS[kind] - 1) <= room, `day ${dayNumber}: ${totals[kind]} of ${EATS[kind]} ${kind}`); });
 
-test('all days cook from one list, with every food priced', async () => {
+test('all days cook from one shop, with every food priced', async () => {
   const { asked } = openKitchen(), plan = await makePlan({ ...WEEK, costPriority: 'Extreme Budget' }, EATS);
-  assert.equal(asked.filter((prompt) => /"menu"/.test(prompt)).length, 1);
+  const questions = asked.filter((prompt) => /"dishes"/.test(prompt));
+  assert.equal(questions.length, 4); // one for every kind of meal in a week, all at the same time
   assert.equal(plan.mealPlan.length, 7);
-  const known = new Set([...LIST.map(({ key }) => key), 'salt', 'black pepper']);
-  for (const { key, food } of itemsOf(plan)) { assert.ok(known.has(key), key); assert.ok(plan.results[food].price > 0, key); }
-  assert.ok(Object.keys(plan.results).length <= 19 + 9 + 3, `${Object.keys(plan.results).length} foods`); // hardly any repeats: 19 foods, 9 seasonings, and olive oil, salt and pepper
+  for (const { key, food } of itemsOf(plan)) assert.ok(plan.results[food]?.price > 0, key);
+  assert.ok(Object.keys(plan.results).length <= 31, `${Object.keys(plan.results).length} foods`); // hardly any repeats, and still a normal trolley
   onTarget(plan);
 });
 test('each budget is another shop, inside its own range', async () => {
@@ -84,12 +81,12 @@ test('each budget is another shop, inside its own range', async () => {
     assert.ok(totals.at(-1) <= plan.budget.to, `${costPriority}: ${totals.at(-1)}`);
   }
   assert.ok(totals[0] < totals[1] && totals[1] < totals[2], totals.join(', '));
-  assert.ok(lists[2].includes('salmon_fillet') || lists[2].some((key) => /salmon/.test(key)));
+  assert.ok(lists[2].some((key) => /salmon/.test(key)));
   assert.ok(!lists[0].some((key) => /salmon/.test(key)));
 });
 test('better products are bought when there is money for them, and the plan says why', async () => {
   openKitchen({ swaps: (prompt) => { const offer = /^(\d+)\. chicken breast/m.exec(prompt); return offer ? [{ food: Number(offer[1]), option: 1, why: 'Free range' }] : []; } });
-  const { results, budget } = await makePlan({ ...WEEK, costPriority: 'Quality Focus' }, EATS);
+  const { results, budget } = await makePlan({ days: '7', eatingOccasions: '3', mealVariety: 'High Repetition', costPriority: 'Quality Focus', cuisine: 'chicken' }, EATS);
   const chicken = results.chicken_breast;
   assert.equal(chicken.productName, 'Free Range Chicken Breast Fillets');
   assert.deepEqual(budget.better.map(({ food, product, instead, why }) => [food, product, instead, why]), [['chicken breast', 'Free Range Chicken Breast Fillets', 'Coles Chicken Breast Fillets', 'Free range']]);
@@ -108,14 +105,14 @@ test('the plan has what the budget summary needs', async () => {
   assert.ok(budget.philosophy.length > 0);
   assert.ok(budget.needed > 20 && budget.needed < 100, `${budget.needed}`);
   assert.deepEqual(budget.targets, EATS);
-  assert.ok(budget.leftOut.includes('salmon fillets'), budget.leftOut.join(', '));
+  assert.deepEqual([budget.asked, budget.standIns, budget.noNumbers], [[], [], []]);
   assert.deepEqual(budget.notThere, []);
 });
-test('the cheapest tier gives up variety before it goes over its low end', async () => {
+test('the cheapest tier gives up variety before it goes over its range', async () => {
   openKitchen();
   const eats = { calories: 3600, protein: 187, fat: 108, carbs: 439 }, plan = await makePlan({ ...WEEK, costPriority: 'Extreme Budget' }, eats);
-  assert.ok(plan.budget.needed < 80, `$${plan.budget.needed}`);
-  assert.ok(await priceOf(plan) <= 84, `$${await priceOf(plan)}`); // the portions can take a pack more than was planned
+  assert.ok(plan.budget.needed < 100, `$${plan.budget.needed}`);
+  assert.ok(await priceOf(plan) <= 106, `$${await priceOf(plan)}`); // the portions can take a pack more than was planned
   plan.mealPlan.forEach(({ totals }) => assert.ok(Math.abs(totals.calories / eats.calories - 1) < 0.04, `${totals.calories}`));
 });
 test('what the targets need is bought on any budget, and the tier stays what it is', async () => {
@@ -128,23 +125,22 @@ test('what the targets need is bought on any budget, and the tier stays what it 
   plan.mealPlan.forEach(({ totals }) => assert.ok(Math.abs(totals.calories / eats.calories - 1) < 0.05, `${totals.calories}`));
 });
 test('a food the shop does not have is said, and the plan does without', async () => {
-  openKitchen({ list: [{ key: 'mango', role: 'fruit', amount: 500, days: [1, 2], pack: 500, price: 4 }, ...LIST] });
-  const plan = await makePlan({ ...WEEK, costPriority: 'Extreme Budget' }, EATS);
-  assert.deepEqual(plan.budget.notThere, ['mango']);
+  openKitchen({ dishes: COOKBOOK.map((dish) => (dish.meal === 'Snack' ? { ...dish, foods: { ...dish.foods, mango: 50 } } : dish)) });
+  const plan = await makePlan({ ...WEEK, costPriority: 'Best Value' }, EATS);
+  assert.ok(plan.budget.notThere.includes('mango'), plan.budget.notThere.join(', '));
   assert.ok(!itemsOf(plan).some(({ key }) => key === 'mango'));
 });
 test('what is at home is cooked with, and is not on the bill', async () => {
-  openKitchen({ list: LIST.map((food) => (/rice|oil/.test(food.key) ? { ...food, home: true } : food)) });
+  openKitchen();
   const plan = await makePlan({ ...WEEK, costPriority: 'Extreme Budget', pantry: 'rice, olive oil' }, EATS), rice = plan.results.jasmine_rice;
   assert.equal(rice.atHome, true);
   assert.deepEqual(rice.allProducts, []);
   assert.ok(itemsOf(plan).some(({ food }) => food === 'jasmine_rice'));
   onTarget(plan);
 });
-test('a food the meals make up is not bought', async () => {
-  const kitchen = openKitchen(), usual = kitchen.cook;
-  kitchen.cook = (prompt) => { const { meals } = usual(prompt); meals[2].items.push({ key: 'truffle oil', qty_value: 10, qty_unit: 'ml', stateHint: 'as_pack' }); return { meals }; };
-  const plan = await makePlan({ ...WEEK, costPriority: 'Extreme Budget' }, EATS);
+test('a seasoning the shop does not have is not in the dish either', async () => {
+  openKitchen({ dishes: COOKBOOK.map((dish) => (dish.meal === 'Dinner' ? { ...dish, foods: { ...dish.foods, 'truffle oil': 5 } } : dish)) });
+  const plan = await makePlan({ ...WEEK, costPriority: 'Best Value' }, EATS);
   assert.ok(!itemsOf(plan).some(({ key }) => /truffle/.test(key)));
   assert.ok(!Object.keys(plan.results).some((key) => /truffle/.test(key)));
 });

@@ -5,7 +5,7 @@
 const { answer, callApi } = require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openKitchen, makePlan, cook } = require('./stand-ins/kitchen');
+const { openKitchen, makePlan, COOKBOOK } = require('./stand-ins/kitchen');
 
 const swap = import('../web/src/helpers/swap.js'), packs = import('../web/src/helpers/packs.js'), nutrition = import('../web/src/helpers/nutrition.js');
 const serve = require('../api/price-search');
@@ -15,12 +15,13 @@ const EXTRA = [
   ['Coles Turkey Breast Steaks', '500g', 12, [105, 24, 1, 0]], ['Coles Pork Loin Steaks', '500g', 9, [120, 22, 3.5, 0]],
 ];
 const FORM = { store: 'Coles', pantry: '' };
-// The usual cook puts everything in both meals. Here there's chicken at lunch, and chickpeas at dinner.
-const apart = (prompt) => { const { meals } = cook(prompt), without = { Lunch: /chickpea/, Dinner: /chicken/ }; return { meals: meals.map((meal) => (without[meal.type] ? { ...meal, items: meal.items.filter(({ key }) => !without[meal.type].test(key)) } : meal)) }; };
+// Every day has chicken breast with rice at lunch, and chickpeas at dinner
+const MENU = [...COOKBOOK.filter(({ name }) => /Garlic Soy Chicken|Cumin Chickpeas/.test(name)), ...COOKBOOK.filter(({ meal }) => !/Lunch|Dinner/.test(meal))];
 /** A plan the way the app has it, and a way to ask about it. */
 async function planned(form = {}, kitchen = {}) {
-  const open = openKitchen({ extra: EXTRA, cook: apart, ...kitchen }), { mealPlan, results, uniqueIngredients, budget, about } = await makePlan({ days: '3', cuisine: 'chicken with rice', ...form });
-  return { open, plan: { mealPlan, results, uniqueIngredients, budget, about } };
+  openKitchen({ dishes: MENU, ...kitchen, extra: (kitchen.extra || []).filter((row) => !EXTRA.includes(row)) }); // the foods to swap to aren't in the plan yet
+  const { mealPlan, results, uniqueIngredients, budget, about } = await makePlan({ days: '3', mealVariety: 'High Repetition', cuisine: 'chicken with rice, chickpeas, porridge', ...form });
+  return { open: openKitchen({ extra: EXTRA, dishes: MENU, ...kitchen }), plan: { mealPlan, results, uniqueIngredients, budget, about } };
 }
 const ask = async (step, body) => callApi(serve, { method: 'POST', query: { swap: step }, body: JSON.parse(JSON.stringify(body)) });
 const keyOf = (plan, pattern) => Object.entries(plan.results).find(([, { originalIngredient }]) => pattern.test(originalIngredient))?.[0];
@@ -168,7 +169,8 @@ test('one meal can be swapped and the rest stays', async () => {
   await adds(next);
   assert.equal(mealsWith(next, key).length, all.length - 1);
   assert.ok(next.results[key].totalGramsRequired < plan.results[key].totalGramsRequired);
-  assert.deepEqual(next.mealPlan.slice(1), plan.mealPlan.slice(1).map((day) => day)); // the other days weren't touched
+  const others = ({ mealPlan }) => mealPlan.filter((_, d) => d !== all[0].day);
+  assert.deepEqual(others(next), others(plan)); // the other days weren't touched
 });
 test('a swap with something that\'s on the list uses more of it, and the packs follow', async () => {
   const { plan } = await planned({ days: '3' }), { key, next, made } = await swapped(plan, /chicken breast/, 'canned chickpeas'), chickpeas = keyOf(plan, /chickpea/);
