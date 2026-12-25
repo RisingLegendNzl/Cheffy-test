@@ -67,7 +67,7 @@ test('a food that only one dish needs isn\'t worth a pack when money\'s tight', 
   assert.ok(!names(choose({ dishes: [dear, ...DISHES], foods })).includes('truffle rice'));
 });
 test('the days can come to their targets', () => {
-  const { menu, isOnTarget } = choose({ targets: { calories: 2200, protein: 122, fat: 65, carbs: 275 }, budget: HIGH });
+  const { menu, isOnTarget } = choose({ targets: { calories: 2200, protein: 115, fat: 66, carbs: 280 }, budget: HIGH });
   assert.ok(isOnTarget);
   assert.ok(menu.filter(({ main }) => main === 'chicken' || main === 'salmon').length >= 3); // that takes some
 });

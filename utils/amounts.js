@@ -8,6 +8,7 @@
 'use strict';
 
 const { isCounted } = require('./fit-portions');
+const { plural } = require('./pieces');
 
 // Weigh two to three times as much once they're cooked. Plans go by the dry weight, unless the food says otherwise.
 const GRAIN = /\b(?:rice|pasta|penne|spaghetti|fettuccine|linguine|macaroni|fusilli|rigatoni|spirals|farfalle|risoni|orzo|tagliatelle|lasagne sheets|quinoa|couscous|barley|bulgh?ur|farro|freekeh|buckwheat|millet|polenta|oats?)\b/;
@@ -31,8 +32,8 @@ function weighedAs({ key, stateHint }) {
 
 /** A counted food's name for that many: "free range egg" for one. one: what's counted, "egg". */
 function nameFor(name, one, amount) {
-  const part = new RegExp(`\\b${one}(?: (white|yolk))?s?\\b`, 'i');
-  return name.replace(part, (said) => `${said.replace(/s$/i, '')}${amount === 1 ? '' : 's'}`);
+  const part = new RegExp(`\\b(${one}(?: (?:white|yolk))?)(?:e?s)?\\b`, 'i');
+  return name.replace(part, (_, said) => (amount === 1 ? said : plural(said)));
 }
 
 /** "130g chicken thigh (raw weight)", "80g jasmine rice (dry weight)", "3 slices of wholemeal bread", "2 eggs" */
@@ -40,7 +41,7 @@ function describeItem(item) {
   const { qty_value: amount, qty_unit: unit } = item, name = nameIn(item.key), state = weighedAs(item);
   if (!isCounted(unit)) return `${amount}${unit} ${name}${state && ` (${state} weight)`}`;
   const one = unit.replace(/s$/, '');
-  return new RegExp(`\\b${one}s?\\b`, 'i').test(name) ? `${amount} ${nameFor(name, one, amount)}` : `${amount} ${one}${amount === 1 ? '' : 's'} of ${name}`;
+  return new RegExp(`\\b${one}(?:e?s)?\\b`, 'i').test(name) ? `${amount} ${nameFor(name, one, amount)}` : `${amount} ${amount === 1 ? one : plural(one)} of ${name}`;
 }
 
 module.exports = { weighedAs, describeItem };

@@ -2,8 +2,11 @@
  * utils/recipe-writer.js
  * =======================
  * Has an AI write the recipe for a meal, and checks it: every food in it is in the meal and the other way around, the water is
- * measured, no raw meat is washed, and there's nothing in it that someone can't have, and no promise about their health. It's also as
- * involved as they want that meal to be (utils/complexity.js).
+ * measured, no raw meat is washed, and there's nothing in it that someone can't have, and no promise about their health.
+ *
+ * All recipes of a plan are written at the same time, and a dish that's there twice only once. Another one is only asked for when something
+ * is really wrong, since that's what everybody waits for: a step more than a simple dish should have is fine, and salt and pepper that were
+ * forgotten are put in here.
  */
 
 'use strict';
@@ -11,7 +14,7 @@
 const { validateChefRecipeShape } = require('./llm-provider.js');
 const { askAI } = require('./ask-ai');
 const { recipePrompt, swapRecipePrompt } = require('./plan-prompts');
-const { notInIt, plainName, recipeProblems, wordsLeftOf, saidIn } = require('./dish-check');
+const { notInIt, notUsed, plainName, recipeProblems, wordsLeftOf, saidIn } = require('./dish-check');
 const { waterIn, withoutWashedMeat } = require('./recipe-steps');
 const { needsIn, notAllowed } = require('./food-needs');
 const { levelProblems, minutesIn } = require('./complexity');
@@ -19,10 +22,10 @@ const { withoutClaims } = require('./claims');
 const { inTurns } = require('./in-turns');
 
 const SECOND = 1000;
-const QUICK_AI = { task: 'chefRecipe', timeoutMs: 40 * SECOND, backupAfterMs: 12 * SECOND };
-const DISH_AI = { task: 'chefDish', timeoutMs: 60 * SECOND, backupAfterMs: 22 * SECOND }; // a sauce and a side take some thought
+const QUICK_AI = { task: 'chefRecipe', timeoutMs: 30 * SECOND, backupAfterMs: 6 * SECOND };
+const DISH_AI = { task: 'chefDish', timeoutMs: 45 * SECOND, backupAfterMs: 8 * SECOND }; // a sauce and a side take some more words
 const aiFor = (level) => (level === 'intermediate' || level === 'advanced' ? DISH_AI : QUICK_AI);
-const RECIPES_AT_ONCE = 20;
+const RECIPES_AT_ONCE = 40;
 const AFTER_THAT = 75 * SECOND; // there's no more time for a recipe that starts last, with both models
 
 const NO_RECIPE = {
@@ -48,25 +51,46 @@ const honest = ({ description, instructions }) => {
     return { description: withoutClaims(description, { isText: true }), instructions: steps.length > 0 ? steps : NO_RECIPE.instructions };
 };
 
+const PINCHES = /^(?:(?:black|white|sea|ground) )*(?:salt|pepper)$/, SERVES = /\b(?:serve|plate|top|divide|transfer|enjoy|wrap|pile|spoon)\b/i;
+/** The steps with the salt and pepper they forgot, right before it's served. */
+function withPinches(answer, items) {
+    const forgotten = Array.isArray(answer?.instructions) ? notUsed(answer.instructions, items).filter(key => PINCHES.test(key)) : [];
+    if (forgotten.length === 0) return answer;
+    const steps = answer.instructions, last = steps.length - 1, season = `Season with the ${forgotten.join(' and ')}.`;
+    return { ...answer, instructions: SERVES.test(steps[last]) ? [...steps.slice(0, last), `${season} ${steps[last]}`] : [...steps, season] };
+}
+
+/** Two meals with the very same in them have the same recipe. */
+const sameAs = ({ name, level, items }) => JSON.stringify([name, level, items.map(({ key, qty_value, qty_unit, aside }) => [key, qty_value, qty_unit, Boolean(aside)])]);
+
 /** Gives a function that writes the recipe for a meal, and puts it on the meal. A meal without one still counts. */
 function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpAt }) {
-    const turn = inTurns(RECIPES_AT_ONCE);
+    const turn = inTurns(RECIPES_AT_ONCE), writing = new Map();
     let done = 0;
-    return (meal) => turn(async () => {
+    return async (meal) => {
+        const id = sameAs(meal);
+        if (!writing.has(id)) writing.set(id, turn(() => writeOne(meal)));
+        Object.assign(meal, await writing.get(id));
+        done += 1;
+        sendEvent('recipe:written', { done, total });
+    };
+
+    /** What goes on the meal: its name when that changes, the description, the steps, and the water and minutes it takes. */
+    async function writeOne(meal) {
         const missing = notInIt(meal.name, meal.items);
-        let recipe = NO_RECIPE, best = null; // the one with the fewest problems, better than none if that's all there is
+        let recipe = NO_RECIPE, best = null, renamed = ''; // the one with the fewest problems, better than none if that's all there is
         if (Date.now() < giveUpAt) {
             const ai = aiFor(meal.level);
             recipe = await askAI({
                 models, payload: recipePrompt(meal, missing, formData), label: `Recipe for "${meal.name}"`, log, ...ai, timeoutMs: Math.min(ai.timeoutMs, (giveUpAt + AFTER_THAT - Date.now()) / 2),
                 check: (answer) => {
                     checkRecipe(answer);
+                    Object.assign(answer, withPinches(answer, meal.items));
                     const banned = offLimits(answer, meal.items, limits);
                     if (banned.length > 0) throw new Error(`it has ${banned.join(', ')}, which they can't have`);
                     const wrong = recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal), off = levelProblems(answer, meal.level), problems = [...wrong, ...off];
-                    if (problems.length === 0) return;
-                    const bad = 10 * wrong.length + off.length; // a food that isn't there is worse than a step too many
-                    if (!best || bad < best.bad) best = { answer, problems, bad };
+                    if (wrong.length === 0) { if (off.length > 0) log(`The recipe for "${meal.name}" isn't quite as asked: ${off.join('; ')}`, 'INFO', 'LLM_CHEF'); return; }
+                    if (!best || wrong.length < best.bad) best = { answer, problems, bad: wrong.length };
                     throw new Error(problems.join('; '));
                 },
             }).catch((error) => {
@@ -78,15 +102,11 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
         if (missing.length > 0) {
             const name = typeof recipe.name === 'string' ? withoutClaims(recipe.name) : '', next = name && notInIt(name, meal.items).length === 0 ? name : plainName(meal.items);
             log(`"${meal.name}" has no ${missing.join(' or ')}, so it's called "${next}"`, 'INFO', 'LLM_CHEF');
-            meal.name = next;
+            renamed = next;
         }
-        Object.assign(meal, honest(recipe));
         const water = waterIn(recipe), minutes = minutesIn(recipe);
-        if (water > 0) meal.water = water; // in ml. It's in the recipe, but nobody shops for it.
-        if (minutes) meal.minutes = minutes;
-        done += 1;
-        sendEvent('recipe:written', { done, total });
-    });
+        return { ...(renamed && { name: renamed }), ...honest(recipe), ...(water > 0 && { water }), ...(minutes && { minutes }) }; // water in ml. It's in the recipe, but nobody shops for it.
+    }
 }
 
 const TRIES = 2; // with the first model and its backup each time

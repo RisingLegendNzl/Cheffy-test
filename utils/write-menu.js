@@ -29,7 +29,7 @@ const MOST_MARKED = 2; // dishes it says they asked for, when Cheffy can't find 
 async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, wishes, models, log, onDish }) {
   const dishes = new Map(), placeOf = {};
   const add = (raw, types) => {
-    const dish = tidyDish(raw, { types, limits });
+    const dish = tidyDish(raw, { types, limits, isSmall: formData.costPriority === 'Extreme Budget' });
     if (dish.why) return dish;
     if (!dishes.has(dish.id)) {
       placeOf[dish.type] = (placeOf[dish.type] ?? -1) + 1;

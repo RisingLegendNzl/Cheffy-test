@@ -71,3 +71,20 @@ test('sweet or savoury', () => {
   assert.equal(isSweet(dish('Dinner', 'Honey Soy Chicken', 'chicken thigh', 'jasmine rice', 'honey')), false);
   assert.equal(isSweet(dish('Snack', 'Hummus with Carrot Sticks', 'hummus', 'carrots')), false);
 });
+test('what\'s added doesn\'t turn a dish into something nobody makes', () => {
+  const at = (food, type, name, ...foods) => placeFor(food, { type, name, foods });
+  const BEANS = ['Breakfast', 'Baked Beans on Cheesy Toast', 'canned baked beans', 'wholemeal bread', 'tasty cheese', 'smoked paprika'], MAC = ['Lunch', 'Baked Mac and Cheese', 'pasta', 'tasty cheese', 'full cream milk', 'garlic'], STEW = ['Dinner', 'Lentil and Potato Stew', 'canned lentils', 'potatoes', 'carrots', 'beef stock'];
+  for (const food of ['frozen peas', 'brown onion', 'broccoli', 'potatoes', 'canned kidney beans']) assert.equal(at(food, ...BEANS), null, `${food} at breakfast`);
+  for (const food of ['canned kidney beans', 'red lentils', 'potatoes', 'brown onion']) assert.equal(at(food, ...MAC), null, `${food} with mac and cheese`);
+  assert.equal(at('frozen peas', ...MAC), 'aside');
+  assert.equal(at('broccoli', 'Dinner', 'Beef Shepherd\'s Pie', 'beef mince', 'potatoes', 'carrots'), 'aside');
+  assert.equal(at('frozen peas', ...STEW), 'in');
+  assert.equal(at('red lentils', ...STEW), 'in');
+  assert.equal(at('red lentils', 'Lunch', 'Chicken Fried Rice', 'chicken breast', 'jasmine rice', 'soy sauce'), null);
+  assert.equal(at('canned chickpeas', 'Lunch', 'Greek Chicken Salad', 'chicken breast', 'cos lettuce', 'tomatoes'), 'in');
+  assert.equal(at('tasty cheese', ...STEW), null);
+  assert.equal(at('tasty cheese', 'Dinner', 'Spaghetti Bolognese', 'spaghetti', 'beef mince', 'canned diced tomatoes'), 'in');
+  assert.equal(at('baby spinach', 'Breakfast', 'Scrambled Eggs on Toast', 'free range eggs', 'wholemeal bread'), 'in');
+  assert.equal(at('bananas', ...BEANS), 'aside');
+  assert.equal(at('frozen spinach', 'Snack', 'Banana and Oat Smoothie', 'bananas', 'full cream milk', 'rolled oats'), null);
+});

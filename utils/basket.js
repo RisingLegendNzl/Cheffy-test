@@ -203,8 +203,9 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
 
   /**
    * The dishes that can be made from what the shop has, with what everything costs. Can be asked again once more was added or looked up.
-   * @returns {Promise<{ dishes: object[], foods: Map<string, object>, notThere: string[], standIns: object[], noNumbers: string[], unsure: object[], isShut: boolean }>}
-   *   dishes: with parts: [{ key, grams, forTaste, each }], and missing: how many foods it gets by without
+   * @returns {Promise<{ dishes: object[], lost: object[], foods: Map<string, object>, notThere: string[], standIns: object[], noNumbers: string[], unsure: object[], isShut: boolean }>}
+   *   dishes: with parts: [{ key, grams, forTaste, each }], and without: the foods it gets by without
+   *   lost: [{ dish, food }] dishes that can't be made, and what they can't do without
    *   foods: { key, name, role, unit, table, per, atHome, usual, steps, products, product: ..., insteadOf }
    *   notThere: what the shop hasn't got. standIns: [{ food, instead, changes }]. noNumbers: foods nobody has the nutrition of
    *   unsure: [{ food, say }] foods no product was found for that's sure to be without something they can't have
@@ -238,18 +239,17 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
 
     const noNumbers = [...foods.values()].filter((food) => !isCounted(food) && !became.has(food.key) && (food.atHome || food.products?.length > 0));
     for (const food of foods.values()) food.steps = stepsOf(food, isShut);
-    const dishes = all.map((dish) => {
-      const parts = new Map();
-      let missing = 0;
+    const lost = [], dishes = all.map((dish) => {
+      const parts = new Map(), without = [];
       for (const part of dish.parts) {
         const { food, share } = now(part.key), known = parts.get(food.key), each = pieceFor(food.name)?.grams, grams = (known?.grams || 0) + part.grams * share;
-        if (food.steps.length === 0) { if (isTheDish(dish, part)) return null; if (!part.forTaste) missing += 1; continue; }
+        if (food.steps.length === 0) { if (isTheDish(dish, part)) { lost.push({ dish, food: food.name }); return null; } without.push(food.name); continue; }
         parts.set(food.key, { key: food.key, grams: each ? Math.max(1, Math.round(grams / each)) * each : grams, forTaste: food.forTaste, ...(each && { each }) });
       }
-      return parts.size > 1 ? { ...dish, parts: [...parts.values()], missing } : null;
+      return parts.size > 1 ? { ...dish, parts: [...parts.values()], without } : null;
     }).filter(Boolean);
     return {
-      dishes, foods, isShut, standIns, notThere: isShut ? [] : without.filter(({ key, isStaple }) => !became.has(key) && !isStaple).map(({ name }) => name), noNumbers: noNumbers.map(({ name }) => name),
+      dishes, lost, foods, isShut, standIns, notThere: isShut ? [] : without.filter(({ key, isStaple }) => !became.has(key) && !isStaple).map(({ name }) => name), noNumbers: noNumbers.map(({ name }) => name),
       unsure: [...foods.values()].filter(({ ruledOut }) => ruledOut).map(({ name, ruledOut }) => ({ food: name, say: ruledOut.say })),
     };
   }

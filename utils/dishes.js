@@ -68,16 +68,18 @@ const pairsIn = (foods) => (Array.isArray(foods) ? foods.map((one) => [one?.name
 
 // Words in a name that say what a dish tastes of, and what that takes
 const TASTES = { spicy: 'chilli flakes', chilli: 'chilli flakes', curry: 'curry powder', pesto: 'basil pesto', teriyaki: 'soy sauce', satay: 'peanut butter', cinnamon: 'ground cinnamon', mint: 'fresh mint', basil: 'fresh basil', coriander: 'fresh coriander', parsley: 'fresh parsley', dill: 'fresh dill', ginger: 'fresh ginger', cumin: 'ground cumin', paprika: 'smoked paprika', oregano: 'dried oregano', thyme: 'dried thyme', rosemary: 'dried rosemary' };
+const BUTTER = /^(?:(?:un)?salted |salt reduced )?(?:butter|margarine)$/, A_BIT = 20; // grams for one person
 const AS_IT_IS = /^(?:lemon|lime|garlic|honey|mustard|miso|sesame|parmesan)$/;
 
 /**
  * One dish, put in order.
  * @param {object} raw - From dishesSoFar(): { meal, name, foods: { "rolled oats": 80 }, asked }
- * @param {{ types: string[], limits?: object }} about - types: the meals that were asked for. limits: what they can't have, from needsIn()
+ * @param {{ types: string[], limits?: object, isSmall?: boolean }} about - types: the meals that were asked for. limits: what they can't have,
+ *   from needsIn(). isSmall: a small budget, where olive oil does for the bit of butter in a mash or a white sauce
  * @returns {{ id: string, type: string, name: string, foods: { name: string, grams: number, forTaste: boolean }[], asked: boolean, misnamed: string[] }|{ why: string }}
  *   foods: what it's about first, as it's bought. Salt and pepper aren't in it. misnamed: foods that only its name has. why: it can't be used
  */
-function tidyDish(raw, { types, limits = needsIn() }) {
+function tidyDish(raw, { types, limits = needsIn(), isSmall = false }) {
   const type = TYPES.find((one) => new RegExp(`^${one}`, 'i').test(String(raw?.meal ?? '').trim())) || (types.length === 1 ? types[0] : null);
   const given = String(raw?.name ?? '').replace(/^(?:breakfast|lunch|dinner|snack)(?: \d)?\s*[:–-]\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, LONGEST_NAME), said = withoutClaims(given) || given;
   if (!type || !types.includes(type)) return { why: `it isn't for ${types.join(' or ').toLowerCase()}` };
@@ -85,7 +87,7 @@ function tidyDish(raw, { types, limits = needsIn() }) {
   const name = said.charAt(0).toUpperCase() + said.slice(1), foods = new Map();
   const put = (food, grams) => {
     if (!food || !(grams > 0) || isFromTheTap(food) || GOES_WITHOUT_SAYING.test(food)) return;
-    const stock = madeUp(food, grams), oil = (OLIVE_OIL.test(food) || FRYING_OIL.test(food)) && !notAllowed('olive oil', limits), own = stock?.key || (oil ? 'olive oil' : food), { same } = termsFor(own), known = foods.get(same);
+    const stock = madeUp(food, grams), isBit = isSmall && /lunch|dinner/i.test(type) && BUTTER.test(food) && grams <= A_BIT && !isNamedAfter(name, 'butter'), oil = (OLIVE_OIL.test(food) || FRYING_OIL.test(food) || isBit) && !notAllowed('olive oil', limits), own = stock?.key || (oil ? 'olive oil' : food), { same } = termsFor(own), known = foods.get(same);
     if (known) known.grams = Math.min(MOST_GRAMS, known.grams + (stock?.amount || grams));
     else foods.set(same, { name: own, grams: Math.min(MOST_GRAMS, stock?.amount || grams) });
   };

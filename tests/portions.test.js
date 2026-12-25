@@ -7,19 +7,29 @@ const assert = require('node:assert/strict');
 const { plateFor } = require('../utils/fit-portions');
 
 test('a plate has room for so much of a food, and for more in a bigger meal', () => {
-  assert.deepEqual(plateFor('rolled oats', 600), [25, 110]);
-  assert.deepEqual(plateFor('rolled oats', 900), [25, 165]);
-  assert.deepEqual(plateFor('chicken breast', 300), [40, 180]); // a snack
+  assert.deepEqual(plateFor('rolled oats', 600), [30, 80]);
+  assert.deepEqual(plateFor('rolled oats', 900), [30, 120]);
+  assert.deepEqual(plateFor('rolled oats', 1500), plateFor('rolled oats', 960)); // nobody eats a pan full of porridge
+  assert.deepEqual(plateFor('chicken breast', 300), [40, 170]); // a snack
   assert.deepEqual(plateFor('jasmine rice', 600, true), [70, 320]); // cooked
+});
+test('big eaters get a big plate, and still one that somebody would eat', () => {
+  const most = (name) => plateFor(name, 960)[1];
+  for (const [name, limit] of [['wholemeal wraps', 150], ['wholemeal bread', 190], ['bananas', 260], ['red lentils', 125], ['canned lentils', 290], ['peanut butter', 50], ['free range eggs', 200], ['low fat milk', 480], ['chicken breast', 290], ['tasty cheese', 65], ['jasmine rice', 165], ['almonds', 50]]) assert.ok(most(name) <= limit, `${name}: ${most(name)}`);
+  assert.ok(most('potatoes') >= 450 && most('penne pasta') >= 140 && most('free range eggs') >= 200);
+});
+test('dry lentils aren\'t canned ones', () => {
+  assert.ok(plateFor('red lentils', 600)[1] <= 100 && plateFor('dried brown lentils', 600)[1] <= 100);
+  assert.ok(plateFor('canned brown lentils', 600)[1] >= 180 && plateFor('canned chickpeas', 600)[1] >= 180);
 });
 test('a sweet potato is a potato, not a breakfast cereal, and soft noodles aren\'t weighed dry', () => {
   assert.deepEqual(plateFor('sweet potato', 600), plateFor('potatoes', 600));
   assert.deepEqual(plateFor('frozen sweet corn', 600), plateFor('potatoes', 600));
   assert.deepEqual(plateFor('weet-bix', 600), [20, 90]);
   for (const soft of ['hokkien noodles', 'udon noodles', 'singapore noodles', 'fresh egg noodles', 'fresh fettuccine', 'potato gnocchi', 'spinach and ricotta ravioli']) assert.ok(plateFor(soft, 600)[1] >= 220 && plateFor(soft, 600)[0] >= 50, soft);
-  assert.deepEqual(plateFor('rice noodles', 600), [25, 110]);
+  assert.deepEqual(plateFor('rice noodles', 600), [25, 100]);
   assert.deepEqual(plateFor('fresh pasta sauce', 600), [30, 220]);
-  assert.deepEqual(plateFor('unsweetened almond milk', 600), [60, 350]); // a bowl of porridge takes 250ml
+  assert.deepEqual(plateFor('unsweetened almond milk', 600), [60, 320]); // a bowl of porridge takes 250ml
 });
 test('seasoning is only there for the flavour', () => assert.equal(plateFor('garlic', 600), null));
 
@@ -97,4 +107,32 @@ test('a thickener, a cereal and a squeeze of lemon have a size of their own', ()
 test('what\'s only there for its taste is known as that', () => {
   for (const name of ['soy sauce', 'garlic', 'lemon', 'chicken stock', 'dijon mustard', 'honey', 'red wine vinegar', 'gochujang', 'worcestershire sauce', 'sea salt flakes', 'reduced salt soy sauce', 'salt reduced chicken stock']) assert.equal(isForTaste(name), true, name);
   for (const name of ['chicken breast', 'canned diced tomatoes', 'passata', 'light coconut milk', 'olive oil', 'brown onion', 'pesto', 'tahini', 'parmesan', 'peanut butter', 'almonds', 'mustard greens', 'honey puffs', 'herb salad mix', 'chilli con carne', 'no added salt diced tomatoes', 'corn flakes', 'garlic bread']) assert.equal(isForTaste(name), false, name);
+});
+
+// ── A dish stays the dish it is ──
+const TWO = { oats: [380, 12, 8, 58], milk: [46, 3.6, 1.4, 5], rice: [355, 7, 1, 80], chicken: [110, 22, 2.5, 0], oil: [823, 0, 91, 0], broccoli: [31, 3.5, 0.4, 1], 'peanut butter': [620, 25, 52, 12] };
+const macrosIn = (one) => { const [kcal, p, f, c] = TWO[one.key], grams = one.qty_value; return { kcal: kcal * grams / 100, p: p * grams / 100, f: f * grams / 100, c: c * grams / 100 }; };
+const PORRIDGE = () => ({ name: 'Porridge', type: 'Breakfast', dish: 'porridge', items: [{ ...item('oats', 80), bond: 'bowl' }, { ...item('milk', 240, 'ml'), bond: 'bowl' }, item('peanut butter', 20)] });
+const BOWL = (chicken = 160) => ({ name: 'Bowl', type: 'Lunch', dish: `bowl ${chicken}`, items: [item('rice', 90), item('chicken', chicken), item('broccoli', 120), item('oil', 10, 'ml')] });
+const ask = (meals, targets, more) => fitPortions({ meals, targets, mealCalories: () => targets.calories / 2, macrosOf: macrosIn, gramsOf: ({ qty_value }) => qty_value, ...more });
+
+test('oats keep three times as much milk, whatever the day needs', () => {
+  for (const targets of [{ calories: 1300, protein: 75, fat: 40, carbs: 160 }, { calories: 1500, protein: 60, fat: 50, carbs: 210 }, { calories: 1100, protein: 80, fat: 35, carbs: 110 }]) {
+    const [{ items: [oats, milk] }] = ask([PORRIDGE(), BOWL()], targets);
+    assert.ok(Math.abs(milk.qty_value / oats.qty_value - 3) < 0.25, `${oats.qty_value}g and ${milk.qty_value}ml`);
+  }
+});
+test('no food grows or shrinks so much that it\'s another dish', () => {
+  const [, { items }] = ask([PORRIDGE(), BOWL()], { calories: 1500, protein: 140, fat: 30, carbs: 160 });
+  const given = BOWL().items;
+  items.forEach(({ key, qty_value: amount }, i) => assert.ok(amount >= 0.55 * given[i].qty_value && amount <= 1.7 * given[i].qty_value, `${key}: ${amount} of ${given[i].qty_value}`));
+});
+test('the same dish on two days is the same recipe, and both days are on their targets', () => {
+  const targets = { calories: 1300, protein: 78, fat: 40, carbs: 155 }, meals = [PORRIDGE(), BOWL(), PORRIDGE(), BOWL(130)];
+  const fitted = ask(meals, targets, { dayOf: (meal) => (meals.indexOf(meal) < 2 ? 1 : 2) });
+  assert.deepEqual(fitted[0].items.map(({ qty_value }) => qty_value), fitted[2].items.map(({ qty_value }) => qty_value));
+  for (const day of [fitted.slice(0, 2), fitted.slice(2)]) {
+    const total = (kind) => day.flatMap(({ items }) => items).reduce((sum, one) => sum + macrosIn(one)[kind], 0);
+    assert.ok(Math.abs(total('kcal') / targets.calories - 1) < 0.025 && Math.abs(total('p') / targets.protein - 1) < 0.08, `${total('kcal')} kcal, ${total('p')}g`);
+  }
 });

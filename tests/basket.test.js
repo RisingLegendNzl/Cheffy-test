@@ -67,7 +67,7 @@ test('a dish gets by without a side the shop hasn\'t got, and doesn\'t without w
   const { dishes, foods, notThere } = await basket.menu();
   assert.deepEqual(dishes.map(({ name }) => name), ['Chicken and Rice with Peas']);
   assert.ok(!namesIn(dishes[0], foods).includes('edamame'));
-  assert.equal(dishes[0].missing, 1);
+  assert.deepEqual(dishes[0].without, ['edamame']);
   assert.deepEqual(notThere.sort(), ['edamame', 'kangaroo steak']);
 });
 test('the closest food takes the place of one the shop hasn\'t got: from the basket, or looked up for what they asked for', async () => {

@@ -5,41 +5,39 @@
  * (utils/portion-day.js). What a day by itself can't see is put right here:
  *
  * 1. The days together use what was bought. When the meals ask for more of a food than that, they get by with less.
- * 2. A day that can't reach its targets that way gets more of something, or a bit of another food in a meal where it belongs:
- *    some peanut butter at breakfast, or some olive oil at dinner. What's in the shop anyway goes first. A dish with chicken doesn't
- *    get tuna as well, and pasta gets no rice, unless the day would be far from its targets without that.
+ * 2. A day that can't reach its targets that way gets a bit of another food in a meal where it belongs (utils/goes-together.js): some
+ *    olive oil on the vegetables, or a banana next to the toast. What's in the shop anyway goes first.
  * 3. Nobody buys another pack for the last few grams. When the days need just over a pack, they get by with one, as long as
  *    they stay on their targets.
+ * 4. A dish that's there on more than one day has the same amounts on all of them, when the days can do with that.
  */
 
 'use strict';
 
-const { portionDay } = require('./portion-day');
-const { plateFor } = require('./fit-portions');
+const { portionDay, mealTargets, gramsOf } = require('./portion-day');
+const { fitPortions, plateFor } = require('./fit-portions');
 const { weightsOf, macrosOf } = require('./nutrition-facts');
+const { placeFor } = require('./goes-together');
+const { pieceFor } = require('./pieces');
 
 const quiet = () => {};
 
 // How far a day's total can be from its target before something is done about it
-const FINE = { calories: 0.02, protein: 0.05, fat: 0.08, carbs: 0.06 };
+const FINE = { calories: 0.02, protein: 0.06, fat: 0.1, carbs: 0.08 };
 const KINDS = Object.keys(FINE);
 
 const ROUNDS = 6;          // of getting by with what was bought: less of one food means more of the others
 const MOST_CHANGES = 5;    // to a day that can't reach its targets
 const FOODS_TO_TRY = 5, SPARE_TO_TRY = 3, MEALS_TO_TRY = 2;
-const ONE_IS_ENOUGH = new Set(['protein', 'carbs']); // in a dish
-const FAR_OFF = 0.8;       // a day misses its targets by this much before a dish gets a second one: 91% of the protein, say
+const FAR_OFF = 0.8;       // a day misses its targets by this much before its dishes get other proportions: 91% of the protein, say
 const BETTER = 0.85;       // what's left of the miss after a change, at most
+const A_USUAL_MEAL = 600, A_BIT = 0.15; // kcal, and where between the least worth using and the most anyone would want an addition starts
 const NO_COST = 0.5;       // dollars that are added to what a change costs, to weigh it against what it brings
 const LARGEST_CUT = 0.4;   // of a food, to save a pack
 const WORTH_IT = 0.3;      // dollars
 const SLIPS = 0.3;         // how much further off a day may get for that, next to FINE
 const MISS_COSTS = 5;      // dollars a day that's as far off again as FINE is worth
-
-const ANY_TIME = /\b(?:bread|toast|eggs?|avocados?|cheese|wraps?)\b/i;
-const FOR_BREAKFAST = /\b(?:milk|yogh?urt|kefir|skyr|honey|jam|syrup|oats?|muesli|granola|cereal|weet\w*|corn ?flakes|bananas?|apples?|\w*berr(?:y|ies)|mango(?:e?s)?|grapes?|pears?|peach(?:es)?|oranges?|mandarins?|kiwi\w*|melon|watermelon|pineapple|fruit|dates?|raisins?|sultanas?|(?:peanut|almond|cashew|nut) butter|almonds?|cashews?|walnuts?|hazelnuts?|pecans?|peanuts?|nuts?|seeds?|protein powder|whey\w*|cocoa)\b/i;
-/** Whether a food can go along with a meal without making it another dish. */
-const goesWith = (name, type) => ANY_TIME.test(name) || FOR_BREAKFAST.test(name) === /breakfast|snack/i.test(type);
+const SAME_IS_WORTH = 0.35; // how much further off a day may get for a dish that's the same every time
 
 /** How much the days take of each food, the way it's bought. */
 function amountsIn(plans, facts) {
@@ -67,12 +65,12 @@ const billFor = (plans, { facts, foods }) => [...amountsIn(plans, facts)].reduce
 
 /**
  * @param {object} ask
- * @param {{ dayNumber: number, chosen: object[] }[]} ask.days - Each day's meals, from utils/tidy-meals.js. They're left as they are.
+ * @param {{ dayNumber: number, chosen: object[] }[]} ask.days - Each day's meals, from utils/make-meals.js. They're left as they are.
  * @param {Map<string, object>} ask.facts - What each food comes to, by its normalised name
  * @param {object} ask.targets - A day's { calories, protein, fat, carbs }
  * @param {{ main: object, snack: object }} ask.perMeal - The same for one main meal and one snack
  * @param {Map<string, object>} ask.foods - What's in the shop, by the same name: { key, role, unit, there: how much of it is
- *   bought, steps: from priceSteps() in utils/week-shop.js, for when it takes more }
+ *   bought, steps: from priceSteps() in utils/price-steps.js, for when it takes more }
  * @returns {object[]} Each day as portionDay() gives it
  */
 function fitWeek(ask) {
@@ -85,7 +83,7 @@ function fitWeek(ask) {
 /** One way to go about it. isFrugal: starts with getting by with what was bought. */
 function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }) {
   const said = [];
-  const fit = ({ dayNumber, chosen }, caps, say = quiet) => portionDay(dayNumber, chosen, { facts, targets, perMeal, log: say, mostOf: (item) => caps.get(item) ?? Infinity });
+  const about = { facts, targets, perMeal }, fit = ({ dayNumber, chosen, isLoose }, caps, more = { isTrial: true }) => portionDay(dayNumber, chosen, { ...about, isLoose, mostOf: (item) => caps.get(item) ?? Infinity, ...more });
   const missOf = ({ totals }) => KINDS.reduce((sum, kind) => sum + (targets[kind] > 0 ? Math.max(0, Math.abs(totals[kind] / targets[kind] - 1) / FINE[kind] - 1) : 0), 0);
   const plansOf = (all) => all.map(({ plan }) => plan), amounts = (all) => amountsIn(plansOf(all), facts), bill = (all) => billFor(plansOf(all), { facts, foods });
   /** The items of a day with their portions, and the one from the meals as they were given. */
@@ -113,11 +111,10 @@ function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }
 
   // ── 2. Days that are short of something ──
   const extras = [...foods].filter(([key, { role }]) => role !== 'flavour' && facts.has(key)).map(([normalizedKey, food]) => {
-    const { key, unit = 'g' } = food, about = facts.get(normalizedKey), room = plateFor(key.toLowerCase(), perMeal.main.calories), isEgg = /\beggs?\b/i.test(key) && !/\b(?:whites?|noodles?)\b/i.test(key);
+    const { key, unit = 'g' } = food, numbers = facts.get(normalizedKey), room = plateFor(key.toLowerCase(), A_USUAL_MEAL), piece = pieceFor(key), grams = piece?.unit === 'egg' && food.eggGrams ? food.eggGrams : piece?.grams;
     if (!room) return null;
-    const amount = isEgg ? 1 : Math.round(room[0] + 0.3 * (room[1] - room[0]));
-    const item = { key, normalizedKey, qty_value: amount, qty_unit: isEgg ? 'egg' : unit, stateHint: about.state === 'dry' ? 'dry' : 'as_pack', ...(isEgg && food.eggGrams && { unitGrams: food.eggGrams }) };
-    const { kcal, p, f, c } = macrosOf(item, about);
+    const item = { key, normalizedKey, qty_value: piece ? 1 : Math.round(room[0] + A_BIT * (room[1] - room[0])), qty_unit: piece ? piece.unit : unit, stateHint: numbers.state === 'dry' ? 'dry' : 'as_pack', ...(piece && { unitGrams: grams }) };
+    const { kcal, p, f, c } = macrosOf(item, numbers);
     return { item, brings: { calories: kcal, protein: p, fat: f, carbs: c } };
   }).filter(Boolean);
   /** The foods that have most of what a day is short of, and least of what it has enough of. Also the best ones that there's some left of. */
@@ -130,25 +127,31 @@ function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }
     const isLeft = ({ normalizedKey, qty_value: amount }) => (used.get(normalizedKey) || 0) + amount <= (foods.get(normalizedKey).there ?? 0);
     return [...new Set([...helpers.slice(0, FOODS_TO_TRY), ...helpers.filter(isLeft).slice(0, SPARE_TO_TRY)])];
   };
-  const roleOf = ({ normalizedKey }) => foods.get(normalizedKey)?.role;
-  /** Whether a meal has its main protein or its starch already, and this would be another one. */
-  const isSecond = (item, meal) => ONE_IS_ENOUGH.has(roleOf(item)) && meal.items.some((other) => roleOf(other) === roleOf(item));
-  /** What can be changed about a day to get more of a food. suits: only where it doesn't make a mess of the dish */
-  const waysToAdd = ({ day, plan }, item, suits) => {
-    const own = itemsOf({ day, plan }).filter(({ item: one, given }) => one.normalizedKey === item.normalizedKey && caps.has(given));
-    const more = own.length > 0 ? [{ day, caps: new Map([...caps].filter(([given]) => !own.some((one) => one.given === given))), text: `more ${item.key}` }] : [];
-    const meals = day.chosen.map((meal, m) => ({ meal, m })).filter(({ meal }) => goesWith(item.key, meal.type) && !meal.items.some(({ normalizedKey }) => normalizedKey === item.normalizedKey) && !(suits && isSecond(item, meal)))
-      .sort((a, b) => a.meal.items.length - b.meal.items.length).slice(0, MEALS_TO_TRY);
-    return [...more, ...meals.map(({ m }) => ({ day: { ...day, chosen: day.chosen.map((meal, i) => (i === m ? { ...meal, items: [...meal.items, { ...item }] } : meal)) }, caps, text: `${item.key} with "${day.chosen[m].name}"` }))];
+  const has = (meal, { normalizedKey }) => meal.items.some((one) => one.normalizedKey === normalizedKey);
+  const withMore = (day, isIt, item) => ({ ...day, chosen: day.chosen.map((meal, m) => (isIt(meal, m) ? { ...meal, items: [...meal.items, { ...item }] } : meal)) });
+  /**
+   * What can be changed about a day to get more of a food: { days: [[which, the day]], caps, text }. A meal only gets it where it belongs, and
+   * the same dish on another day gets it as well, so it's still one recipe.
+   */
+  const waysToAdd = (d, item) => {
+    const { day, plan } = state[d], own = itemsOf({ day, plan }).filter(({ item: one, given }) => one.normalizedKey === item.normalizedKey && caps.has(given));
+    const more = own.length > 0 ? [{ days: [[d, day]], caps: new Map([...caps].filter(([given]) => !own.some((one) => one.given === given))), text: `more ${item.key}` }] : [];
+    const meals = day.chosen.map((meal, m) => ({ meal, m, place: has(meal, item) ? null : placeFor(item.key, { type: meal.type, name: meal.name, foods: meal.items.map(({ key }) => key) }) }))
+      .filter(({ place }) => place).sort((a, b) => a.meal.items.length - b.meal.items.length).slice(0, MEALS_TO_TRY);
+    return [...more, ...meals.map(({ meal: { dish, name }, m, place }) => {
+      const extra = { ...item, ...(place === 'aside' && { aside: true }) }, isSame = (meal) => dish !== undefined && meal.dish === dish && !has(meal, item);
+      return { days: [[d, withMore(day, (_, i) => i === m, extra)], ...state.flatMap(({ day: other }, e) => (e !== d && other.chosen.some(isSame) ? [[e, withMore(other, isSame, extra)]] : []))], caps, text: `${item.key} with "${name}"` };
+    })];
   };
   state.forEach((_, d) => {
     for (let changes = 0; changes < MOST_CHANGES && missOf(state[d].plan) > 0; changes += 1) {
-      const miss = missOf(state[d].plan), cost = bill(state);
-      const bestOf = (suits) => helpersFor(state[d].plan).flatMap((item) => waysToAdd(state[d], item, suits)).map((way) => {
-        const next = state.with(d, { day: way.day, plan: fit(way.day, way.caps) }), left = missOf(next[d].plan);
-        return { ...way, state: next, left, worth: (miss - left) / (NO_COST + Math.max(0, bill(next) - cost)) };
+      const miss = missOf(state[d].plan), cost = bill(state), weighed = (ways) => ways.map((way) => {
+        const next = [...state];
+        for (const [e, day] of way.days) next[e] = { day, plan: fit(day, way.caps) };
+        const left = missOf(next[d].plan), worse = way.days.reduce((sum, [e]) => sum + (e === d ? 0 : Math.max(0, missOf(next[e].plan) - missOf(state[e].plan))), 0);
+        return { ...way, state: next, left: left + worse, worth: (miss - left - worse) / (NO_COST + Math.max(0, bill(next) - cost)) };
       }).filter(({ left }) => left <= miss * BETTER).sort((a, b) => b.worth - a.worth)[0];
-      const best = bestOf(true) || (miss > FAR_OFF && bestOf(false));
+      const { day } = state[d], best = weighed(helpersFor(state[d].plan).flatMap((item) => waysToAdd(d, item))) || (miss > FAR_OFF && !day.isLoose && weighed([{ days: [[d, { ...day, isLoose: true }]], caps, text: 'other proportions in its dishes' }]));
       if (!best) break;
       ({ caps, state } = best);
       said.push(`Day ${state[d].day.dayNumber} was short of a target, so there's ${best.text}`);
@@ -168,7 +171,25 @@ function fitOnce({ days, facts, targets, perMeal, foods, log = quiet, isFrugal }
     if (isFine && bill(trial.state) <= bill(state) - WORTH_IT) ({ caps, state } = trial);
     else tried.add(next.key);
   }
-  return { said, cost: bill(state), miss: state.reduce((sum, { plan }) => sum + missOf(plan), 0), finish: () => state.map(({ day }) => fit(day, caps, log)) };
+
+  // ── 4. The same dish on more than one day ──
+  /** All days again, with one set of portions for a dish on all its days, but for the days that need their own. */
+  const unite = (apart) => {
+    const meals = state.flatMap(({ day }) => day.chosen.map((meal) => (apart.has(day) && meal.dish !== undefined ? { ...meal, dish: `${meal.dish}, day ${day.dayNumber}` } : meal))), dayAt = state.flatMap(({ day }) => day.chosen.map(() => day));
+    const kcal = state.flatMap(({ day }) => { const { mealCalories } = mealTargets(day.chosen, about); return day.chosen.map(mealCalories); }), at = (meal) => meals.indexOf(meal);
+    const fitted = fitPortions({ meals, targets, mealCalories: (meal) => kcal[at(meal)], macrosOf: (item) => macrosOf(item, facts.get(item.normalizedKey)), gramsOf, mostOf: (item) => caps.get(item) ?? Infinity, dayOf: (meal) => dayAt[at(meal)].dayNumber, isLoose: (meal) => Boolean(dayAt[at(meal)].isLoose) });
+    return state.map((one) => { const isSet = fitted.filter((_, m) => dayAt[m] === one.day).map((meal, m) => ({ ...meal, dish: one.day.chosen[m].dish })); return { ...one, isSet, plan: portionDay(one.day.dayNumber, isSet, { ...about, isSet: true, isTrial: true }) }; });
+  };
+  const again = state.flatMap(({ day }) => day.chosen.map(({ dish }) => dish)).filter((dish, i, all) => dish !== undefined && all.indexOf(dish) !== i), apart = new Set();
+  while (again.length > 0 && apart.size < state.length - 1) {
+    const united = unite(apart), further = united.map(({ plan }, d) => missOf(plan) - Math.max(missOf(state[d].plan), SAME_IS_WORTH)), worst = further.reduce((most, one, d) => (!apart.has(state[d].day) && (most < 0 || one > further[most]) ? d : most), -1);
+    if (further.every((one) => one <= 0) && bill(united) <= bill(state) + WORTH_IT) { state = united; break; }
+    apart.add(state[worst].day);
+  }
+  return {
+    said, cost: bill(state), miss: state.reduce((sum, { plan }) => sum + missOf(plan), 0),
+    finish: () => state.map(({ day, isSet }) => (isSet ? portionDay(day.dayNumber, isSet, { ...about, log, isSet: true }) : fit(day, caps, { log }))),
+  };
 }
 
-module.exports = { fitWeek, billFor, goesWith };
+module.exports = { fitWeek, billFor };

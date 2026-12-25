@@ -98,11 +98,11 @@ const DISHES = {
 /**
  * The house dishes for a meal that somebody can have.
  * @param {string} type - 'Breakfast', 'Lunch', 'Dinner' or 'Snack'
- * @param {{ limits?: object }} [about] - limits: what they can't have, from needsIn() in utils/food-needs.js
+ * @param {{ limits?: object, isSmall?: boolean }} [about] - As for tidyDish()
  * @returns {object[]} Like the ones from tidyDish() in utils/dishes.js, with isHouse and the level each is
  */
-function houseDishes(type, { limits = needsIn() } = {}) {
-  return (DISHES[type] || DISHES.Main).map(([name, level, foods]) => ({ ...tidyDish({ meal: type, name, foods }, { types: [type], limits }), level, isHouse: true })).filter(({ why }) => !why);
+function houseDishes(type, { limits = needsIn(), isSmall = false } = {}) {
+  return (DISHES[type] || DISHES.Main).map(([name, level, foods]) => ({ ...tidyDish({ meal: type, name, foods }, { types: [type], limits, isSmall }), level, isHouse: true })).filter(({ why }) => !why);
 }
 
 module.exports = { houseDishes, DISHES };

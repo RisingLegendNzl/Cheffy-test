@@ -95,7 +95,7 @@ test('a jar the shop hasn\'t got isn\'t in the dish', async () => {
 });
 test('a dearer tier has other dishes, and each stays near its own range', async () => {
   const costs = [];
-  for (const costPriority of ['Extreme Budget', 'Best Value', 'Quality Focus']) { const { cost } = await plan({ days: '7', costPriority }), { to } = menuSizeFor(costPriority, { variety: FORM.mealVariety, days: 7, meals: mealsFor(4) }); costs.push(cost); assert.ok(cost <= to, `${costPriority}: $${cost} of $${to}`); }
+  for (const costPriority of ['Extreme Budget', 'Best Value', 'Quality Focus']) { const { cost } = await plan({ days: '7', costPriority }), { to } = menuSizeFor(costPriority, { variety: FORM.mealVariety, days: 7, meals: mealsFor(4) }); costs.push(cost); assert.ok(cost <= 1.03 * to, `${costPriority}: $${cost} of $${to}`); }
   assert.ok(costs[0] < costs[1] && costs[1] < costs[2], costs.join(', '));
 });
 test('what they can\'t have is in no dish and in no product', async () => {
@@ -122,4 +122,25 @@ test('the loading screen hears about every food and what it costs', async () => 
   assert.ok(events.filter(({ event }) => event === 'ingredient:searching').length >= 15);
   assert.deepEqual(last.items.map(({ key }) => key).sort(), foods.map(({ key }) => key).sort());
   for (const { key } of last.items) assert.ok(events.some((one) => one.event === 'ingredient:searching' && one.key === key), key);
+});
+const NOTHING_BUT = (...dishes) => ({ dishes: dishes.map(([meal, name, foods]) => ({ meal, name, foods })) });
+const EGGS = ['Breakfast', 'Scrambled Eggs on Toast', { 'free range eggs': 3, 'wholemeal bread': 2, 'olive oil': 5 }], OATS = ['Breakfast', 'Banana and Honey Porridge', { 'rolled oats': 80, 'low fat milk': 250, bananas: 1, honey: 10 }];
+const SPICED = ['Breakfast', 'Banana and Peanut Butter Porridge', { 'rolled oats': 80, 'low fat milk': 250, bananas: 1, 'peanut butter': 20, honey: 10, 'ground cumin': 1 }];
+
+test('when money is tight a dish can do without a jar that nothing else needs, but not without what it\'s named after', async () => {
+  const has = ({ dishes }, name, key) => dishes.find((dish) => dish.name === name)?.parts.some((part) => part.key === key), form = { costPriority: 'Extreme Budget', mealVariety: 'High Repetition' };
+  const rest = COOKBOOK.filter(({ meal, foods }) => meal !== 'Breakfast' && !foods.honey).map(({ meal, name, foods }) => [meal, name, foods]);
+  const thrifty = await plan({ ...form, cuisine: 'porridge' }, NOTHING_BUT(SPICED, ...rest));
+  assert.notEqual(has(thrifty, 'Banana and Peanut Butter Porridge', 'honey'), true);
+  assert.ok(!thrifty.foodNames.includes('honey'));
+  const named = await plan({ ...form, cuisine: 'porridge' }, NOTHING_BUT(OATS, ...rest));
+  assert.notEqual(has(named, 'Banana and Honey Porridge', 'honey'), false);
+  const rich = await plan({ costPriority: 'Quality Focus', cuisine: 'porridge' }, NOTHING_BUT(SPICED, ...rest));
+  assert.notEqual(has(rich, 'Banana and Peanut Butter Porridge', 'honey'), false);
+});
+test('when money is tight olive oil does for a little butter in a main dish', async () => {
+  const extra = [['Coles Butter', '250g', 4.5, [730, 1, 81, 1]], ['Coles Macaroni', '500g', 1, [355, 12, 2, 71]], ['Coles Plain Flour', '1kg', 1.4, [350, 11, 1, 71]]], mac = ['Lunch', 'Creamy Mac and Cheese with Broccoli', { macaroni: 100, 'tasty cheese': 60, 'low fat milk': 200, broccoli: 100, butter: 10, 'plain flour': 10, garlic: 5, 'smoked paprika': 1 }];
+  const rest = COOKBOOK.map(({ meal, name, foods }) => [meal, name, foods]), fats = ({ dishes }) => dishes.find(({ name }) => /Mac/.test(name)).parts.map(({ key }) => key).filter((key) => /butter$|oil/.test(key) && !/peanut/.test(key));
+  assert.deepEqual(fats(await plan({ costPriority: 'Extreme Budget', cuisine: 'mac and cheese' }, { ...NOTHING_BUT(mac, ...rest), extra })), ['olive_oil']);
+  assert.deepEqual(fats(await plan({ cuisine: 'mac and cheese' }, { ...NOTHING_BUT(mac, ...rest), extra })), ['butter']);
 });

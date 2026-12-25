@@ -217,7 +217,7 @@ function swapPrompt({ formData, room, foods }) {
 function recipePrompt(meal, missing = [], formData = {}) {
   const needs = describeNeeds(needsIn(formData)), kept = needs ? `\n${needs} So don't mention any of that, not even as an option.` : '';
   const rename = missing.length > 0 ? `\nThat name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one.` : '';
-  return payload(chefFor(meal.level), `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}`).join('\n')}`, 0.4);
+  return payload(chefFor(meal.level), `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}${item.aside ? ', on the side' : ''}`).join('\n')}`, 0.4);
 }
 
 /** An item of a plan the app has, the way describeItem() reads it. */

@@ -102,6 +102,11 @@ const completed = ({ name, foods }) => NEEDS.filter(({ says, has }) => says.test
 
 const ASIAN = any('soy sauce|tamari|fish sauce|oyster sauce|hoisin|sesame oil|miso|curry paste|coconut (?:milk|cream)|rice (?:wine )?vinegar|gochujang|curry powder|garam masala|lemongrass'), SAYS_ASIAN = any('stir[- ]?fr(?:y|ied|ies)|fried rice|teriyaki|thai|chinese|japanese|korean|vietnamese|dh?al|curry|laksa|ramen|satay|soy');
 const WET = any('soups?|stews?|casseroles?|ragout|goulash|chowder|minestrone|tagine|hot ?pot|braised?|chilli con carne|shakshuka|dips?'), SALAD = any('salads?|slaw|tabb?ouleh');
+const SIMMERED = any('curr(?:y|ies)|dh?[ah]+l|chill?i|bolognese|ragu|masala|korma|laksa|cacciatore|rogan josh'), IN_A_BOWL = any('bowls?|tacos?|burritos?|nachos|quesadillas?|couscous|quinoa|tabb?ouleh');
+const CHEESY = any('pasta|spaghetti|penne|macaroni|mac|bolognese|lasagn[ea]|pies?|bakes?|baked|gratin|potato(?:es)?|wraps?|quesadillas?|tacos?|burritos?|nachos|toast|toasties?|sandwich(?:es)?|salads?|soups?|minestrone|chill?i|frittata|omelettes?|risotto|pizzas?|burgers?'), NOT_CHEESY = any('stews?|casseroles?|braised?|tagine|goulash|curr(?:y|ies)|roast');
+// Vegetables that go with nearly everything, in the dish or next to it. Nobody adds a raw onion.
+const A_SIDE = any('peas|green beans|broccoli\\w*|cauliflowers?|carrots?|corn(?: kernels)?|mixed vegetables|stir[- ]fry vegetables|asparagus|cabbages?|spinach|kale|zucchinis?|salad(?: leaves| mix)?|lettuce|rocket|bok choy|silverbeet|cucumbers?|capsicums?|(?<!canned )(?<!diced )tomato(?:es)?'), WITH_EGGS = any('spinach|(?<!canned )(?<!diced )tomato(?:es)?|mushrooms?|capsicums?');
+const isDryPulse = (food) => /\b(?:lentils?|split peas?)\b/i.test(food) && !/\b(?:canned|tinned|cooked)\b/i.test(food);
 
 /**
  * Where a food can go when a day is short of something.
@@ -113,7 +118,7 @@ function placeFor(food, meal) {
   const { type, name, foods } = meal, isIn = (group) => foods.some((one) => group.test(one));
   if (foods.some((one) => one.toLowerCase() === food.toLowerCase())) return null;
   if (isSweet(meal)) {
-    if (SMOOTHIE.test(name)) return suitsSmoothie(food) && !IN_BAKING.test(food) ? 'in' : null;
+    if (SMOOTHIE.test(name)) return [FRUIT, NUT_BUTTER, NUTS, MILK, YOGHURT, OATS].some((group) => group.test(food)) ? 'in' : null;
     if (isIn(BREAD) || isIn(WRAPS) || isIn(CRACKERS)) return NUT_BUTTER.test(food) || (FRUIT.test(food) && isIn(NUT_BUTTER)) ? 'in' : MILK.test(food) || YOGHURT.test(food) ? 'aside' : null;
     const isFine = [MILK, YOGHURT, FRUIT, NUT_BUTTER, NUTS].some((group) => group.test(food)) || (OATS.test(food) && isIn(YOGHURT)) || /^honey$/i.test(food);
     return isFine && !clashIn({ ...meal, foods: [...foods, food] }) ? 'in' : null;
@@ -123,18 +128,24 @@ function placeFor(food, meal) {
     if (YOGHURT.test(food) && !isIn(YOGHURT)) return 'aside';
     if (EGGS.test(food)) return /breakfast/i.test(type) ? 'in' : null;
     if (BREAD.test(food) && !WRAPS.test(food)) return isIn(BREAD) || isIn(WRAPS) || isIn(CRACKERS) || isIn(OATS) ? null : 'aside';
-    return isHardCheese(food) || /\bavocados?\b/i.test(food) || (VEG.test(food) && !/\bpotato/i.test(food)) || OIL.test(food) && !NUT_BUTTER.test(food) ? 'in' : null;
+    const hasEggs = isIn(EGGS);
+    if (WITH_EGGS.test(food) || OIL.test(food) && !NUT_BUTTER.test(food)) return hasEggs || isIn(any('potato(?:es)?|mushrooms?|tofu')) ? 'in' : null;
+    return isHardCheese(food) || /\bavocados?\b/i.test(food) ? 'in' : null;
   }
   const isAsian = isIn(ASIAN) || SAYS_ASIAN.test(name);
   if ([FRUIT, SWEETENED, OATS, NUT_BUTTER, MILK].some((group) => group.test(food)) || CRACKERS.test(food)) return null;
   if (BREAD.test(food) || WRAPS.test(food)) return !isIn(BREAD) && !isIn(WRAPS) && !isAsian && (WET.test(name) || SALAD.test(name)) ? 'aside' : null;
   if (STARCH.test(food)) return isIn(STARCH) || isIn(BREAD) || isIn(WRAPS) || !(isAsian || WET.test(name) || SALAD.test(name)) ? null : 'in';
-  if (isHardCheese(food) || SOFT_CHEESE.test(food)) return isAsian ? null : 'in';
+  if (isHardCheese(food) || SOFT_CHEESE.test(food)) return !isAsian && CHEESY.test(name) && !NOT_CHEESY.test(name) ? 'in' : null;
   if (YOGHURT.test(food)) return isIn(any('cumin|coriander|curry powder|garam masala|smoked paprika|turmeric|harissa')) ? 'in' : null;
   if (EGGS.test(food)) return /\b(?:fried rice|salad|ramen|noodles?|hash|frittata|omelette|tortilla)\b/i.test(name) ? 'in' : null;
   if (NUTS.test(food)) return isAsian || SALAD.test(name) || isIn(any('couscous|quinoa|greens|beans')) ? 'in' : null;
-  if (/\bavocados?\b/i.test(food)) return isAsian ? null : 'in';
-  return VEG.test(food) || PULSES.test(food) || (OIL.test(food) && !/\bbutter\b/i.test(food)) ? 'in' : null;
+  if (/\bavocados?\b/i.test(food)) return !isAsian && (SALAD.test(name) || IN_A_BOWL.test(name) || isIn(WRAPS) || isIn(BREAD)) ? 'in' : null;
+  if (OIL.test(food)) return /\bbutter\b/i.test(food) ? null : 'in';
+  const isWet = WET.test(name) || SIMMERED.test(name);
+  if (PULSES.test(food)) return isWet || (!isDryPulse(food) && (SALAD.test(name) || IN_A_BOWL.test(name))) ? 'in' : null;
+  if (!A_SIDE.test(food)) return null;
+  return isWet || isAsian || SALAD.test(name) || IN_A_BOWL.test(name) ? 'in' : 'aside';
 }
 
 module.exports = { clashIn, completed, placeFor, isSweet };
