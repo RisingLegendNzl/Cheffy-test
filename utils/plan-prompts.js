@@ -78,6 +78,8 @@ Answer with one line of JSON and nothing else. "asked": true only for a dish the
 // Different seasonings on a small budget, as [a few days, a week]: for the breakfasts and snacks, and for the lunches and dinners
 const FEW_JARS = { early: [2, 3], mains: [6, 9] }, LONG = 5;
 
+const A_BIG_MEAL = 800, FILLING = ['pasta', 'rice', 'bread', 'oats', 'cheese', 'nuts', 'peanut butter', 'olive oil']; // kcal
+
 const levelLine = (type, level) => { const { menu, foods, tastes } = LEVELS[level], isEarly = type === 'Breakfast'; return `${type} is ${level}: ${menu}. ${foods.join(' to ')} foods and ${isEarly ? Math.floor(tastes[0] / 2) : tastes[0]} to ${tastes[1]} seasonings.`; };
 
 const SWAPPER = `You are an expert dietitian and a careful shopper. Someone's shopping is worked out with the cheapest product for every food. There's some money left, and you decide which foods are worth a better one.
@@ -179,11 +181,12 @@ function menuParts(repeats) {
 function menuPrompt({ types, days, formData, perMeal, ideas = ideasFor({ days, formData }), wishes = [], isElsewhere = false, now = new Date() }) {
   const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), levels = levelsIn(formData), limits = needsIn(formData), isEarly = types.some((type) => EARLY_MEALS.includes(type)), isSmall = costPriority === 'Extreme Budget';
   const { repeats } = menuSizeFor(costPriority, { variety: mealVariety, days, meals: mealsFor(parseInt(formData.eatingOccasions, 10)) }), { from, to } = budgetFor(costPriority, days), main = types.filter((type) => type !== 'Snack');
-  const basics = said(BASICS, costPriority, 'Best Value').filter((food) => !notAllowed(food, limits)), size = (type) => amounts(type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main);
+  const basics = said(BASICS, costPriority, 'Best Value').filter((food) => !notAllowed(food, limits)), sizeOf = (type) => (type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main), size = (type) => amounts(sizeOf(type));
   return payload(`${COOK}${isEarly ? EARLY : MAINS}${ANSWER}`, [
     `Write ${types.map((type) => countOf(type, repeats[type].ask)).join(' and ')} to choose from, your best ideas first. Each is another dish.`,
     ...types.map((type) => `One ${NAMES[type][0]}: about ${size(type)}.`),
     'The app sets the exact portions, so the balance matters more than the numbers.',
+    main.some((type) => sizeOf(type).calories >= A_BIG_MEAL) && `Those are big meals. They get there with foods that have a lot in them, such as ${FILLING.filter((food) => !notAllowed(food, limits)).join(', ')}, so each still fits on one plate: no more than 400g of potatoes, or 300g of vegetables.`,
     describeNeeds(limits),
     wishes.length > 0 && `They ask for: ${wishes.join('; ')}. Every one of those is a dish here, whatever the budget is, made the way people know and love it.`,
     cuisine && !isElsewhere && `What they said they feel like eating: "${cuisine}". The rest suits that too.`,

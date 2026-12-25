@@ -71,6 +71,14 @@ test('going over is explained, with the least extra that is needed', async () =>
   assert.match((await rowsOf(facts('Extreme Budget', { needed: 20 }, 1), 30)).over, /whole packs/);
   assert.match((await rowsOf(facts('Extreme Budget'), 130)).over, /cheaper products/);
 });
+test('over the budget it says what olive oil, salt and pepper are of that, since most kitchens have them', async () => {
+  const kitchen = { olive_oil: food('olive oil', 36, product(7, '250ml')), salt: food('salt', 12, product(2, '500g')), black_pepper: food('black pepper', 9, product(2.7, '50g')) }, budget = facts('Extreme Budget', {}, 3), { budgetRows } = await helpers;
+  const overOf = (results) => budgetRows({ budget, results, mealPlan: plan(3) }).find(({ id }) => id === 'over').note;
+  assert.match(overOf({ ...costing(45), ...kitchen }), /Olive oil, salt and black pepper are \$11\.70 of the total.*already at home/i);
+  assert.doesNotMatch(overOf({ ...costing(45) }), /olive oil/i);
+  assert.doesNotMatch(overOf({ ...costing(5), ...kitchen }), /already at home/i); // inside the range nobody needs to hear it
+  assert.match(overOf({ ...costing(45), olive_oil: kitchen.olive_oil }), /Olive oil is \$7\.00/);
+});
 test('it says what stayed because they asked for it, and what has no nutrition', async () => {
   assert.match((await rowsOf(facts('Extreme Budget', { asked: ['sirloin steak'] }), 130)).over, /You asked for sirloin steak, so that stayed in/);
   assert.doesNotMatch((await rowsOf(facts('Extreme Budget', { asked: ['sirloin steak'] }), 90)).over, /asked/);

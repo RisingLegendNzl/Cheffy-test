@@ -61,6 +61,13 @@ test('a long plan is asked for in more questions, a short one in two', () => {
   assert.deepEqual(parts(7, 'Low Repetition', 5), [['Breakfast'], ['Snack'], ['Lunch'], ['Dinner']]);
   assert.deepEqual(parts(3, 'High Repetition', 3), [['Breakfast'], ['Lunch', 'Dinner']]);
 });
+test('big meals get there with filling foods they can have, and still fit on a plate', () => {
+  const big = { main: { calories: 950, protein: 45, fat: 27, carbs: 134 }, snack: { calories: 540, protein: 25, fat: 15, carbs: 76 } }, ask = (more, perMeal = big) => menuPrompt({ types: ['Lunch', 'Dinner'], days: 3, formData: { ...form, ...more }, perMeal }).contents[0].parts[0].text;
+  assert.match(ask({}), /big meals.*pasta.*cheese.*one plate/i);
+  const careful = ask({ diet: 'vegan', allergies: ['gluten', 'treenut'] }).split('\n').find((line) => /big meals/i.test(line));
+  assert.doesNotMatch(careful, /cheese|pasta|bread|oats|nuts/); assert.match(careful, /rice/);
+  assert.doesNotMatch(ask({}, { main: { calories: 600, protein: 40, fat: 20, carbs: 65 }, snack: { calories: 250, protein: 10, fat: 8, carbs: 30 } }), /big meals/i);
+});
 test('the season is that of the shop', () => {
   assert.deepEqual(['2026-12-24', '2026-04-10', '2026-07-10', '2026-10-10'].map((day) => seasonOn(new Date(day))), ['December, summer', 'April, autumn', 'July, winter', 'October, spring']);
 });

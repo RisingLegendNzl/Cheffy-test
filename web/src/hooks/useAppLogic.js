@@ -9,6 +9,7 @@ import { withoutActions } from '../helpers/messages';
 import { STANDARD, formFrom, profileOf } from '../helpers/setupForm';
 import { needsOf } from '../helpers/needs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
+import { knownModel } from '../helpers/aiModels';
 import { withLabelRead, withNewNutrition } from '../helpers/nutrition';
 import { placesOf, putBack, swapMade, swapQuestion, withSwap } from '../helpers/swap';
 import { withPlan } from '../helpers/recentDishes';
@@ -188,7 +189,7 @@ const useAppLogic = ({
 
     // --- AI Model Selection (persisted to localStorage) ---
     const [selectedModel, setSelectedModel] = useState(
-      () => localStorage.getItem('cheffy_selected_model') || 'gpt-5.1'
+      () => knownModel(localStorage.getItem('cheffy_selected_model'))
     );
 
     const [toasts, setToasts] = useState([]);
@@ -532,7 +533,7 @@ const useAppLogic = ({
             setShowMacroDebugLog(data.showMacroDebugLog ?? false);
             setShowProductMatchTrace(data.showProductMatchTrace ?? false);
 
-            if (data.selectedModel) setSelectedModel(data.selectedModel);
+            if (data.selectedModel) setSelectedModel(knownModel(data.selectedModel));
 
             // Load measurement units from settings if available
             if (data.measurementUnits) {

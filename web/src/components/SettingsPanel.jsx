@@ -8,34 +8,7 @@ import { Sheet } from '../prep/Sheet';
 import ShopConnections from './ShopConnections';
 import { Button, useAction } from '../prep/Button';
 import { clearQuestion, isEditedHere } from '../services/localPlanCache';
-
-// --- AI Model definitions ---
-const AI_MODELS = [
-  {
-    value: 'gpt-5.1',
-    label: 'GPT-5.1',
-    badge: 'Recommended',
-    description: 'Best for full meal plan creativity and detailed recipes',
-  },
-  {
-    value: 'gpt-4.1',
-    label: 'GPT-4.1',
-    badge: null,
-    description: 'Good balance of speed and creativity',
-  },
-  {
-    value: 'gpt-4.1-mini',
-    label: 'GPT-4.1 Mini',
-    badge: null,
-    description: 'Faster generation with moderate detail',
-  },
-  {
-    value: 'o4-mini',
-    label: 'o4-mini',
-    badge: 'Reasoning',
-    description: 'Lightweight, quick responses for testing or small tasks',
-  },
-];
+import { AI_MODELS, USUAL_MODEL } from '../helpers/aiModels';
 
 const SettingsPanel = ({
   isOpen,
@@ -54,7 +27,7 @@ const SettingsPanel = ({
   showProductMatchTrace = false,
   onToggleProductMatchTrace = () => {},
   // AI Model
-  selectedModel = 'gpt-5.1',
+  selectedModel = USUAL_MODEL,
   onModelChange = () => {},
 }) => {
   const { theme, setTheme } = useTheme();

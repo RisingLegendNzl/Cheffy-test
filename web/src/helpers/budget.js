@@ -58,15 +58,21 @@ function headroomRow({ tier, from, to, headroom, needed }, total) {
   return { value: `${money(used)} of ${money(headroom)}`, note: more > 0.005 && total <= to ? `${why} It took ${money(more)} more than that, which is still inside your range.` : why };
 }
 
+/** What every plan has and most kitchens do too, when it's on the bill: "Olive oil, salt and black pepper are $11.70 of the total." */
+function staplesIn(results, { lines }) {
+  const bought = Object.entries(results || {}).filter(([key, { originalIngredient: name }]) => /\bolive oil$|^(?:table |sea )?salt$|^(?:ground )?black pepper$/i.test(name || '') && lines[key]?.cost > 0), cost = bought.reduce((sum, [key]) => sum + lines[key].cost, 0);
+  return bought.length > 0 ? ` ${capital(listed(bought.map(([, { originalIngredient }]) => originalIngredient)))} ${bought.length > 1 ? 'are' : 'is'} ${money(cost)} of the total and will last for months. If you have ${bought.length > 1 ? 'them' : 'it'}, put ${bought.length > 1 ? 'them' : 'it'} under "Already at home".` : '';
+}
+
 /** Why the shopping costs more than the budget goes up to, and what can be done about it. */
-function overRow({ to, needed, days, asked = [] }, { total, eaten }) {
+function overRow({ to, needed, days, asked = [] }, { total, eaten }, staples) {
   if (total <= to + 0.005) return { value: 'No', note: `There's ${money(to - total)} left in your range.` };
   const least = needed > to && `at least ${money(needed - to)} more than this tier goes up to, at today's prices.`;
   const why = days < WEEK ? `The store only sells whole packs, so a short plan pays for ${money(total - eaten)} of food that's left over.${least ? ` Your calories and macros take ${least}` : ''}`
     : least ? `Your calories and macros take ${least}`
     : 'Some foods took more packs than planned, or dearer products were chosen. Picking cheaper products in the list brings it down.';
   const kept = asked.length > 0 ? ` You asked for ${listed(asked)}, so ${asked.length > 1 ? 'those' : 'that'} stayed in whatever the budget.` : '';
-  return { value: `${money(total - to)} over`, note: `${why}${kept} Cheffy hasn't changed your tier or your targets. You can pay the extra, choose a higher tier, or lower your targets.` };
+  return { value: `${money(total - to)} over`, note: `${why}${kept}${staples} Cheffy hasn't changed your tier or your targets. You can pay the extra, choose a higher tier, or lower your targets.` };
 }
 
 /**
@@ -98,6 +104,6 @@ export function budgetRows({ budget, about, results, mealPlan }) {
     { id: 'daily', label: 'Food cost a day', value: money(eaten / days), note: `${money(total / days)} a day at the checkout` },
     { id: 'macros', label: 'Calories and macros', value: misses.length === 0 ? 'On target every day' : `Off target on ${misses.length === 1 ? '1 day' : `${misses.length} days`}`, note: misses.join('. ') || undefined },
     { id: 'changes', label: 'Compromises and swaps', value: count === 0 ? 'None' : String(count), note: changes.join(' ') || undefined },
-    { id: 'over', label: 'Over budget', ...overRow(budget, bill) },
+    { id: 'over', label: 'Over budget', ...overRow(budget, bill, staplesIn(results, bill)) },
   ];
 }
