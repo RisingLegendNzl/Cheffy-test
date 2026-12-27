@@ -5,7 +5,7 @@ require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { menuPrompt, menuParts, swapPrompt, seasonOn } = require('../utils/plan-prompts');
-const { CHOICES, menuSizeFor } = require('../utils/budget');
+const { CHOICES, menuSizeFor, adviceFor } = require('../utils/budget');
 const { buildLLMRequest } = require('../utils/llm-provider');
 const { needsIn, notAllowed } = require('../utils/food-needs');
 
@@ -54,6 +54,18 @@ test('on a small budget there are only so many jars, and none for a few grams', 
   const few = mains({ costPriority: 'Quality Focus' }, { days: 3 }).asked;
   assert.match(few, /only a few days.* no more than \d+ different seasonings and fresh herbs/i);
   assert.ok(Number(/no more than (\d+) different/i.exec(few)[1]) > Number(/no more than (\d+) different/i.exec(mains({}, { days: 3 }).asked)[1]));
+});
+test('when there\'s little money for this much food, the AI hears so and gets a plainer list, for the same dollars', () => {
+  const costPriority = 'Quality Focus', about = { days: 3, spend: adviceFor(costPriority, { days: 3, calories: 3600 }) }, { asked } = mains({ costPriority, focus: 'mix' }, about), usual = mains({ costPriority, focus: 'mix' }, { days: 3 }).asked;
+  assert.match(asked, /\$60 to \$77/);
+  assert.match(asked, /little money for this much food/i);
+  assert.match(asked, /balance of cost, quality/i);
+  assert.match(asked, /Nearly everything comes from that list/);
+  assert.match(asked, /oily fish[^;]*\(canned sardines/i); // not salmon fillets
+  assert.match(usual, /best food.*salmon fillets|salmon fillets[\s\S]*best food/);
+  assert.doesNotMatch(usual, /little money for this much food/i);
+  const jars = (text) => Number(/no more than (\d+) different/i.exec(text)[1]);
+  assert.ok(jars(asked) < jars(usual));
 });
 test('both questions have the same cheap foods to share, but for what they can\'t have', () => {
   const basics = (text) => /with these other meals too: (.*?)\./.exec(text)[1], needs = { diet: 'vegan' }, limits = needsIn(needs);
