@@ -52,6 +52,7 @@ test('low goes for the cheapest menu, and the others stay inside their range', (
   for (const [{ aim, top }, choice] of [[mid, 'Best Value'], [high, 'Quality Focus']]) { const { from, to } = budgetFor(choice); assert.ok(from <= aim && aim < top && top < to, choice); }
   assert.ok(low.aDish < mid.aDish && mid.aDish < high.aDish); // what a better dish is worth
   assert.ok(low.below > mid.below && mid.below > high.below); // and how much a dollar counts
+  assert.ok(low.off > 0 && low.off < mid.off && low.off < high.off); // with more to spend a day can come closer to its targets
 });
 test('a shorter plan spends its share', () => {
   const { aim, top } = menuSizeFor('Best Value', { variety: 'Balanced Variety', days: 3, meals: MEALS }), { from, to } = budgetFor('Best Value', 3);

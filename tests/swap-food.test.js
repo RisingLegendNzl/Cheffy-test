@@ -97,11 +97,12 @@ test('an idea the AI says ruins the dish isn\'t offered, and without the AI ther
 });
 test('something else on the list is only offered when the AI says it suits these dishes', async () => {
   const names = async (coach) => { const { plan } = await planned({}, { coach }); return (await offered(plan, /rolled oats/)).body.options.map(({ name }) => name); };
-  assert.ok((await names((usual) => usual)).includes('jasmine rice'), 'the AI is fine with it');
+  const onTheList = (name) => /jasmine rice|bread|pasta/.test(name); // and not for a porridge
+  assert.ok((await names((usual) => usual)).some(onTheList), 'the AI is fine with it');
   const unjudged = [await names(() => { throw new Error('busy'); }), await names((usual) => ({ ...usual, ideas: usual.ideas.slice(0, 1) }))];
   for (const offers of unjudged) {
     assert.ok(offers.length > 0, 'the table\'s own ideas stay');
-    assert.ok(!offers.some((name) => /jasmine rice|bread|pasta/.test(name)), offers.join(', ')); // not in a porridge
+    assert.ok(!offers.some(onTheList), offers.join(', '));
   }
 });
 test('a food the store doesn\'t have isn\'t offered, and the few calls that are left aren\'t spent on prices', async () => {

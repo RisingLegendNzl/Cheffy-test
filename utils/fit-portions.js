@@ -102,7 +102,8 @@ const ANYTHING = [20, 240, 1.4];
 const COOKED = /\b(?:cooked)\b/;
 
 // How far off a total can be before it matters as much as the next one, as a share of the target
-const DAY = { kcal: 0.012, p: 0.03, f: 0.06, c: 0.045 };
+const DAY = { kcal: 0.012, p: 0.02, f: 0.06, c: 0.045 };
+const STILL_MATTERS = { p: 4, f: 2, c: 2 }; // times that, and past it these foods just can't get there, so it doesn't pull any harder. Protein is what people go by, so that does for longer.
 const MEAL_KCAL = 0.10;
 const PROPORTIONS = 0.55, FOLLOWS = 40;
 const CLOSE = [0.6, 1.6], LOOSE = [0.4, 2.3]; // times what the dish has of a food: past that it's another dish. Loose is for a day that's far off without
@@ -232,7 +233,7 @@ function fitPortions({ meals, targets, mealCalories, macrosOf, gramsOf, mostOf =
       for (const kind of kinds) {
         if (kind === 'kcal') continue;
         const off = Math.abs(sumOn(d, kind) / goal[kind] - 1) / DAY[kind];
-        care[d][kind] = off > 2 ? 2 / off : 1;
+        care[d][kind] = off > STILL_MATTERS[kind] ? STILL_MATTERS[kind] / off : 1;
       }
     });
   }

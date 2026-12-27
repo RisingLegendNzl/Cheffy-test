@@ -35,10 +35,11 @@ function budgetFor(choice, days = WEEK) {
 //   top    where in the range it may get to with better products
 //   aDish  what a dish they'd like better is worth, in dollars
 //   below  what a dollar counts as long as the shop is under its aim, and over: past the end of the range
+//   off    how many dollars past the range a day is worth that would be well off its targets otherwise
 const SPENDING = {
-  'Extreme Budget': { aDish: 4, below: 1, over: 12 },
-  'Best Value': { aim: 0.35, top: 0.8, aDish: 9, below: 0.35, over: 12 },
-  'Quality Focus': { aim: 0.5, top: 0.95, aDish: 14, below: 0.12, over: 12 },
+  'Extreme Budget': { aDish: 4, below: 1, over: 12, off: 1.25 },
+  'Best Value': { aim: 0.35, top: 0.8, aDish: 9, below: 0.35, over: 12, off: 2.5 },
+  'Quality Focus': { aim: 0.5, top: 0.95, aDish: 14, below: 0.12, over: 12, off: 2.5 },
 };
 const VARIETIES = ['High Repetition', 'Balanced Variety', 'Low Repetition'];
 // For each of those: how many different ones there are in a week, and how many times one can be there
@@ -52,7 +53,7 @@ const MOST_KINDS = 9;
  * What a menu needs, for a budget, how much variety they like and how long it is.
  * @param {string} choice - The budget
  * @param {{ variety: string, days: number, meals: string[] }} plan - variety: as in the setup form. meals: of a day, from mealsFor()
- * @returns {{ aim: number, top: number, from: number, to: number, aDish: number, below: number, over: number, often: 0|1|2, repeats: object }}
+ * @returns {{ aim: number, top: number, from: number, to: number, aDish: number, below: number, over: number, off: number, often: 0|1|2, repeats: object }}
  *   aim and top: in dollars, or 0 for as little as possible and nothing better. often: 0 for who likes to repeat.
  *   repeats: for each kind of meal { kinds: how many different ones, most: times one can be there, ask: how many the AI writes }
  */

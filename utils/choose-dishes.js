@@ -26,10 +26,9 @@ const ALIKE = 0.5, NEXT_DAY = 0.08;    // another with the same main food or of 
 const GREENS = 0.5;                     // no vegetables, or no fruit
 const FOCUS = 10;                       // a day without what the focus of the menu asks for: that's what they chose it for
 const NOT_ASKED = 100, TWICE_A_DAY = 25; // what they asked for isn't there, and the same dish twice on a day
-const OFF = 1.25, HAS_TO = 15;           // a day that's 10% further off a target than the portions can put right is as bad as this many dollars over the budget, and 20% is
-                                        // four times that. When it's only about the money that many dollars, since the targets are all there is then.
+const HAS_TO = 15;                      // dollars for a day that's off its targets, when it's only about the money: then the targets are all there is. Otherwise see budget.off.
 // How far a day's dishes can be off by themselves, before the portions are set: [too little, too much]
-const ROOM = { p: [0.08, 0.3], f: [0.25, 0.2], c: [0.14, 0.15], kcal: [0.04, 0.06] };
+const ROOM = { p: [0.05, 0.3], f: [0.25, 0.2], c: [0.14, 0.15], kcal: [0.04, 0.06] };
 const VEG = 250, FRUIT = 150;           // grams a day at least, on any budget
 const A_PLATE = { Snack: 400 }, A_FULL_PLATE = 850, TOO_MUCH = 3, A_MOUNTAIN = [0.25, 12], SWELLS = 2.4; // grams once it's cooked: past that it's a mountain. Rice and pasta take up water, and oats have their milk.
 const [LEAST, MOST] = [0.4, 2.4];       // times what the dish is written for
@@ -68,8 +67,9 @@ function sized(parts, foods, kcal) {
  *   cost for what's at home. per: the kcal, p, f and c of a gram
  * @param {{ calories, protein, fat, carbs }} ask.targets - A day's
  * @param {(type: string) => number} ask.kcalFor - What a meal comes to
- * @param {{ aim: number, to: number, aDish: number, below: number, over: number }} ask.budget - In dollars. below: what a dollar counts under the
- *   aim, and over: past the end of the range
+ * @param {{ aim: number, to: number, aDish: number, below: number, over: number, off: number }} ask.budget - In dollars. below: what a dollar counts
+ *   under the aim, and over: past the end of the range. off: how many dollars past it a day is worth that would be 10% further off a target than
+ *   the portions can put right. 20% is worth four times that.
  * @param {number} [ask.often] - 0 for who likes to repeat, 1 for now and then, 2 for hardly ever
  * @param {{ [type: string]: { most: number, kinds: number } }} ask.repeats - How many times a dish can be there, and how many different ones there should be
  * @param {number} [ask.wishes] - How many they have
@@ -106,7 +106,7 @@ function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 
   // ── What a menu comes to ──
   const goals = [targets.calories, targets.protein, targets.fat, targets.carbs], room = [ROOM.kcal, ROOM.p, ROOM.f, ROOM.c], isTaste = !isCheapest, isAsked = !isCheapest || keepsWishes;
   const priceOf = (cost) => (isCheapest ? cost : budget.below * Math.min(cost, budget.aim) + clamp(cost - budget.aim, 0, Math.max(0, budget.to - budget.aim)) + budget.over * Math.max(0, cost - Math.max(budget.to, budget.aim)));
-  const offCosts = isCheapest ? HAS_TO : OFF * budget.over, costAt = (k, amount) => costOf(steps[k], Math.max(amount > 1e-6 ? amount : 0, least[k])); // what's left after rounding isn't a pack
+  const offCosts = isCheapest ? HAS_TO : budget.off * budget.over, costAt = (k, amount) => costOf(steps[k], Math.max(amount > 1e-6 ? amount : 0, least[k])); // what's left after rounding isn't a pack
   let menu, sums, costs, bill, totals, offs, groupDays, daysWith, met, times, kinds, kindsIn, veg, fruit, score;
   /** How far a day is off its targets, past what the portions can put right. more: another meal in it */
   const offOf = (d, more) => {

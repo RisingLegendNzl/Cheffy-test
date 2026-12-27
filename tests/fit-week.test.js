@@ -112,13 +112,37 @@ test('a handful of leaves that hardly makes a difference isn\'t added', () => {
   }
 });
 
+test('beans and cheese give as much protein as they can, before the carbs are exact', () => {
+  const PANTRY = new Map([...facts, ['beans', { source: 'table', per: 'g', state: 'as_sold', density: 1, kcal: 113, protein: 6.5, fat: 1.5, carbs: 16 }], ['cheddar', { source: 'table', per: 'g', state: 'as_sold', density: 1, kcal: 405, protein: 25, fat: 34, carbs: 0.5 }]]);
+  const foods = new Map([['beans', 'protein'], ['cheddar', 'dairy'], ['rice', 'carbs'], ['broccoli', 'veg'], ['olive oil', 'fat']].map(([key, role]) => [key, { key, role, unit: 'g', there: 5000, steps: [{ upTo: 5000, cost: 1 }] }]));
+  const beans = { dayNumber: 1, chosen: [
+    { type: 'Breakfast', name: 'Beans and rice', items: [item('beans', 200), item('rice', 50), item('cheddar', 30)] },
+    { type: 'Lunch', name: 'Bean bowl', items: [item('beans', 150), item('rice', 80), item('broccoli', 150), item('cheddar', 25), item('olive oil', 5)] },
+    { type: 'Dinner', name: 'Bean bake', items: [item('beans', 200), item('rice', 70), item('cheddar', 40), item('broccoli', 150)] },
+  ] };
+  const [{ totals }] = fitWeek({ days: [beans], facts: PANTRY, targets, perMeal, foods, log: () => {} });
+  assert.ok(totals.protein > 0.86 * targets.protein, `${totals.protein.toFixed(0)}g of ${targets.protein}g protein`);
+  near(totals.calories, targets.calories, 0.03, 'kcal'); near(totals.fat, targets.fat, 0.12, 'fat'); near(totals.carbs, targets.carbs, 0.09, 'carbs');
+});
+
 // ── One recipe for one dish ──
-test('a dish on two days has the same amounts on both, and the days are still on their targets', () => {
-  const one = day(1), other = day(2), dished = ({ dayNumber, chosen }) => ({ dayNumber, chosen: chosen.map((meal) => ({ ...meal, dish: meal.name })) });
+const dished = ({ dayNumber, chosen }) => ({ dayNumber, chosen: chosen.map((meal) => ({ ...meal, dish: meal.name })) }), amounts = (plan, name) => plan.meals.find((meal) => meal.name === name).items.map(({ key, qty_value }) => `${key} ${qty_value}`);
+/** Not further off than a day may be for a dish that's the same every time. */
+const closeEnough = (plans) => plans.forEach(({ dayNumber, totals }) => Object.entries({ calories: 0.03, protein: 0.09, fat: 0.17, carbs: 0.13 }).forEach(([kind, room]) => near(totals[kind], targets[kind], room, `day ${dayNumber} ${kind}`)));
+test('a dish on two days has the same amounts on both, and the days are still close to their targets', () => {
+  const one = day(1), other = day(2);
   other.chosen[2] = { type: 'Dinner', name: 'Chicken salad', items: [item('chicken', 180), item('rice', 60), item('broccoli', 200), item('olive oil', 10)] };
-  const plans = fit([dished(one), dished(other)]), amounts = (plan, name) => plan.meals.find((meal) => meal.name === name).items.map(({ key, qty_value }) => `${key} ${qty_value}`);
+  const plans = fit([dished(one), dished(other)]);
   for (const name of ['Oats', 'Rice bowl']) assert.deepEqual(amounts(plans[0], name), amounts(plans[1], name));
-  onTarget(plans);
+  closeEnough(plans);
+});
+test('when a day needs other amounts one dish takes care of that, and the other stays the same', () => {
+  const dinners = { rice: [item('rice', 150), item('broccoli', 100)], chicken: [item('chicken', 60), item('rice', 60), item('broccoli', 100)], nuts: [item('chicken', 120), item('rice', 60), item('peanut butter', 45), item('broccoli', 100)] };
+  for (const [first, second] of [['rice', 'nuts'], ['nuts', 'rice'], ['rice', 'chicken'], ['chicken', 'nuts']]) {
+    const plans = fit([first, second].map((name, d) => { const one = day(d + 1); one.chosen[2] = { type: 'Dinner', name: `${name} dinner`, items: dinners[name] }; return dished(one); }));
+    assert.ok(['Oats', 'Rice bowl'].some((name) => amounts(plans[0], name).join() === amounts(plans[1], name).join()), `${first} and ${second}: ${amounts(plans[0], 'Rice bowl')} and ${amounts(plans[1], 'Rice bowl')}`);
+    closeEnough(plans);
+  }
 });
 test('what\'s added to a meal is said to be next to it when it isn\'t part of the dish', () => {
   const thin = { dayNumber: 1, chosen: [{ type: 'Breakfast', name: 'Eggs on Toast', items: [item('eggs', 100), item('bread', 40)] }, { type: 'Lunch', name: 'Rice bowl', items: [item('rice', 40), item('chicken', 150), item('olive oil', 10)] }, { type: 'Dinner', name: 'Chicken', items: [item('chicken', 130), item('rice', 40), item('broccoli', 150)] }] };

@@ -25,7 +25,7 @@ const DISHES = [
 ];
 const slotsFor = (days, types = ['Breakfast', 'Lunch', 'Dinner', 'Snack']) => Array.from({ length: days }, (_, d) => types.map((type) => ({ day: d + 1, type }))).flat();
 const repeats = (most, kinds) => Object.fromEntries(['Breakfast', 'Lunch', 'Dinner', 'Snack'].map((type) => [type, { most, kinds }]));
-const LOW = { aim: 0, to: 40, aDish: 4, below: 1, over: 1.6 }, HIGH = { aim: 90, to: 110, aDish: 14, below: 0.1, over: 2.5 };
+const LOW = { aim: 0, to: 40, aDish: 4, below: 1, over: 1.6, off: 1.25 }, HIGH = { aim: 90, to: 110, aDish: 14, below: 0.1, over: 2.5, off: 2.5 };
 const choose = (more = {}) => chooseDishes({ slots: slotsFor(3), dishes: DISHES, foods: FOODS, targets: { calories: 2200, protein: 110, fat: 65, carbs: 290 }, kcalFor: (type) => (type === 'Snack' ? 350 : 616), budget: LOW, often: 0, repeats: repeats(2, 2), ...more });
 const names = ({ menu }) => menu.map(({ id }) => id);
 
@@ -89,11 +89,16 @@ test('something that\'s only worth its pack when two days have it is found too',
   const { menu } = choose({ dishes: [...DISHES, ...green], foods, focus: { greens: 2 } });
   assert.ok(menu.filter(({ focus }) => focus).length >= 2, menu.map(({ id }) => id).join(', '));
 });
+test('days short of protein get dishes with more of it, and that counts for more the more their targets are worth', () => {
+  const targets = { calories: 2200, protein: 150, fat: 65, carbs: 245 };
+  const proteinOf = (off) => { const { menu, amounts } = choose({ targets, budget: { ...HIGH, off } }); assert.equal(menu.length, 12); return [...amounts].reduce((sum, [key, grams]) => sum + (grams * FOODS.get(key).per.p), 0) / 3; };
+  assert.ok(proteinOf(2.5) > proteinOf(0) + 5, `${proteinOf(2.5).toFixed(0)}g a day, and ${proteinOf(0).toFixed(0)}g when targets don't count`);
+});
 test('no other start gets to a much better menu than the one that\'s chosen', () => {
   let seed = 7;
   const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }, some = (list) => list[Math.floor(random() * list.length)];
   const many = Array.from({ length: 5 }, (_, n) => DISHES.map((one) => ({ ...one, id: `${one.id} ${n}`, place: n, parts: one.parts.filter((_, i) => i === 0 || random() < 0.85).map((part) => ({ ...part, grams: part.each ? part.grams : part.grams * (0.7 + 0.6 * random()) })) }))).flat();
-  for (const [days, budget] of [[3, LOW], [7, { aim: 70, to: 90, aDish: 9, below: 0.3, over: 4 }]]) {
+  for (const [days, budget] of [[3, LOW], [7, { aim: 70, to: 90, aDish: 9, below: 0.3, over: 4, off: 2.5 }]]) {
     const ask = { slots: slotsFor(days), dishes: many, budget, often: 1, repeats: repeats(2, days) }, { score } = choose(ask);
     const others = Array.from({ length: 10 }, () => choose({ ...ask, from: ask.slots.map(({ type }) => some(many.filter((one) => one.type === type)).id) }).score);
     assert.ok(score <= Math.min(...others) * 1.05, `${days} days: ${score.toFixed(2)}, and ${Math.min(...others).toFixed(2)} from another start`);
