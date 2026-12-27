@@ -82,17 +82,19 @@ test('while the AI thinks, the shop is asked for what nearly every menu takes', 
   assert.match(await early({ focus: 'own', focusParts: ['omega3'], costPriority: 'Extreme Budget' }), /sardines/);
 });
 test('the shop is asked for everything in one go, and only for a jar or two after the choice', async () => {
-  const goes = []; // the foods asked for after the shop had nothing to do for a while
-  let going = 0, idleSince = 0;
+  const goes = []; // the foods asked for after the shop had nothing to do for a while. Time in which the server is computing doesn't count.
+  let going = 0, idleSince = 0, ticks = 0;
+  const clock = setInterval(() => { ticks += 1; }, 5);
   const slowly = (shopSays) => async (url, config) => {
     if (!config.params?.query) return shopSays(url, config);
-    if (going === 0 && Date.now() - idleSince > 25) goes.push([]);
+    if (goes.length === 0 || (going === 0 && ticks - idleSince > 4)) goes.push([]);
     goes.at(-1).push(config.params.query); going += 1;
     await new Promise((resolve) => { setTimeout(resolve, 12); });
-    going -= 1; idleSince = Date.now();
+    going -= 1; idleSince = ticks;
     return shopSays(url, config);
   };
   const { names } = await plan({ costPriority: 'Extreme Budget', days: '3', eatingOccasions: '3', mealVariety: 'High Repetition', cuisine: 'plenty of spices' }, {}, slowly);
+  clearInterval(clock);
   assert.equal(names.length, 9);
   assert.ok(goes.length <= 3 && goes.slice(1).flat().length <= 4, JSON.stringify(goes)); // a third time when a jar isn't there
 });
@@ -166,6 +168,16 @@ test('the focus of a menu is in it, also when the AI forgot it', async () => {
   assert.ok(foodNames.some((name) => /spinach|celery|beetroot|lettuce/.test(name)), foodNames.join(', '));
   const colour = foods.filter(({ name }) => /berries|orange/.test(name)).map(({ key }) => key);
   assert.ok(menu.some((day) => day.some(({ parts }) => parts.some(({ key }) => colour.includes(key)))), foodNames.join(', '));
+});
+test('what the focus asks for doesn\'t have to be the dear one: with salmon over the budget, the house has a dish with sardines', async () => {
+  // On 27 December 2026 the AI only had salmon for the oily fish, and three days for a budget of $77 came to $120
+  const fish = { extra: [['Coles Sardines In Olive Oil', '110g', 1.5, [220, 20, 15, 0]], ['Coles Spaghetti', '500g', 0.9, [355, 12, 2, 71]], ['Coles Navel Oranges', '1kg', 3.5, [42, 1, 0.1, 8]]] }, isFish = (name) => /salmon|sardines/.test(name);
+  const tight = await plan({ focus: 'mix', days: '3' }, fish), rich = await plan({ focus: 'mix', days: '7', costPriority: 'Quality Focus' }, fish);
+  assert.deepEqual(tight.foodNames.filter(isFish), ['canned sardines'], tight.said.filter((text) => /house offers|The menu/.test(text)).join('\n'));
+  assert.ok(rich.foodNames.includes('salmon fillets'), rich.foodNames.join(', ')); // there's room for it
+  // And a menu that fits the budget without any fish isn't what they chose the focus for
+  const fits = await plan({ focus: 'circulation', days: '3', costPriority: 'Quality Focus' }, fish), { to } = menuSizeFor('Quality Focus', { variety: FORM.mealVariety, days: 3, meals: mealsFor(4) });
+  assert.ok(fits.foodNames.some(isFish) && fits.cost <= 1.1 * to, `$${fits.cost}: ${fits.foodNames.join(', ')}`);
 });
 test('what they had lately isn\'t back so soon', async () => {
   const formData = { ...FORM }, limits = needsIn(formData), first = await plan(), recent = [...new Set(first.names)].slice(0, 6);

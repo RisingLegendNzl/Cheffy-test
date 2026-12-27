@@ -67,6 +67,15 @@ test('two that are hardly different count as the same one', () => {
   assert.ok(menu.filter(({ kin }) => kin === 'fried rice').length <= 2);
   for (let d = 0; d < 3; d += 1) assert.ok(menu.slice(d * 4, d * 4 + 4).filter(({ kin }) => kin === 'fried rice').length <= 1);
 });
+test('two pasta dishes on one day are dull, so another lunch may cost a few dollars more, but not a fortune', () => {
+  // A day of 27 December 2026 had sardine spaghetti for lunch and spaghetti bolognese for dinner
+  const foods = new Map([...FOODS, ['pasta', { steps: pack(500, 1), per: per(355, 12, 2, 71), role: 'carbs' }], ['mince', { steps: pack(500, 7), per: per(160, 21, 8, 0), role: 'protein' }], ['dear beans', { steps: pack(250, 12), per: per(105, 6.6, 0.6, 14), role: 'protein' }]]);
+  const day = (stew) => names(choose({ foods, slots: slotsFor(1, ['Lunch', 'Dinner']), repeats: { Lunch: { most: 1, kinds: 1 }, Dinner: { most: 1, kinds: 1 } }, targets: { calories: 1232, protein: 60, fat: 30, carbs: 170 }, dishes: [
+    dish('Lunch', 'bean pasta', { pasta: 90, beans: 150, veg: 100, oil: 8 }, { main: 'beans', form: 'pasta' }), dish('Lunch', 'bean stew', stew, { place: 1, main: 'beans', form: 'stew' }), dish('Dinner', 'beef pasta', { pasta: 90, mince: 120, veg: 150, oil: 8 }, { main: 'mince', form: 'pasta', meets: [0] }), // they asked for this one
+  ], wishes: 1 })).sort();
+  assert.deepEqual(day({ beans: 200, bread: 76, veg: 150, oil: 8 }), ['bean stew', 'beef pasta']);
+  assert.deepEqual(day({ 'dear beans': 200, bread: 76, veg: 150, oil: 8 }), ['bean pasta', 'beef pasta']);
+});
 test('a dish isn\'t there more often than they\'d like just because the others are dearer', () => {
   const jar = ({ id }) => `jar for ${id}`, others = DISHES.filter(({ type }) => type !== 'Snack').map((one) => ({ ...one, parts: [...one.parts, { key: jar(one), grams: 4 }] }));
   const cheap = [dish('Lunch', 'lentils', { beans: 220, rice: 90, oil: 8 }, { main: 'beans', form: 'plate' }), dish('Breakfast', 'plain eggs', { eggs: 100, bread: 76, oil: 5 }), ...others];

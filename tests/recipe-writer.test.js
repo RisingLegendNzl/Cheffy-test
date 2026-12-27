@@ -42,6 +42,11 @@ test('salt and pepper that the steps forgot are put in, without asking again', a
   assert.match(meals[0].instructions.join(' '), /salt and black pepper/);
   assert.match(meals[0].instructions.at(-1), /Serve the eggs on the toast\.$/); // before it's served
 });
+test('nobody\'s told to wash their hands after toast', async () => {
+  const { asked, meals } = await write([TOAST({ name: 'Garlic Toast', items: [item('wholemeal bread', 2, 'slice'), item('garlic', 5), item('olive oil', 5, 'ml')] })], () => ({ ...GOOD, description: 'Crisp and garlicky.', instructions: ['Grate the garlic and stir it into the olive oil. Wash your hands, knife and board after handling the raw garlic.', 'Toast the wholemeal bread for 3 minutes, and brush it with the oil.'] }));
+  assert.equal(asked.length, 1);
+  assert.equal(meals[0].instructions[0], 'Grate the garlic and stir it into the olive oil.');
+});
 test('what\'s next to the dish is said to be that', () => {
   const [{ parts: [{ text }] }] = recipePrompt(TOAST({ items: [...TOAST().items, item('bananas', 1, 'banana', { aside: true })] })).contents;
   assert.match(text, /1 banana, on the side/);

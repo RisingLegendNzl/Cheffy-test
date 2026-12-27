@@ -158,7 +158,9 @@ const BREADS = [
 const FLAVOURS = 'vanilla, strawberry, blueberry, raspberry, mango, passionfruit, honey, peach, berry, banana, caramel, coconut, lemon, lime, cherry, apple, muesli, granola, coffee, choc, chocolate, maple';
 const MILK_NOT = words(`almond, oat, soy, soya, coconut, rice, macadamia, cashew, hemp, ${FLAVOURS}, flavoured, iced, condensed, evaporated, powder, powdered, buttermilk, kefir, shake, thickshake, drink, malt, malted, bottles, lollies, breast, toddler, infant, formula, bar, bath, goat, chai, up & go, custard, frother, thistle, crackers, bread, roll, biscuit`);
 const POTATO_NOT = 'wedge, gems, mash, mashed, starch, flour, scallop, croquette, smiles, fries, loaded, minis, rosti, rosemary, garlic, cooked, sliced, whole, creamy, topped, masher, peeler';
-const SEED_NOT = 'oil, bread, crackers, pudding, yates, garden, bird, muesli, soup, pie, halva, loaf';
+// Loaves are named after what's on them: "Helga's Pumpkin Seed & Grain"
+const SEED_NOT = 'oil, bread, crackers, pudding, yates, garden, bird, muesli, soup, pie, halva, loaf, grain, roll, panini, bun, wrap, toast, helga, abbott, burgen, vogel, tip top, bakery, butternut, kent';
+const NOT_COUSCOUS = 'moroccan, roasted, lemon, garlic, chicken, baby, vegetable, tagine, harissa, salad, tabouli, chickpea, pouch';
 const PROTEIN_NOT = 'bar, shake, cookie, ball, water, crisps, chips, yoghurt, pudding, bites, wafer, bread, drink, ready to drink, oat, noodles, muesli, cereal, pancake, snack, brownie, custard';
 
 /**
@@ -227,6 +229,7 @@ const FOODS = [
   { is: 'tuna(?: chunks?| slices?| flakes)?(?: in .*)?', find: ['tuna in springwater'], need: ['tuna'], not: 'mayo, mornay, bean, rice, kit, chilli, tomato, onion, lemon, curry, corn, mayonnaise, pepper, smoked, frozen', own: 'oil, springwater, olive', kind: 'pantry' },
   { is: '(?:(cooked|raw|tiger|king|banana) )*prawns?(?: (?:meat|tails?|cutlets?))?', find: (m, name) => [/cooked/.test(name) ? 'cooked prawns' : 'raw prawns', 'prawns'], need: ['prawn'], not: 'garlic, crackers, chilli, cutlets, satay, gyoza, hargow, spring', own: 'cooked', kind: 'seafood' },
   { is: '(?:white )?fish(?: fillets?)?', find: ['white fish fillets', 'basa fillets'], need: [['fish', 'basa', 'hoki', 'ling', 'barramundi', 'snapper', 'cod', 'dory', 'flathead', 'whiting']], not: 'chilli, lemon, garlic', kind: 'seafood' },
+  { is: 'canned (sardines?|mackerel|herrings?|anchov(?:y|ies))(?: in .*)?', find: (m) => [m[1]], need: (m) => [m[1]], not: `${PET}, jelly, sauce, paste, pate, curry, chilli, fresh, pizza, salad`, own: 'oil, olive, springwater, smoked, brisling, king, oscar', kind: 'pantry' },
   { is: '(?:rainbow |atlantic |blue |(?:new zealand )?green[- ]?(?:lipped |shell(?:ed)? ))?(barramundi|snapper|basa|hoki|cod|ling|flathead|whiting|trout|mackerel|sardines?|kingfish|tarakihi|tilapia|haddock|trevally|perch|halibut|sole|swordfish|gurnard|bream|mullet|sea ?bass|john dory|monkfish|herrings?|eel|mussels?|squid|calamari|scallops?|oysters?|octopus|anchov(?:y|ies)|crab|lobster|clams?)(?: (?:fillets?|meat|steaks?|rings|tubes?|in .*))?', find: (m, name) => [name, m[1]], need: (m) => [m[1]], own: 'oil, cooked', kind: 'seafood' },
 
   // ── Fruit and veg ──
@@ -270,7 +273,9 @@ const FOODS = [
   { is: '(?:(brown|basmati|jasmine|arborio|sushi|wild|black|red|white|long grain|medium grain) )*rice', find: (m, name) => [`${RICES.exec(name)?.[0] || 'long grain'} rice`, 'white rice'], need: (m, name) => ['rice', ...(name.match(RICES_G) || [])], not: (m, name) => `noodles, sushi, seaweed, thins, stick, cauliflower, vegetable, bean, risotto, thai, mexican, saffron, quinoa, express, sachet, family size, bowl, cooker${RICES.test(name) ? '' : ', brown, wild, black, red'}`, kind: 'grain' },
   { is: '(?:(egg|rice|udon|soba|hokkien|singapore|ramen) )?(?:(vermicelli)(?: noodles?)?|noodles?)', find: (m, name) => [/^noodle/.test(name) ? 'hokkien noodles' : name], need: (m) => [m[2] || ['noodle', 'vermicelli'], ...(m[1] ? [m[1]] : [])], not: (m) => `soup, flavour, flavoured, prawn, tom yum, sesame, laksa, kids, pad thai, stir fry kit${m[1] || m[2] ? '' : ', instant, cup, bowl, goreng'}`, own: 'hokkien, ready', kind: 'grain' }, // hokkien ones say "Ready To Eat"
   { is: `(?:(pulse|chickpea|lentil|egg|fresh|brown rice) )?(${PASTA.join('|')})(?: pasta)?`, find: (m, name) => [`${/meal|grain/.test(name) ? 'wholemeal ' : /gluten free/.test(name) ? 'gluten free ' : /pulse|chickpea|lentil/.test(m[1]) ? 'pulse ' : /protein/.test(name) ? 'protein ' : ''}${m[2]}`, ...(m[2] === 'pasta' ? ['penne pasta'] : [])], need: (m, name) => [m[2] === 'pasta' ? PASTA : m[2], ...(/meal|grain/.test(name) ? [['wholemeal', 'wholegrain']] : [])], not: (m, name) => `carbonara, bolognese, alfredo, napoletana, ravioli, tortellini, agnolotti, creamy, hoops, tomato, cooker, maker, server, bacon, pesto, meatball, prawn, garlic, tacos, mac, basil, vegetable, lamb, salmon${/gluten free/.test(name) ? '' : ', gluten free'}`, kind: 'grain' },
-  { is: '(?:pearl )?cous ?cous', find: ['couscous', 'cous cous'], need: [['couscous', 'cous cous']], not: 'moroccan, roasted, lemon, garlic, chicken', kind: 'grain' },
+  // The pearls are pasta: they boil for ten minutes, and ordinary couscous only soaks
+  { is: '(?:pearl|israeli|giant) cous ?cous', find: ['pearl couscous'], need: ['couscous', ['pearl', 'israeli', 'giant', 'moghrabiyeh', 'moghrabieh']], not: NOT_COUSCOUS, kind: 'grain' },
+  { is: 'cous ?cous', find: ['cous cous', 'couscous'], need: ['couscous'], not: `${NOT_COUSCOUS}, pearl, israeli, giant, moghrabiyeh, moghrabieh, fregola`, kind: 'grain' },
   { is: '(?:pearl |white |tri[- ]?colou?r |red |black )*(quinoa|bulgur|buckwheat|barley|freekeh|polenta|farro|millet)', need: (m) => [m[1]], not: 'muesli, flakes, brown rice, burger, patties, porridge, falafel, puffed, water, sugar', kind: 'grain' },
   { is: 'weet[- ]?bix|weetabix|wheat biscuits?', find: ['weet-bix'], need: [['weet-bix', 'weetbix', 'weet bix', 'wheat biscuit']], not: 'bites, go, blends, honey', own: 'biscuit', kind: 'grain' },
   { is: '(muesli|granola|bran flakes|corn ?flakes)', need: (m) => [/corn/.test(m[1]) ? ['corn flakes', 'cornflakes'] : m[1]], own: 'bran, cream', kind: 'grain' },
@@ -279,7 +284,7 @@ const FOODS = [
   { is: '(?:panko |japanese )?(?:bread ?crumbs?|panko)', find: ['panko breadcrumbs', 'breadcrumbs'], need: [['breadcrumbs', 'bread crumbs', 'panko', 'crumbs']], not: 'fish, prawn', own: 'bread', kind: 'grain' },
 
   // ── Beans and lentils ──
-  { is: 'chick ?peas?', find: ['chickpeas'], need: [['chickpea', 'chick pea']], not: 'flour, curry, hummus, roasted, falafel, puffs, tuna, sweet potato, snack, moroccan, pasta', kind: 'pantry' },
+  { is: 'chick ?peas?', find: ['chickpeas'], need: [['chickpea', 'chick pea']], not: 'flour, curry, hummus, roasted, falafel, puffs, tuna, sweet potato, snack, moroccan, pasta, grain, tagine, couscous, nut, vegetable, mix', kind: 'pantry' },
   { is: '(?:(red|brown|green|french|black|puy) )*lentils?', find: (m, name) => [/red/.test(name) ? 'red lentils' : 'lentils'], need: ['lentil'], not: 'curry, dal, dahl, pasta, bolognese, patties, rice, tuna, quinoa, burger, puffs, pie', kind: 'pantry' },
   { is: '(?:red )?(black|kidney|cannellini|butter|pinto|borlotti|broad|white|navy|baked) beans?', find: (m) => [`${m[1]} beans`], need: (m) => [m[1], 'bean'], not: 'stir, patties, burger, spaghetti, coffee, jelly, ham, mexican, sausages', own: (m) => (m[1] === 'baked' ? 'canned, tomato, sauce' : 'canned'), kind: 'pantry' },
   { is: '(?:(?:three|four|3|4|five) )?(?:mixed beans?|bean mix)', find: ['four bean mix'], need: ['bean', ['mix', 'mixed']], not: 'chilli, mexican, coffee, soup', kind: 'pantry' },
@@ -291,7 +296,7 @@ const FOODS = [
   { is: '(peanut|almond|cashew|nut) butter', find: (m, name) => [`${/smooth|crunchy/.exec(name)?.[0] || ''} ${m[1]} butter`.trim()], need: (m) => [m[1], 'butter'], not: 'cup, chocolate, choc, cookie, ice, bar, puffs, pretzel, powder, powdered, ball, biscuit, popcorn, dog, cereal, jelly, protein, shake, honey, oil, hazelnut, salted caramel, bites, granola, flavoured', kind: 'pantry' },
   { is: '(almond|coconut) (?:meal|flour)', find: (m) => [m[1] === 'almond' ? 'almond meal' : 'coconut flour'], need: (m) => [m[1], ['meal', 'flour']], own: 'meal, flour', kind: 'pantry' },
   { is: '(almond|walnut|cashew|peanut|pistachio|pecan|macadamia|hazelnut|brazil|pine|mixed)s?(?: (?:nuts?|kernels?|halves|pieces))?', find: (m, name) => [`${/roasted/.test(name) ? 'roasted ' : /sliced|flaked/.test(name) ? 'flaked ' : ''}${/brazil|pine|mixed/.test(m[1]) ? `${m[1]} nuts` : `${m[1]}s`}`], need: (m) => (/brazil|pine|mixed/.test(m[1]) ? [m[1], 'nut'] : [m[1]]), not: 'honey, tamari, bbq, smoked, flavoured, chilli, wasabi, salt & vinegar, caramel, pods, sauce, fruit, seaweed, satay', kind: 'nut' },
-  { is: '(chia|hemp|flax|pumpkin|sunflower|sesame|poppy)[- ]?seeds?', find: (m) => [m[1] === 'flax' ? 'linseed' : `${m[1]} seeds`], need: (m) => [m[1] === 'flax' ? ['flax', 'flaxseed', 'linseed'] : m[1] === 'pumpkin' ? ['pumpkin', 'pepita'] : m[1], ...(m[1] === 'flax' || m[1] === 'chia' || m[1] === 'pumpkin' ? [] : ['seed'])], not: SEED_NOT, kind: 'nut' },
+  { is: '(chia|hemp|flax|pumpkin|sunflower|sesame|poppy)[- ]?seeds?', find: (m) => [m[1] === 'flax' ? 'linseed' : `${m[1]} seeds`], need: (m) => [m[1] === 'flax' ? ['flax', 'flaxseed', 'linseed'] : m[1] === 'pumpkin' ? 'pumpkin seed' : m[1], ...(m[1] === 'flax' || m[1] === 'chia' || m[1] === 'pumpkin' ? [] : ['seed'])], not: SEED_NOT, kind: 'nut' },
   { is: '(linseeds?|pepitas|psyllium(?: husk)?|lsa)', need: (m) => [/linseed/.test(m[1]) ? ['linseed', 'flaxseed'] : /pepita/.test(m[1]) ? ['pepita', 'pumpkin'] : m[1].split(' ')[0]], not: SEED_NOT, kind: 'nut' },
   { is: '(?:vanilla |chocolate )?(?:whey(?: protein)?(?: isolate| concentrate)?(?: powder)?|wp[ic])', find: ['whey protein'], need: [['whey', 'wpi', 'wpc'], 'protein'], not: PROTEIN_NOT, own: 'vanilla, chocolate', kind: 'health' },
   { is: '(?:(plant|pea|soy|casein|collagen|vanilla|chocolate) )*(?:protein powder|collagen powder|protein isolate)', find: (m, name) => [/plant|vegan|pea|soy/.test(name) ? 'plant protein powder' : /casein/.test(name) ? 'casein protein' : /collagen/.test(name) ? 'collagen powder' : 'protein powder'], need: (m, name) => (/collagen/.test(name) ? ['collagen'] : ['protein', ['powder', 'whey', 'isolate', 'blend', 'wpi'], ...(/plant|vegan|pea|soy/.test(name) ? [['plant', 'vegan', 'pea', 'soy']] : [])]), not: PROTEIN_NOT, own: 'vanilla, chocolate', kind: 'health' },
@@ -305,7 +310,7 @@ const FOODS = [
   { is: '(?:pure )?maple syrup', find: (m, name) => [/sugar free/.test(name) ? 'sugar free maple syrup' : 'maple syrup'], need: ['maple', 'syrup'], not: 'bacon, porridge, pancake, oat, sausage, biscuit, granola', kind: 'pantry' },
   { is: '(?:(brown|white|caster|raw|icing|coconut) )?sugar', find: (m) => [`${m[1] || 'white'} sugar`], need: (m) => ['sugar', ...(m[1] ? [m[1]] : [])], not: 'free, no, no added, less, low, lower, reduced, zero, snap, scrub, cookie, lolly, syrup, substitute, plum, oat, cubes, sauce, donut, cinnamon, unsweetened, wax, cane mulch', kind: 'pantry' },
   { is: '(?:sea |table |iodised |himalayan |rock )*salt', find: ['table salt', 'sea salt'], need: ['salt'], not: 'reduced, no added, low, vinegar, caramel, epsom, bath, salted, nut, peanut, lamp, dishwasher, squid, chocolate, butter, almond, cashew, lightly, pool, water, wafers, garlic, onion, celery, chicken, rosemary, unsalted, no, foot, wheels, bread, pretzel, less, & pepper, and pepper', kind: 'spice' },
-  { is: '(?:(?:black|white|ground|cracked|salt and|salt &) )*(?:pepper|peppercorns?)', find: ['ground black pepper', 'black pepper'], need: [['pepper', 'peppercorn']], not: 'salt &, sriracha, lemon, cayenne, jerky, pastrami, bell, sweet, red, roasted, tuna, pie, pate, water crackers, chilli, spray, brie, gravy, cashew', kind: 'spice' },
+  { is: '(?:(?:black|white|ground|cracked|salt and|salt &) )*(?:pepper|peppercorns?)', find: ['ground black pepper', 'black pepper'], need: [['pepper', 'peppercorn']], not: 'salt &, sriracha, lemon, cayenne, jerky, pastrami, bell, sweet, red, roasted, tuna, pie, pate, water crackers, chilli, spray, brie, gravy, cashew, pork, lamb, garlic', kind: 'spice' },
   { is: '(chicken|beef|vegetable|fish) stock', need: (m) => [m[1], 'stock'], not: 'gravy, noodles', own: 'chicken, beef, vegetable, fish, salt, stock, liquid', kind: 'pantry' },
   { is: '(?:tomato )?passata', find: ['passata'], need: ['passata'], not: 'meatballs, garlic, chilli', kind: 'pantry' },
   { is: 'tomato paste', need: ['tomato', 'paste'], not: 'ketchup, curry, tamarind, garlic', kind: 'pantry' },
@@ -392,7 +397,7 @@ function kindOf(name) {
  *   A list inside requiredWords means any one of its words will do. fine: other foods its name can mention.
  *   same: the same text for every name of one thing to buy.
  */
-function termsFor(ingredient) {
+function workOutTerms(ingredient) {
   const name = tidyName(ingredient);
   let match = null;
   const food = FOODS.find(({ is, unless }) => !unless?.test(name) && (match = is.exec(name)));
@@ -420,6 +425,18 @@ function termsFor(ingredient) {
   const same = JSON.stringify([kind, required, [...more].sort()]);
 
   return { name, searches, anyBrand: Boolean(food?.anyBrand), requiredWords: need, negativeKeywords: not, fine: [...own], category: from(food?.group) || GROUPS[kind] || 'pantry', kind, same };
+}
+
+// The same few hundred names come by thousands of times while a plan is made
+const KNOWN_TERMS = new Map(), MOST_KNOWN = 4000;
+/** The same as workOutTerms(), which is only done once for a name. Nobody changes what's in it. */
+function termsFor(ingredient) {
+  const said = String(ingredient ?? '');
+  if (!KNOWN_TERMS.has(said)) {
+    if (KNOWN_TERMS.size >= MOST_KNOWN) KNOWN_TERMS.clear();
+    KNOWN_TERMS.set(said, Object.freeze(workOutTerms(ingredient)));
+  }
+  return KNOWN_TERMS.get(said);
 }
 
 // ============================================================================

@@ -44,3 +44,38 @@ test('a food without a label has saturated fat, sugars and sodium too, and meals
   assert.ok(!tableRows(await tableFacts('greek yoghurt')).some(({ id }) => id === 'sugars'));
   assert.deepEqual(tableRows({ source: 'table', kcal: 100, protein: 1, fat: 2, carbs: 3 }).map(({ id }) => id), ['energy', 'protein', 'fat', 'carbs']); // a plan from before
 });
+// ── A day's ──
+const dayOf = async (foods, labels = {}) => {
+  const results = {}, items = [];
+  for (const [food, amount, more] of foods) { const facts = await tableFacts(food); results[food] = { originalIngredient: food, facts, ...(labels[food] && { currentSelectionURL: food, allProducts: [{ url: food, name: food, label: { used: true, per: 'g', nutrients: labels[food] } }] }) }; items.push({ key: food, food, amount, measure: 'g', qty: amount, unit: 'g', ...more }); }
+  const { vitaminsIn } = await load();
+  return vitaminsIn(items, results);
+};
+test('a day\'s vitamins and minerals come from every food there are numbers for, not only from the few labels that have them', async () => {
+  const day = await dayOf([['oranges', 200], ['bananas', 100], ['rolled oats', 80]]), row = (id) => day.rows.find((one) => one.id === id);
+  assert.equal(row('vitaminC').from >= 2, true);
+  assert.ok(Math.abs(row('vitaminC').amount - (2 * 50 + (await rowsOf('bananas')).find(({ id }) => id === 'vitaminC').per100)) < 1, `${row('vitaminC').amount}`);
+  assert.ok(row('potassium').from === 3 && row('potassium').amount > 600, JSON.stringify(row('potassium')));
+  assert.equal(row('potassium').daily, undefined);
+  assert.equal(Math.round(row('vitaminC').daily), Math.round(row('vitaminC').amount / 40 * 100));
+  assert.deepEqual([day.foods, day.without], [3, []]);
+});
+test('what\'s on a product\'s own label goes first, in whatever unit it\'s printed', async () => {
+  const milk = [{ id: 'energy', name: 'Energy', unit: 'kJ', per100: 270 }, { id: 'calcium', name: 'Calcium', unit: 'mg', per100: 160 }, { id: 'vitamin-d', name: 'Vitamin D', unit: 'mg', per100: 0.001 }], day = await dayOf([['full cream milk', 200]], { 'full cream milk': milk });
+  assert.equal(day.rows.find(({ id }) => id === 'calcium').amount, 320);
+  assert.equal(day.rows.find(({ id }) => id === 'vitaminD').amount, 2);
+  assert.ok(day.rows.find(({ id }) => id === 'vitaminB12').amount > 0); // the rest still comes from the tables
+});
+test('rice counts dry, a food FSANZ hasn\'t got is named, and an older plan has nothing to say', async () => {
+  const dry = await dayOf([['jasmine rice', 240, { bought: 80 }]]), raw = (await rowsOf('jasmine rice')).find(({ id }) => id === 'magnesium');
+  assert.ok(Math.abs(dry.rows.find(({ id }) => id === 'magnesium').amount - raw.per100 * 0.8) < 0.01);
+  assert.deepEqual((await dayOf([['oranges', 100], ['gnocchi', 200]])).without, ['gnocchi']);
+  const { vitaminsIn } = await load();
+  assert.equal(vitaminsIn([{ key: 'x', food: 'x', amount: 100, measure: 'g' }], { x: { facts: { source: 'table', kcal: 1 } } }), null);
+  assert.equal(vitaminsIn([], {}), null);
+});
+test('a day\'s own table has what most of its foods say something about', async () => {
+  const { worthListing } = await load(), row = (id, from) => ({ id, from });
+  const rows = [row('energy', 23), row('fibre', 9), row('sodium', 4), row('potassium', 3), row('fat-polyunsaturated-omega-3-epa', 1), row('polyunsaturated', 14)];
+  assert.deepEqual(worthListing({ rows, foods: 23 }).map(({ id }) => id), ['energy', 'fibre', 'sodium', 'polyunsaturated']);
+});

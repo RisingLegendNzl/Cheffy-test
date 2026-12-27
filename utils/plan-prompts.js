@@ -78,6 +78,7 @@ Answer with one line of JSON and nothing else. "asked": true only for a dish the
 
 // Different seasonings on a small budget, as [a few days, a week]: for the breakfasts and snacks, and for the lunches and dinners
 const FEW_JARS = { early: [2, 3], mains: [6, 9] }, LONG = 5;
+const FEW_DAYS_JARS = { early: 3, mains: 9 }; // and on a larger one, for a plan that isn't long
 
 const A_BIG_MEAL = 800, FILLING = ['pasta', 'rice', 'bread', 'oats', 'cheese', 'nuts', 'peanut butter', 'olive oil']; // kcal
 
@@ -123,7 +124,7 @@ THE RULES
 - The amounts of rice, pasta and other grains are dry, unless the list says cooked. Say so in the step: "80g dry rice".
 - Meat, poultry, fish or eggs: say how to tell they're cooked through, with the safe internal temperature for meat and poultry. Leave this out when there are none.
 - Fresh fruit or vegetables: say to wash them.
-- Never tell anyone to wash or rinse raw meat, poultry, fish or eggs: that spreads bacteria. Say to pat meat dry with paper towel if it needs it, and to wash hands, knife and board after touching it raw.
+- Never tell anyone to wash or rinse raw meat, poultry, fish or eggs: that spreads bacteria. Say to pat meat dry with paper towel if it needs it, and once, right after it's cut or seasoned raw, to wash hands, knife and board. That's for raw meat, poultry and fish only, not for garlic, beans or anything else.
 
 Answer with one line of JSON and nothing else:
 {"name":"...","description":"...","instructions":["...","..."],"minutes":25,"water":160}`;
@@ -206,6 +207,7 @@ function menuPrompt({ types, days, formData, perMeal, ideas = ideasFor({ days, f
     pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits.`,
     `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. All food for ${days === 1 ? 'the day' : `the ${days} days`} comes to $${from} to $${to}, and only whole packs are sold. So the dishes share what they're made of, with these other meals too: ${basics.join(', ')}. ${isSmall ? 'Nearly everything comes from that list, with one or two other foods in a dish at most.' : 'Add what makes each dish good.'}`,
     isSmall && `Every jar costs about $2 as well. So all of these dishes together take no more than ${FEW_JARS[isEarly ? 'early' : 'mains'][days >= LONG ? 1 : 0]} different seasonings, and nothing's bought for a few grams of it: ${isEarly ? 'a ripe banana sweetens a porridge as well as honey does' : 'olive oil does what butter does'}.`,
+    !isSmall && days < LONG && `It's only a few days, and every jar and every bunch of herbs is paid in full, at $2 to $4 each. So all of these dishes together take no more than ${FEW_DAYS_JARS[isEarly ? 'early' : 'mains']} different seasonings and fresh herbs: one that's in a dish is in another one too, and nothing's bought for a few grams of it.`,
     `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,
   ].filter(Boolean).join('\n'), 0.7);
 }

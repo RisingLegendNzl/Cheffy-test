@@ -4,7 +4,7 @@
 const { answer } = require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { waterProblems, waterIn, washedMeat, withoutWashedMeat } = require('../utils/recipe-steps');
+const { waterProblems, waterIn, washedMeat, withoutWashedMeat, withoutNeedlessWashing } = require('../utils/recipe-steps');
 const { recipeProblems } = require('../utils/dish-check');
 const { recipePrompt, menuPrompt } = require('../utils/plan-prompts');
 const { matcherFor } = require('../utils/food-names');
@@ -67,6 +67,19 @@ test('washing anything else is left alone', () => {
     assert.ok(!washedMeat([step]), step);
     assert.deepEqual(withoutWashedMeat([step]), [step]);
   }
+});
+test('hands are washed after raw meat, once, and not after garlic or chickpeas', () => {
+  // All from the real plan of 27 December 2026
+  const after = (step, ...foods) => withoutNeedlessWashing([step], foods)[0];
+  assert.equal(after('Drain and rinse the chickpeas, then pat them dry; wash your hands, knife and board after handling them. Chop the apricots.', 'canned chickpeas', 'dried apricots'), 'Drain and rinse the chickpeas, then pat them dry. Chop the apricots.');
+  assert.equal(after('Serve with the yoghurt. Wash your hands, knife and board after handling the raw garlic.', 'greek yoghurt', 'garlic'), 'Serve with the yoghurt.');
+  assert.equal(after('Serve the chickpeas with the banana. Wash your hands after handling the chickpeas.', 'canned chickpeas', 'bananas'), 'Serve the chickpeas with the banana.');
+  assert.equal(after('Chop the onion, then wash your hands.', 'brown onion'), 'Chop the onion.');
+  assert.equal(after('Flake the tuna and wash your hands and the board.', 'canned tuna in springwater'), 'Flake the tuna.');
+  const chicken = ['Pat the chicken dry; wash your hands, knife and board after handling the raw chicken.', 'Chop the garlic. Wash your hands after handling the garlic.', 'Fry the chicken. Wash your hands, knife and board after handling the raw chicken.'];
+  assert.deepEqual(withoutNeedlessWashing(chicken, ['chicken thigh fillets', 'garlic']), ['Pat the chicken dry; wash your hands, knife and board after handling the raw chicken.', 'Chop the garlic.', 'Fry the chicken.']);
+  for (const [step, ...foods] of [['Slice the fresh chilli and wash your hands afterwards, as chilli stings.', 'fresh red chillies'], ['Wash the spinach and the hand-cut chips.', 'baby spinach'], ['Crack the eggs, then wash your hands.', 'free range eggs'], ['Season the salmon. Wash your hands.', 'salmon fillets']]) assert.equal(after(step, ...foods), step);
+  assert.deepEqual(withoutNeedlessWashing(['Wash your hands after handling the garlic.', 'Fry it.'], ['garlic']), ['Fry it.']); // no empty step
 });
 test('a recipe that washes chicken is asked for again', () => {
   const meal = { name: 'Chicken', items: items('chicken breast') };

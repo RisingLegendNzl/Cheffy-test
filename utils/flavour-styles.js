@@ -54,6 +54,7 @@ const TIERS = { 'Extreme Budget': { styles: 3, sharing: 3, more: 2 }, 'Best Valu
 const tierOf = (formData) => TIERS[formData?.costPriority] || TIERS['Best Value'];
 const variety = (formData) => ({ 'High Repetition': -1, 'Low Repetition': 1 }[formData?.mealVariety] || 0);
 const MOST_ASKED = 4;
+const FEW_DAYS = 4, SHARE = 2.6, FEW_MORE = 3; // a jar or a bunch is paid in full, so for a few days the kitchens have more in common on any budget
 
 /** A kitchen with only what someone can have. Null when there's too little of it left. */
 function fitted(style, limits) {
@@ -65,7 +66,7 @@ function fitted(style, limits) {
 /** How many kitchens a plan cooks from */
 function countFor(days, formData) {
   const all = Math.max(2, tierOf(formData).styles + variety(formData));
-  return days <= 1 ? 2 : days <= 3 ? Math.min(3, Math.max(2, all - 1)) : days <= 5 ? Math.max(2, all - 1) : all;
+  return days <= 1 || (days < FEW_DAYS && variety(formData) < 0) ? 2 : days < FEW_DAYS ? Math.min(3, Math.max(2, all - 1)) : days <= 5 ? Math.max(2, all - 1) : all;
 }
 
 /** One of them, by weight */
@@ -87,7 +88,7 @@ function pickStyles({ days, formData = {}, limits = needsIn(formData), recent = 
   const said = wantedIn(formData.cuisine), refused = notWantedIn(formData.cuisine);
   const able = STYLES.filter(({ pattern, dishes }) => !pattern.test(refused) && !dishes.test(refused)).map((style) => fitted(style, limits)).filter(Boolean), asked = able.filter(({ pattern }) => pattern.test(said));
   if (asked.length > 0) return asked.slice(0, MOST_ASKED).map((style) => ({ ...style, asked: true }));
-  const count = Math.min(countFor(days, formData), able.length), { sharing } = tierOf(formData), chosen = able.filter(({ dishes }) => dishes.test(said)).slice(0, count);
+  const count = Math.min(countFor(days, formData), able.length), sharing = Math.max(tierOf(formData).sharing, days <= FEW_DAYS ? SHARE : 0), chosen = able.filter(({ dishes }) => dishes.test(said)).slice(0, count);
   while (chosen.length < count) {
     const left = able.filter((style) => !chosen.includes(style)), fresh = left.filter(({ id }) => !recent.styles.includes(id)), have = new Set(chosen.flatMap(({ jars }) => jars));
     chosen.push(draw(fresh.length > 0 ? fresh : left, ({ jars }) => (chosen.length === 0 ? 1 : sharing ** -jars.filter((jar) => !have.has(jar)).length), random));
@@ -109,7 +110,7 @@ const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} 
 /** "Flavours for this plan: Greek (garlic, lemon and dried oregano, and maybe feta and greek yoghurt); ..." */
 function describeStyles(styles, { days, formData = {} } = {}) {
   if (styles.length === 0) return '';
-  const { more: extras } = tierOf(formData), each = Math.max(1, Math.floor(1.4 * days / styles.length));
+  const extras = Math.min(tierOf(formData).more, days <= FEW_DAYS ? FEW_MORE : Infinity), each = Math.max(1, Math.floor(1.4 * days / styles.length));
   const named = styles.map(({ name, jars, more }) => `${name} (${listed(jars)}${more.length > 0 ? `, and maybe ${listed(more.slice(0, extras))}` : ''})`).join('; ');
   return styles[0].asked
     ? `Flavours for this plan: ${named}. They ask for ${styles.length > 1 ? 'these kitchens' : 'this kitchen'}, so the lunches and dinners come from there, each a different dish that people there really cook.`

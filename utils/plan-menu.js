@@ -64,13 +64,16 @@ function hadLately(name, recent) {
 }
 const shuffled = (list, random) => list.map((one) => [random(), one]).sort(([a], [b]) => a - b).map(([, one]) => one);
 
-/** The house dishes for a plan's meals. A lunch or dinner is for the meal that's as involved as it is. */
-function houseFor(meals, { limits, levels, isSmall, random }) {
-  const types = [...new Set(meals)], forMain = types.filter(isMain), place = ({ level }) => forMain.find((type) => levels[type] === level) || forMain.at(level === 'advanced' ? -1 : 0);
-  return shuffled([
-    ...types.filter((type) => !isMain(type)).flatMap((type) => houseDishes(type, { limits, isSmall })),
-    ...(forMain.length > 0 ? houseDishes('Dinner', { limits, isSmall }).map((dish) => { const type = place(dish); return { ...dish, type, id: dish.id.replace(/^\w+/, type) }; }) : []),
-  ], random);
+const breathe = () => new Promise(setImmediate); // for whoever else has something to say
+
+/** The house dishes for a plan's meals. A lunch or dinner is for the meal that's as involved as it is. It takes some computing, so a bit at a time. */
+async function houseFor(meals, { limits, levels, isSmall, random }) {
+  const types = [...new Set(meals)], forMain = types.filter(isMain), place = ({ level }) => forMain.find((type) => levels[type] === level) || forMain.at(level === 'advanced' ? -1 : 0), all = [];
+  for (const type of [...types.filter((one) => !isMain(one)), ...(forMain.length > 0 ? ['Dinner'] : [])]) {
+    await breathe();
+    all.push(...houseDishes(type, { limits, isSmall }).map((dish) => { const own = isMain(type) ? place(dish) : type; return { ...dish, type: own, id: dish.id.replace(/^\w+/, own) }; }));
+  }
+  return shuffled(all, random);
 }
 
 /**
@@ -96,8 +99,10 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
   for (const [name, aDay] of STAPLES) if (!notAllowed(name, limits)) always.push([await basket.put(name, aDay * days), aDay * days]);
 
   // ── 1. What the AI thinks of ──
-  void basket.expect([...USUAL, ...(USUAL_ON[formData.costPriority] || []), ...likelyFor(focus, { limits, formData }), ...STAPLES.map(([name]) => name)]);
-  const written = await writeMenu({ days, formData, limits, perMeal, ideas, repeats: size.repeats, wishes, models, log, onDish: basket.add });
+  const expected = basket.expect([...USUAL, ...(USUAL_ON[formData.costPriority] || []), ...likelyFor(focus, { limits, formData }), ...STAPLES.map(([name]) => name)]);
+  const writing = writeMenu({ days, formData, limits, perMeal, ideas, repeats: size.repeats, wishes, models, log, onDish: basket.add });
+  const cooking = expected.then(() => houseFor(meals, { limits, levels, isSmall, random })); // while the AI thinks and the shop looks
+  const [written, house] = await Promise.all([writing, cooking]);
   const named = written.filter((dish) => dish.asked && !wishes.some(({ isMet }) => isMet(dish))); // dishes they asked for that Cheffy has no word for
   const wanted = [...wishes, ...named.map(({ id, name }) => ({ said: name.toLowerCase(), isMet: (dish) => dish.id === id }))];
   for (const dish of written) dish.asked = wanted.some(({ isMet }) => isMet(dish));
@@ -105,7 +110,7 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
 
   // ── 2. What the house can add ──
   // The first time as if the shop has everything that's in the AI's dishes, so it can be asked for all of it at once
-  const house = houseFor(meals, { limits, levels, isSmall, random }), isThere = (dish) => there.dishes.some((other) => other.id === dish.id || isAlike(other, dish));
+  const isThere = (dish) => there.dishes.some((other) => other.id === dish.id || isAlike(other, dish));
   const takes = new Map(await Promise.all(house.map(async (dish) => [dish, await basket.newIn(dish)]))), dollars = (dish) => takes.get(dish).reduce((sum, name) => sum + usualPack(name).price, 0), cheapest = (list) => [...list].sort((a, b) => dollars(a) - dollars(b));
   const namesOf = (dish) => dish.foods.map(({ name }) => name), help = new Set(), has = (group) => (dish) => groupsWith(namesOf(dish), [group], formData).length > 0;
   const addHelp = async (list) => { for (const dish of list) { help.add(dish); await basket.add(Object.assign(dish, { asked: wanted.some(({ isMet }) => isMet(dish)) })); } };
@@ -167,6 +172,8 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
     return other.score < best.score ? other : best;
   };
 
+  /** What the cheapest food for a group costs, among the dishes there are. */
+  const isOf = (group) => (name) => groupsWith([name], [group], formData).length > 0, priceOfGroup = (group) => Math.min(...there.dishes.flatMap(({ parts }) => parts.map(({ key }) => there.foods.get(key))).filter(({ name }) => isOf(group)(name)).map(({ steps }) => steps[0]?.cost ?? Infinity));
   let isHelped = isSmall, isRepriced = false; // on a small budget the cheap dishes were there from the start
   const checked = new Set(), costNow = () => [...chosen.amounts].reduce((sum, [key, amount]) => sum + stepFor(there.foods.get(key).steps, amount).cost, 0);
   /** Looks up what the menu needs besides, and checks what's on the labels. True when all of it can be bought. */
@@ -193,10 +200,16 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
       await addHelp(more); there = await basket.menu();
       chosen = chooseBest();
     }
-    if (chosen.cost > TOO_DEAR * size.to && !isHelped) {
+    const isDear = chosen.cost > TOO_DEAR * size.to;
+    if (!isHelped && (isDear || chosen.lacks.length > 0)) {
       isHelped = true;
-      const cheap = cheapest(house.filter((dish) => !help.has(dish) && !isThere(dish) && isEasy(dish))).slice(0, MOST_HELP);
-      if (cheap.length > 0) { log(`$${chosen.cost.toFixed(2)} is over the $${size.to}, so the house offers ${cheap.map(({ name }) => `"${name}"`).join(', ')}`, 'INFO', 'BUDGET'); await addHelp(cheap); there = await basket.menu(); continue; }
+      const spare = house.filter((dish) => !help.has(dish) && !isThere(dish)), cheap = isDear ? cheapest(spare.filter(isEasy)).slice(0, MOST_HELP) : [];
+      // What the focus asks for can be dear in what there is: salmon, when sardines would do
+      for (const group of isDear ? Object.keys(groups) : chosen.lacks) { const other = cheapest(spare.filter((dish) => takes.get(dish).some(isOf(group))))[0]; if (other && !cheap.includes(other) && dollars(other) < priceOfGroup(group)) cheap.push(other); }
+      if (cheap.length > 0) {
+        log(`${isDear ? `$${chosen.cost.toFixed(2)} is over the $${size.to}` : `There's no room for ${chosen.lacks.join(' or ')} in the $${size.to}`}, so the house offers ${cheap.map(({ name }) => `"${name}"`).join(', ')}`, 'INFO', 'BUDGET');
+        await addHelp(cheap); there = await basket.menu(); continue;
+      }
     }
     const isFine = await settle();
     for (const [key, amount] of chosen.amounts) { const food = basket.foods.get(key); food.most = Math.max(food.most, ROOM * amount); }

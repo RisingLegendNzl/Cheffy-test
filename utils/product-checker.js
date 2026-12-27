@@ -123,7 +123,26 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
     return fail('fresh, not frozen');
   }
 
-  // 11. Size check (skip for produce/fruit/veg)
+  // 11. Low carb or gluten free bread, pasta and wraps are another food by their numbers, and dearer. Only for who asks for them.
+  if (OF_WHEAT.test(originalIngredient) && !NO_WHEAT.test(originalIngredient)) {
+    const special = SPECIAL_FLOUR.find(kind => kind.test(productNameLower) && !kind.test(originalIngredient));
+    if (special) return fail(`says "${special.exec(productNameLower)[0]}"`);
+  }
+
+  // 12. Dried herbs in a jar for a bunch of fresh ones, or the other way around. The jar only says "Coriander Leaves", but no bunch is that small.
+  if (HERB.test(originalIngredient)) {
+    const inBunch = IN_A_BUNCH.test(productNameLower) || LOOSE_SIZE.test(product.product_size || ''), isTiny = parseSize(product.product_size)?.value <= SMALLEST_BUNCH;
+    if (DRIED_HERB.test(originalIngredient) || ingredientData._kind === 'spice') {
+      if (inBunch && !/\bfresh\b/i.test(originalIngredient)) return fail('fresh, not dried');
+    } else if (SAYS_DRIED.test(productNameLower) || (isTiny && !inBunch)) return fail('dried, not fresh');
+  }
+
+  // 13. A tin of vegetables for fresh ones. What's in between a small and a large tin is no size for anything fresh.
+  if (!canned && ALSO_IN_TINS.test(originalIngredient) && !/\b(?:frozen|cooked)\b/i.test(originalIngredient) && !NOT_IN_A_TIN.test(productNameLower) && (IN_A_TIN.test(productNameLower) || isTinSize(parseSize(product.product_size)))) {
+    return fail(`a tin: ${product.product_size}`);
+  }
+
+  // 14. Size check (skip for produce/fruit/veg)
   const isProduceOrFruit = allowedCategories.some(c => ['fruit', 'produce', 'veg'].includes(c));
   if (!isProduceOrFruit) {
     const productSizeParsed = parseSize(product.product_size);
@@ -323,6 +342,9 @@ const SAME_MEANING = [
   [/\bsugar[- ]free\b/g, 'sugarfree'],
   [/\b(?:whole ?wheat|whole[- ]?grain|multigrain)\b/g, 'wholemeal'],
   [/\bgrated\b/g, 'shredded'],
+  [/\bcous[- ]cous\b/g, 'couscous'],
+  [/\b(?:pepitas?(?: pumpkin (?:seeds?|kernels?))?|pumpkin kernels?)\b/g, 'pumpkin seeds'],
+  [/\bloaf\b/g, 'bread'],
   [/\btasty(?= (?:shredded |light )?cheese\b)/g, 'cheddar'], // what cheddar is called here
   [/\b(?:long|medium|short)[- ]grain rice\b/g, 'white rice'], // it says so when it's brown
 ];
@@ -392,6 +414,13 @@ const WHOLE_LENTILS = /\b(?:brown|green|french|puy|black|beluga|whole)\b.*\blent
 const IN_A_CAN = /\b(?:cans?|canned|tins?|tinned|drained|brine|spring ?water|in water|no added salt|salt reduced|ready to eat|microwave|cooked|steamed|pouch)\b/;
 /** Bags of dry ones are 250, 375 or 500 g and up. What's in between, or less, is a can. */
 const isCanSize = (size) => size?.value > 0 && ((size.value > 378 && size.value < 445) || (size.value < 340 && Math.abs(size.value - 250) > 5));
+const OF_WHEAT = /\b(?:bread|toast|rolls?|buns?|wraps?|tortillas?|pitas?|naan|bagels?|crumpets?|pasta|spaghetti|penne|macaroni|fettuccine|linguine|rigatoni|fusilli|spirals|farfalle|lasagne|noodles?|couscous|breadcrumbs)\b/i;
+const NO_WHEAT = /\b(?:rice|corn|lentils?|chickpeas?|pulse|beans?|buckwheat|glass|mung|potato|cauliflower|konjac)\b/i;
+const SPECIAL_FLOUR = [/\b(?:low(?:er)?|less|reduced)[- ]carb(?:ohydrates?|s)?\b/i, /\bketo\w*\b/i, /\b(?:gluten|grain|wheat)[- ]free\b/i, /\bkonjac\b/i];
+const HERB = /\b(?:basil|parsley|coriander|cilantro|mint|dill|thyme|rosemary|oregano|sage|chives?|tarragon|marjoram)\b/i, DRIED_HERB = /\b(?:dried|ground|flakes|seeds?|powder|mixed)\b/i, SMALLEST_BUNCH = 20; // g
+const IN_A_BUNCH = /\b(?:fresh|bunch|punnet|living|potted|sprigs?|clamshell)\b/, SAYS_DRIED = /\b(?:dried|flakes|rubbed|ground|seeds?|granules|paste|squeeze)\b/;
+const ALSO_IN_TINS = /\b(?:green beans?|carrots?|beetroots?|asparagus|potato(?:es)?|peas)\b/i, IN_A_TIN = /\b(?:cans?|canned|tins?|tinned|brine|drained|edgell|golden circle|spc)\b/, NOT_IN_A_TIN = /\b(?:frozen|fresh|prepacked|bunch|bag|loose|microwave|steam\w*)\b/;
+const isTinSize = (size) => size?.unit === 'g' && ((size.value > 378 && size.value < 445) || (size.value >= 335 && size.value <= 345) || size.value === 825);
 const FRESH = /\b(?:fresh|baby leaf|bunch|salad|punnet|loose|prepacked)\b/, LOOSE_SIZE = /^\s*(?:each|bunch|loose|per (?:kg|100 ?g))\b/i;
 
 const PANTRY_CATS = ['pantry', 'grains', 'canned', 'spreads', 'condiments', 'drinks'];

@@ -50,6 +50,10 @@ test('on a small budget there are only so many jars, and none for a few grams', 
   const { asked } = mains();
   assert.match(asked, /no more than \d+ different seasonings/i);
   assert.doesNotMatch(mains({ costPriority: 'Quality Focus' }).asked, /no more than \d+ different seasonings/i);
+  // For a few days every jar and every bunch is on one bill, also on a larger budget. The real plan of 27 December 2026 had $30 of them.
+  const few = mains({ costPriority: 'Quality Focus' }, { days: 3 }).asked;
+  assert.match(few, /only a few days.* no more than \d+ different seasonings and fresh herbs/i);
+  assert.ok(Number(/no more than (\d+) different/i.exec(few)[1]) > Number(/no more than (\d+) different/i.exec(mains({}, { days: 3 }).asked)[1]));
 });
 test('both questions have the same cheap foods to share, but for what they can\'t have', () => {
   const basics = (text) => /with these other meals too: (.*?)\./.exec(text)[1], needs = { diet: 'vegan' }, limits = needsIn(needs);

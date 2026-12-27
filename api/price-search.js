@@ -1,23 +1,15 @@
 // --- Cheffy: api/price-search.js ---
-// [PERF V2.0] Circuit Breaker + In-Memory Rate Limiter + Fast-Fail KV
-// 
-// CHANGES FROM V1:
-// 1. Added KV Circuit Breaker — after 3 consecutive KV failures, all KV operations 
-//    are bypassed for 60s. This prevents 4.3s timeout per KV call (the #1 bottleneck).
-// 2. Replaced KV-based token bucket with in-memory token bucket.
-//    The KV bucket was adding ~4.3s per call when KV is down. In-memory is instant.
-//    Trade-off: per-instance rate limiting (not global across Vercel instances),
-//    but this is acceptable since RapidAPI has its own 429 handling.
-// 3. Added explicit KV operation timeout (KV_TIMEOUT_MS = 800ms).
-//    If KV doesn't respond in 800ms, we skip it rather than waiting 4.3s.
-// 4. All KV writes (cache SET) are now fire-and-forget (non-blocking).
-//    We never await cache SET on the hot path.
+// The searches from before the stores' new APIs, for when those can't be asked, and a few other questions that share this function.
 //
-// ALL EXISTING API CONTRACTS AND RETURN SHAPES ARE PRESERVED.
+// - What a search found is kept in storage until the store has new prices.
+// - When storage doesn't answer a few times in a row, it isn't asked for a minute. Nobody waits for it when something is put in.
+// - The store isn't asked faster than it can take: see NOT TOO FAST. That's per server, which is close enough, since it says so itself (429).
+// - The server runs in Sydney (vercel.json). The stores' data and Cheffy's storage are there too: a search takes 0.1 seconds instead of 0.9.
 
 const axios = require('axios');
 const { createClient } = require('@vercel/kv');
 const { connectionOf, checkConnection, untilNewSpecials } = require('../utils/shop');
+const { within } = require('../utils/within');
 
 const kv = createClient({
     url: process.env.UPSTASH_REDIS_REST_URL,
@@ -86,10 +78,7 @@ function recordKvFailure(log, operation) {
 async function kvGetSafe(key, log) {
     if (!isKvAvailable()) return null;
     try {
-        const result = await Promise.race([
-            kv.get(key),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('KV_TIMEOUT')), KV_TIMEOUT_MS))
-        ]);
+        const result = await within(KV_TIMEOUT_MS, kv.get(key), 'KV_TIMEOUT');
         recordKvSuccess();
         return result;
     } catch (error) {
@@ -114,32 +103,29 @@ function kvSetAsync(key, value, options, log) {
         });
 }
 
-// --- [PERF V2] IN-MEMORY TOKEN BUCKET ---
-// Replaces the KV-based bucket. Instant, no network calls.
-// Trade-off: per-instance, not global. Acceptable for Vercel serverless.
-const BUCKET_CAPACITY = 12; // Slightly higher than before (was 10)
-const BUCKET_REFILL_RATE = 12; // Tokens per second (was 10)
-const BUCKET_RETRY_DELAY_MS = 700;
+// --- NOT TOO FAST ---
+// How many searches a second a store's API gets from this server, and how many can go together after a quiet time. When it turns one away for
+// coming too fast, it gets half as many for a while, and that one comes again.
+const A_SECOND = 15, TOGETHER = 10, AT_LEAST = 2;
+const SLOWER_FOR_MS = 60000, REST_MS = 400, AGAIN_AFTER_MS = [600, 1200, 2400];
 
-const inMemoryBuckets = {}; // { [storeKey]: { tokens, lastRefill } }
+const paces = {}; // { [storeKey]: { tokens, at, rate, slowUntil, restUntil } }
+const paceOf = (storeKey) => { paces[storeKey] = paces[storeKey] || { tokens: TOGETHER, at: Date.now(), rate: A_SECOND, slowUntil: 0, restUntil: 0 }; return paces[storeKey]; };
 
-function acquireToken(storeKey) {
-    const now = Date.now();
-    if (!inMemoryBuckets[storeKey]) {
-        inMemoryBuckets[storeKey] = { tokens: BUCKET_CAPACITY - 1, lastRefill: now };
-        return true; // First call always succeeds
+async function waitForTurn(storeKey) {
+    for (;;) {
+        const now = Date.now(), pace = paceOf(storeKey);
+        if (now > pace.slowUntil) pace.rate = A_SECOND;
+        pace.tokens = Math.min(TOGETHER, pace.tokens + (now - pace.at) * pace.rate / 1000);
+        pace.at = now;
+        if (now >= pace.restUntil && pace.tokens >= 1) { pace.tokens -= 1; return; }
+        await delay(Math.max(5, pace.restUntil - now, (1 - pace.tokens) / pace.rate * 1000));
     }
-    const bucket = inMemoryBuckets[storeKey];
-    const elapsedMs = now - bucket.lastRefill;
-    const tokensToAdd = elapsedMs * (BUCKET_REFILL_RATE / 1000);
-    bucket.tokens = Math.min(BUCKET_CAPACITY, bucket.tokens + tokensToAdd);
-    bucket.lastRefill = now;
-
-    if (bucket.tokens >= 1) {
-        bucket.tokens -= 1;
-        return true;
-    }
-    return false; // No token available
+}
+function slowDown(storeKey) {
+    const now = Date.now(), pace = paceOf(storeKey);
+    if (now >= pace.restUntil) pace.rate = Math.max(AT_LEAST, pace.rate / 2); // a few that are turned away together count as one
+    Object.assign(pace, { tokens: 0, restUntil: now + REST_MS, slowUntil: now + SLOWER_FOR_MS });
 }
 
 // --- HELPERS ---
@@ -188,11 +174,7 @@ async function _fetchPriceDataFromApi(store, query, page = 1, log = console.log)
 
             log(`RapidAPI fetch failed (Attempt ${attempt + 1})`, 'WARN', 'RAPID_FAILURE', { store, query, page, status: status || 'Network/Timeout', message: error.message, is429, isRetryable: is429 || isRetryableNetworkError, latency_ms: attemptLatency });
 
-            if (is429) {
-                const rateLimitError = new Error(`Rate limit exceeded (429)`);
-                rateLimitError.statusCode = 429;
-                throw rateLimitError;
-            }
+            if (is429) throw Object.assign(new Error(error.response.data?.message || 'too many searches at once'), { statusCode: 429 });
 
             if (isRetryableNetworkError && attempt < MAX_RETRIES - 1) {
                 const delayTime = DELAY_MS * Math.pow(2, attempt);
@@ -212,47 +194,33 @@ async function _fetchPriceDataFromApi(store, query, page = 1, log = console.log)
 }
 
 
-/**
- * [PERF V2] Simplified fetchStoreSafe using in-memory token bucket.
- * No more KV round-trips for rate limiting.
- */
+/** One search at a store, no faster than it can take, and again when it's turned away for that. Never throws. */
 async function fetchStoreSafe(store, query, page = 1, log = console.log) {
-    const storeKey = store?.toLowerCase();
+    const storeKey = store?.toLowerCase(), began = Date.now();
+    const failed = (status, message, details) => ({ data: { error: { message, status, details }, results: [], total_pages: 0, current_page: 1 }, waitMs: 0 });
     if (!RAPID_API_HOSTS[store]) {
-        log(`Invalid store key "${storeKey}" for token bucket.`, 'CRITICAL', 'BUCKET_ERROR');
-        return { data: { error: { message: `Internal configuration error: Invalid store key ${storeKey}`, status: 500 } }, waitMs: 0 };
+        log(`There's no search for the store "${store}".`, 'CRITICAL', 'BUCKET_ERROR');
+        return failed(500, `Internal configuration error: Invalid store key ${storeKey}`);
     }
-
-    // [PERF V2] In-memory token bucket — instant, no KV calls
-    if (!acquireToken(storeKey)) {
-        // Brief wait and retry once
-        await delay(100);
-        if (!acquireToken(storeKey)) {
-            log(`In-memory rate limiter: no token available for ${storeKey}. Proceeding anyway.`, 'DEBUG', 'BUCKET_SKIP');
-            // Proceed anyway — RapidAPI will 429 us if needed, and we handle that below
-        }
-    }
-
-    try {
-        const data = await _fetchPriceDataFromApi(store, query, page, log);
-        return { data, waitMs: 0 };
-    } catch (error) {
-        if (error.statusCode === 429) {
-            log(`RapidAPI returned 429. Retrying once after ${BUCKET_RETRY_DELAY_MS}ms...`, 'WARN', 'BUCKET_RETRY', { store, query, page });
-            await delay(BUCKET_RETRY_DELAY_MS);
-            try {
-                const retryData = await _fetchPriceDataFromApi(store, query, page, log);
-                return { data: retryData, waitMs: BUCKET_RETRY_DELAY_MS };
-            } catch (retryError) {
-                log(`Retry after 429 failed: ${retryError.message}`, 'ERROR', 'BUCKET_RETRY_FAIL', { store, query, page });
-                const status = retryError.response?.status || retryError.statusCode || 500;
-                const errorData = { error: { message: `Retry after 429 failed. Status: ${status}`, status: status, details: retryError.message }, results: [], total_pages: 0, current_page: 1 };
-                return { data: errorData, waitMs: BUCKET_RETRY_DELAY_MS };
+    for (let again = 0; ; again += 1) {
+        await waitForTurn(storeKey);
+        const waitMs = Date.now() - began;
+        try {
+            return { data: await _fetchPriceDataFromApi(store, query, page, log), waitMs: again > 0 ? waitMs : 0 };
+        } catch (error) {
+            if (error.statusCode !== 429) {
+                log(`Unhandled error during fetchStoreSafe: ${error.message}`, 'CRITICAL', 'BUCKET_ERROR', { store, query, page });
+                return failed(500, `Unexpected error during safe fetch: ${error.message}`);
             }
+            const isUsedUp = /\bquota\b/i.test(error.message);
+            if (isUsedUp || again >= AGAIN_AFTER_MS.length) {
+                log(`${store}'s search turned "${query}" away: ${error.message}`, 'ERROR', 'BUCKET_RETRY_FAIL', { store, query, page });
+                return failed(429, isUsedUp ? 'The searches for this month are used up.' : 'The store gets too many searches.', error.message);
+            }
+            slowDown(storeKey);
+            log(`${store}'s search was asked too fast. "${query}" comes again in ${AGAIN_AFTER_MS[again]} ms, and it's ${paceOf(storeKey).rate} a second now.`, 'WARN', 'BUCKET_RETRY');
+            await delay(AGAIN_AFTER_MS[again]);
         }
-        log(`Unhandled error during fetchStoreSafe: ${error.message}`, 'CRITICAL', 'BUCKET_ERROR', { store, query, page });
-        const errorData = { error: { message: `Unexpected error during safe fetch: ${error.message}`, status: 500 }, results: [], total_pages: 0, current_page: 1 };
-        return { data: errorData, waitMs: 0 };
     }
 }
 

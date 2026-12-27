@@ -90,6 +90,7 @@ test('the setup form says what each tier costs', async () => {
   const { budgetOptions, budgetHint } = await helpers;
   assert.deepEqual(budgetOptions.map(({ value, label }) => [value, label]), [['Extreme Budget', 'Low: $80 to $100 a week'], ['Best Value', 'Mid: $100 to $140 a week'], ['Quality Focus', 'High: $140 to $180 a week']]);
   assert.ok(!/3 days/.test(budgetHint('Best Value', 7))); assert.match(budgetHint('Best Value', '3'), /\$43 to \$60 for 3 days/);
+  assert.match(budgetHint('Quality Focus', '1'), /can cost more.*whole packs/); assert.ok(!/whole packs/.test(budgetHint('Quality Focus', '5')));
 });
 test('the budget is saved with a plan', async () => {
   const kept = {}; globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: (key) => { delete kept[key]; } }; globalThis.sessionStorage = globalThis.localStorage;

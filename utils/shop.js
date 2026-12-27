@@ -18,6 +18,7 @@ const { createClient } = require('@vercel/kv');
 const { hasApi, categoriesOf, searchShop, openCategory, labelOf, ShopError, APART_MS } = require('./shop-api');
 const { withUnitsRight } = require('./nutrition-label');
 const { inTurns } = require('./in-turns');
+const { within } = require('./within');
 
 const kv = createClient({ url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN });
 const hasStorage = () => Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
@@ -33,7 +34,7 @@ const DOWN_AFTER = 4;            // failures in a row
 const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
 const WAITS_MS = [3000, 6000];   // before asking a shop that stopped answering whether it's back. Everybody who's waiting for their plan waits along.
 const IS_OFFLINE = /\b(?:offline|maintenance|temporarily unavailable)\b/i; // the shop's own website: that takes hours, not seconds
-const STORAGE_MS = 1500;
+const STORAGE_MS = 1500, NO_STORAGE = 'no answer from storage';
 const QUICK_MS = 5000;
 const CALLS_AT_ONCE = 12;        // enough to go on at the pace the API allows while some take four seconds or more
 const AFTER_SEARCHES = 10;       // added to the day for labels: what isn't found yet needs one too, so searches go first
@@ -41,11 +42,6 @@ const READS_AT_ONCE = 8;         // reads that start together come back together
 
 const keyFor = (store, name) => `cheffy:shop:v1:${store.toLowerCase()}:${name}`;
 const parsed = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
-
-async function within(ms, promise) {
-  let timer;
-  try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer from storage')), ms); })]); } finally { clearTimeout(timer); }
-}
 
 /** What's left, by the time that's worth knowing: after the month is over there are calls again. */
 function callsNow(record) {
@@ -74,7 +70,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   const recall = (name, day) => (notThere.has(name) ? null : readInTurn(async () => {
     if (!usable()) return null;
     try {
-      const value = parsed(await within(STORAGE_MS, kv.get(keyFor(store, name))));
+      const value = parsed(await within(STORAGE_MS, kv.get(keyFor(store, name)), NO_STORAGE));
       storageFails = 0;
       if (!value) notThere.add(name);
       return value;

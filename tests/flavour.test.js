@@ -106,6 +106,14 @@ test('the ones that cook hear how food gets its taste', () => {
   assert.match(chef, /spices.*hot oil/i); assert.match(chef, /sour.*last/i); assert.match(chef, /taste it/i);
 });
 
+test('a few days share their jars on any budget, since each is paid in full', () => {
+  let seed = 7; const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const jarsOf = (days, more = {}) => { let all = 0, kitchens = 0; for (let i = 0; i < 300; i += 1) { const styles = pickStyles({ days, formData: { costPriority: 'Quality Focus', mealVariety: 'Balanced Variety', ...more }, random }); all += new Set(styles.flatMap(({ jars }) => jars)).size; kitchens += styles.length; } return [all / 300, kitchens / 300]; };
+  const [few, many] = [jarsOf(3), jarsOf(7)];
+  assert.ok(few[0] <= 8.2 && many[0] > few[0] + 3, `${few} and ${many}`);
+  assert.equal(jarsOf(3, { mealVariety: 'High Repetition' })[1], 2); // who likes to repeat has two lunches and two dinners in three days
+  assert.ok(jarsOf(3)[1] > 2);
+});
 test('it knows which seasonings a dish is named after', () => {
   for (const [dish, food] of [['Lemon Oregano Chicken', 'lemon'], ['Lemon Oregano Chicken', 'dried oregano'], ['Chilli Lime Noodles', 'limes'], ['Chilli Lime Noodles', 'chilli flakes'], ['Thai Red Curry', 'red curry paste'], ['Curried Egg Hash', 'curry powder'], ['Honey Soy Tofu', 'soy sauce'], ['Smoky Bean Chilli', 'smoked paprika'], ['Minted Lamb', 'mint'], ['Creamy Miso Salmon', 'white miso paste'], ['Teriyaki Salmon', 'teriyaki sauce'], ['Garlic Prawns', 'garlic']]) assert.equal(isNamedAfter(dish, food), true, `${dish}: ${food}`);
   for (const [dish, food] of [['Red Lentil Soup', 'red curry paste'], ['Red Capsicum Soup', 'red wine vinegar'], ['Fresh Tomato Pasta', 'fresh basil'], ['Fish Tacos', 'fish sauce'], ['Tomato Soup', 'tomato paste'], ['Chicken Rice', 'chicken stock'], ['Green Bean Salad', 'green curry paste'], ['Rice Bowl', 'rice vinegar'], ['Dried Fruit Muesli', 'dried oregano']]) assert.equal(isNamedAfter(dish, food), false, `${dish}: ${food}`);

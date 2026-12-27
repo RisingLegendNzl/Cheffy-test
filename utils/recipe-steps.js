@@ -8,6 +8,7 @@
 'use strict';
 
 const { weighedAs } = require('./amounts');
+const { isFlesh } = require('./food-needs');
 
 // ── Water ──
 
@@ -84,4 +85,23 @@ const withoutWashedMeat = (steps) => steps.map((step) => step
   .replace(LISTED, (_, rest, _cut, meat) => `${rest}, but not ${/^(?:the|your|all|each) /i.test(meat) ? '' : 'the '}${meat}`)
   .replace(/(^|[.!?]\s+)([a-z])/g, (_, before, letter) => before + letter.toUpperCase()));
 
-module.exports = { waterProblems, waterIn, washedMeat, withoutWashedMeat };
+// ── Clean hands ──
+
+const READY_TO_EAT = /\b(?:canned|tinned|smoked|cooked|roast(?:ed)?|bbq|rotisserie|ham|salami|prosciutto|pastrami)\b/i, STINGS = /\bchill?i(?:es|s)?\b/i, EGGS = /\beggs?\b/i;
+const HANDS = /(^|[.!?] +|[;:] *|,? (?:and |then )+)wash (?:your |both )*hands\b[^.;!?]*([.;!?] *|$)/gi;
+/**
+ * The steps without the washing of hands that nobody needs: only after raw meat, poultry, fish or eggs, and once. An AI that's told to say it
+ * says it after garlic too. foods: the names of what's in the dish
+ */
+function withoutNeedlessWashing(steps, foods) {
+  const isRaw = foods.some((food) => isFlesh(food) && !READY_TO_EAT.test(food)), hasEggs = foods.some((food) => EGGS.test(food));
+  let isSaid = false;
+  return steps.map((step) => step.replace(HANDS, (all, before, end) => {
+    const what = /\b(?:handling|touching|cutting|chopping) (?:the |your |any |raw )*([a-z ]+)/i.exec(all)?.[1] || '', isAbout = !what || /^(?:it|them|that)\b/i.test(what) || isFlesh(what) || EGGS.test(what);
+    if (STINGS.test(all) || (isAbout && (hasEggs && EGGS.test(step) || (isRaw && !isSaid)))) { isSaid = isSaid || isRaw; return all; }
+    const isWhole = !before || /^[.!?]/.test(before);
+    return isWhole ? before : `. ${/^[.;!?]/.test(end) ? '' : end}`;
+  }).trim()).filter(Boolean);
+}
+
+module.exports = { waterProblems, waterIn, washedMeat, withoutWashedMeat, withoutNeedlessWashing };

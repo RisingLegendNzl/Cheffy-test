@@ -34,7 +34,7 @@ const GROUPS = {
     pattern: /\b(?:beef(?! (?:stock|broth|flavou?r\w*))|(?:sirloin|rump|scotch|porterhouse|eye) (?:steaks?|fillets?)|lamb|kangaroo|veal|mussels?|oysters?(?! (?:sauce|mushrooms?))|prawns?|chicken thighs?|pumpkin seeds?|pepitas|tofu)\b/i, cheap: ['chicken thigh fillets', 'lean beef mince', 'firm tofu', 'pumpkin seeds'], good: ['lean beef mince', 'prawns', 'chicken thigh fillets', 'firm tofu', 'pumpkin seeds'] },
   grains: { say: 'whole grains', role: 'carbs', portion: 60, aWeek: 5, pattern: /\b(?:brown rice|quinoa|oats|buckwheat|bulgur|barley|freekeh|whole ?(?:meal|grain|wheat)|multigrain|rye bread)\b/i, cheap: ['rolled oats', 'brown rice'], good: ['brown rice', 'quinoa', 'rolled oats'] },
   colour: { say: 'berries, citrus or kiwi fruit', role: 'fruit', portion: 110, aWeek: 4,
-    pattern: /\b(?:berries|strawberr(?:y|ies)|blueberr(?:y|ies)|raspberr(?:y|ies)|blackberr(?:y|ies)|oranges?(?! juice)|mandarins?|grapefruits?|kiwi ?fruits?|kiwis?|pomegranates?|cherr(?:y|ies)|watermelon)\b/i, cheap: ['oranges', 'frozen mixed berries'], good: ['strawberries', 'oranges', 'frozen mixed berries'] },
+    pattern: /\b(?:berries|strawberr(?:y|ies)|blueberr(?:y|ies)|raspberr(?:y|ies)|blackberr(?:y|ies)|oranges?(?! (?:juice|capsicums?|peppers?|sweet|lentils?))|mandarins?|grapefruits?|kiwi ?fruits?|kiwis?|pomegranates?|cherr(?:y|ies)(?! tomato)|watermelon)\b/i, cheap: ['oranges', 'frozen mixed berries'], good: ['strawberries', 'oranges', 'frozen mixed berries'] },
   cocoa: { say: 'cocoa or a little dark chocolate', role: 'flavour', portion: 12, aWeek: 3, pattern: /\b(?:cocoa|cacao|dark chocolate)\b/i, cheap: ['cocoa powder'], good: ['dark chocolate', 'cocoa powder'] },
 };
 

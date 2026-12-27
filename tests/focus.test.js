@@ -71,6 +71,13 @@ test('it says on how many days there\'s something of each group, and which dishe
   assert.deepEqual(groupsWith(['salmon fillets'], ['oilyFish'], form({ costPriority: 'Extreme Budget' })), []); // the tinned ones do for that
   assert.deepEqual(groupsWith(['canned sardines'], ['oilyFish'], form({ costPriority: 'Extreme Budget' })), ['oilyFish']);
 });
+test('cherry tomatoes and orange capsicums are no colourful fruit, in the plan and in what the app says about it', async () => {
+  assert.deepEqual(groupsWith(['cherry tomatoes', 'orange capsicum', 'orange juice', 'orange sweet potato'], ['colour'], form()), []); // on 27 December 2026 the tomatoes counted
+  for (const fruit of ['cherries', 'frozen cherries', 'oranges', 'navel oranges', 'orange', 'kiwi fruit', 'strawberries']) assert.deepEqual(groupsWith([fruit], ['colour'], form()), ['colour'], fruit);
+  const { focusRows } = await helper, plan = (key) => [{ dayNumber: 1, meals: [{ type: 'Dinner', name: 'Chicken Couscous', items: [{ key, food: key, amount: 120, measure: 'g', qty: 120, unit: 'g' }] }] }], said = (key) => JSON.stringify(focusRows({ focus: { id: 'dense', parts: ['dense'] } }, plan(key), { [key]: { originalIngredient: key } }));
+  assert.doesNotMatch(said('cherry tomatoes'), /[Cc]herry tomatoes/);
+  assert.match(said('oranges'), /[Oo]ranges/);
+});
 test('every food it can add has numbers in Cheffy\'s table, and is in its own group', async () => {
   const { tableFacts } = require('../utils/nutrition-facts');
   for (const [id, { pattern, cheap, good }] of Object.entries(GROUPS)) for (const food of new Set([...cheap, ...good])) {
