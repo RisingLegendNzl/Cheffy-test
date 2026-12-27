@@ -5,7 +5,8 @@
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
 import { addUp, amountIn, countedRows, describeAmount, inKcal, inKj, isLess, rowKey, tableRows } from '../helpers/nutrition';
-import { describeSmall, mostOf, vitaminsOf } from '../helpers/vitamins';
+import { describeSmall, mostOf, vitaminsIn, vitaminsOf, worthListing } from '../helpers/vitamins';
+import { Icon } from '../prep/pieces';
 
 const None = () => <span aria-hidden="true">–</span>;
 
@@ -170,6 +171,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
 
 const withHints = ({ rows, foods }) => rows.map((row) => (row.from < foods ? { ...row, hint: `from ${row.from} of ${foods} foods` } : row));
 const hasGaps = ({ rows, foods }) => rows.some(({ from }) => from < foods);
+const ofADay = (sum) => ({ ...sum, rows: worthListing(sum) });
 const GAPS = 'Where only some of the foods have a number, the real amount can be higher.';
 const FROM = { label: 'from the label', table: "Cheffy's number", estimate: 'an estimate', missing: 'not counted: no numbers for it' };
 
@@ -208,9 +210,34 @@ export const MealNutrition = ({ meal, results, targets, describeItem }) => {
   );
 };
 
+/**
+ * The vitamins and minerals of a day, or an average one, closed until it's tapped. Labels hardly ever have them, so nearly all of it is what
+ * FSANZ measured in foods like these. That's an estimate, and the words say so.
+ */
+const VitaminsAdded = ({ items, days = 1, results }) => {
+  const sum = vitaminsIn(items, results);
+  if (!sum) return null;
+  const { without } = sum, rows = sum.rows.filter(({ id }) => id !== 'sodium'); // that's in the table above
+  return (
+    <details className="ps-card ps-budget-more ps-noprint">
+      <summary><b>Vitamins and minerals</b><span>{days > 1 ? 'A day, estimated' : 'Estimated'}</span><Icon name="down" size={20} strokeWidth={2.8} /></summary>
+      <div className="ps-together-in">
+        <table className="ps-spread">
+          <thead><tr><th scope="col"><span className="ps-sr">Nutrient</span></th><th scope="col">{days > 1 ? 'Average' : 'About'}</th><th scope="col">% of a day</th></tr></thead>
+          <tbody>{rows.map(({ id, name, unit, amount, daily }) => <tr key={id}><th scope="row">{name}</th><td>{describeSmall(amount / days, unit)}</td><td>{daily === undefined ? <None /> : `${Math.round(daily / days)}%`}</td></tr>)}</tbody>
+        </table>
+        <p className="ps-smallprint">
+          An estimate, from what Food Standards Australia New Zealand measured in foods like these, or a product's own label where that has it.{without.length > 0 && ` There are no numbers for ${inWords(without)}, so ${without.length > 1 ? "those don't" : "that doesn't"} count.`} The foods are counted as you buy them, and cooking takes some of the vitamin C and folate.
+        </p>
+        <p className="ps-smallprint">% of a day is for an average adult, by the Food Standards Code. It has none for potassium. This is about what's in the food, not how much of it your body takes in.</p>
+      </div>
+    </details>
+  );
+};
+
 /** Everything in the day, next to the targets, and what's been eaten of it. */
 export const DayNutrition = ({ meals, isEaten, results, targets }) => {
-  const items = (list) => list.flatMap((meal) => meal.items || []), sum = addUp(items(meals), results);
+  const items = (list) => list.flatMap((meal) => meal.items || []), all = addUp(items(meals), results), sum = all && ofADay(all);
   if (!sum) return null;
   const eaten = addUp(items(meals.filter(isEaten)), results), eatenOf = new Map((eaten?.rows || []).map((row) => [rowKey(row), row]));
   const columns = [
@@ -219,23 +246,29 @@ export const DayNutrition = ({ meals, isEaten, results, targets }) => {
     ...(targets?.calories > 0 ? [{ head: 'Target', amount: (row) => targetOf(targets, row.id) }] : []),
   ];
   return (
-    <Label title="Nutrition for the day" columns={columns} rows={withHints(sum)}>
-      {hasGaps(sum) && <div className="ps-nip-more"><p>{GAPS}</p></div>}
-    </Label>
+    <>
+      <Label title="Nutrition for the day" columns={columns} rows={withHints(sum)}>
+        {hasGaps(sum) && <div className="ps-nip-more"><p>{GAPS}</p></div>}
+      </Label>
+      <VitaminsAdded items={items(meals)} results={results} />
+    </>
   );
 };
 
 /** What the plan comes to on an average day, next to the targets. */
 export const PlanNutrition = ({ mealPlan, results, targets }) => {
-  const days = (mealPlan || []).filter((day) => day?.meals?.length > 0), sum = addUp(days.flatMap(({ meals }) => meals.flatMap((meal) => meal?.items || [])), results);
+  const days = (mealPlan || []).filter((day) => day?.meals?.length > 0), items = days.flatMap(({ meals }) => meals.flatMap((meal) => meal?.items || [])), all = addUp(items, results), sum = all && ofADay(all);
   if (!sum) return null;
   const columns = [
     { head: days.length === 1 ? 'Planned' : 'Average', amount: (row) => row.amount / days.length },
     ...(targets?.calories > 0 ? [{ head: 'Target', amount: (row) => targetOf(targets, row.id) }] : []),
   ];
   return (
-    <Label title={days.length === 1 ? 'Nutrition for the day' : 'Nutrition on an average day'} columns={columns} rows={withHints(sum)}>
-      {hasGaps(sum) && <div className="ps-nip-more"><p>{GAPS}</p></div>}
-    </Label>
+    <>
+      <Label title={days.length === 1 ? 'Nutrition for the day' : 'Nutrition on an average day'} columns={columns} rows={withHints(sum)}>
+        {hasGaps(sum) && <div className="ps-nip-more"><p>{GAPS}</p></div>}
+      </Label>
+      <VitaminsAdded items={items} days={days.length} results={results} />
+    </>
   );
 };

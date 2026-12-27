@@ -4,6 +4,7 @@
 import { priceList } from './packs.js';
 
 export const WEEK = 7;
+const SHORT = 5; // days
 const HEADROOM = 0.15; // of the low end. Only for calories and macros that can't be reached without it.
 
 // The server has the same ones: see utils/budget.js. The choices keep the names they've always had, since saved profiles and
@@ -33,7 +34,8 @@ export const budgetOptions = CHOICES.map((choice) => { const { tier, from, to } 
 /** What a choice means, for under the box in the setup form. */
 export function budgetHint(choice, days) {
   const count = Number(days) || WEEK, { philosophy, from, to } = budgetFor(choice, count);
-  return count < WEEK ? `${philosophy} That's $${from} to $${to} for ${count === 1 ? '1 day' : `${count} days`}.` : philosophy;
+  const short = count < SHORT ? ' A plan this short can cost more, since the store only sells whole packs.' : '';
+  return count < WEEK ? `${philosophy} That's $${from} to $${to} for ${count === 1 ? '1 day' : `${count} days`}.${short}` : philosophy;
 }
 
 const money = (value) => `$${value.toFixed(2)}`;

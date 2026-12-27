@@ -391,9 +391,11 @@ const useAppLogic = ({
 
     const addLog = useCallback((entry) => setDiagnosticLogs(prev => [...prev, entry]), []);
 
-    /** Asks for a name again when Cheffy was closed before the last plan got one. */
-    const handleUnsavedPlan = useCallback(({ mealPlan: days, uniqueIngredients: items }) => {
+    /** Asks for a name again when Cheffy was closed before the last plan got one. Null takes the question back: another plan is on the screen now. */
+    const handleUnsavedPlan = useCallback((plan) => {
+        if (!plan) return setShowSuccessModal(false);
         if (getCachedRunState().runId) return; // a newer plan is on its way
+        const { mealPlan: days, uniqueIngredients: items } = plan;
         setPlanStats([
             { label: 'Days', value: days.length },
             { label: 'Meals', value: days.reduce((sum, day) => sum + (day?.meals?.length || 0), 0) },

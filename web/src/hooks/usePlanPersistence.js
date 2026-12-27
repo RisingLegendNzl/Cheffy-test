@@ -511,6 +511,7 @@ const usePlanPersistence = ({
             if (isCleared && !isNewerThan(open, { savedAt })) return; // taken off this device since it was opened
             const plan = await fetchPlan(open.planId);
             if (!isUntouched()) return;
+            if (cached && !here.planId) onUnsavedPlan?.(null); // or the name would go to the plan from the account
             showPlan(plan, { withForm: false }); // the form has the latest from the profile
             cachePlan(plan, { planId: plan.planId, planName: plan.name, changedAt: plan.changedAt });
         })().catch((error) => {
