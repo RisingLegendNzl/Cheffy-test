@@ -343,7 +343,7 @@ function summaryOf(dayPlans) {
 // HANDLER
 // ============================================================================
 
-module.exports = async (request, response) => {
+const serve = async (request, response) => {
     const startedAt = Date.now();
     const run_id = crypto.randomUUID();
 
@@ -529,4 +529,5 @@ module.exports = async (request, response) => {
     }
 };
 
+module.exports = (request, response) => (request.method === 'GET' && process.env.VERCEL_ENV === 'preview' ? require('../../utils/try-plan')(serve, request, response) : serve(request, response)); // only on the test branch
 module.exports.getRunStatus = getRunStatus;
