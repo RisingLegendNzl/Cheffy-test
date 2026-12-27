@@ -28,6 +28,7 @@
 const axios = require('axios');
 const { createClient } = require('@vercel/kv');
 const { untilNewSpecials } = require('./shop');
+const { within } = require('./within');
 
 // ============================================================
 // CONFIG
@@ -94,10 +95,7 @@ function recordKvFailure(log, op) {
 async function kvGetSafe(key, log) {
   if (!isKvAvailable()) return null;
   try {
-    const result = await Promise.race([
-      kv.get(key),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('KV_TIMEOUT')), KV_TIMEOUT_MS)),
-    ]);
+    const result = await within(KV_TIMEOUT_MS, kv.get(key), 'KV_TIMEOUT');
     recordKvSuccess();
     return result;
   } catch (err) {

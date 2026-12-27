@@ -45,3 +45,25 @@ test('a food that\'s been looked for once goes on before others begin', async ()
   const last = asked.findLastIndex((query) => /salsify/.test(query));
   assert.ok(last > 0 && asked.slice(0, last + 1).filter((query) => !/salsify/.test(query)).length <= 1, asked.join(', '));
 });
+const refusal = (message) => Object.assign(new Error('Request failed with status code 429'), { response: { status: 429, data: { message } } });
+test('a search that\'s turned away for coming too fast comes again, a bit later, and the rest slow down', async () => {
+  // From Sydney a search takes a tenth of a second, so many more go out than the shop may be used to
+  const shopSays = answer.axios, starts = [];
+  answer.axios = async (url, config) => {
+    const now = Date.now(), soFar = starts.filter((at) => now - at < 1000).length;
+    starts.push(now);
+    if (soFar >= 8) throw refusal('You have exceeded the rate limit per second for your plan, PRO, by the API provider');
+    return shopSays(url, config);
+  };
+  const inTurn = inTurns(5), found = await Promise.all(Array.from({ length: 30 }, (_, i) => fetchPriceData('Woolworths', `Woolworths rolled oats ${i}`, 1, quiet, { inTurn })));
+  assert.deepEqual(found.map(({ data }) => data.results?.length || 0), Array(30).fill(1));
+  const refused = starts.length - 30;
+  assert.ok(refused > 0 && refused < 15, `${refused} turned away`);
+});
+test('when the month\'s searches are used up it\'s no use to ask again', async () => {
+  let count = 0;
+  answer.axios = async () => { count += 1; throw refusal('You have exceeded the MONTHLY quota for Requests on your current plan, BASIC.'); };
+  const { data } = await fetchPriceData('Woolworths', 'Woolworths plums', 1, quiet);
+  assert.equal(data.error.status, 429);
+  assert.equal(count, 1);
+});
