@@ -5,8 +5,8 @@
  * measured, no raw meat is washed, and there's nothing in it that someone can't have, and no promise about their health.
  *
  * All recipes of a plan are written at the same time, and a dish that's there twice only once. Another one is only asked for when something
- * is really wrong, since that's what everybody waits for: a step more than a simple dish should have is fine, and salt and pepper that were
- * forgotten are put in here.
+ * is really wrong, since that's what everybody waits for: a step more than a simple dish should have is fine, and what's easily put right is put
+ * right here. Salt and pepper that were forgotten, how much a splash of water is, a food in the description that isn't in the dish.
  */
 
 'use strict';
@@ -14,8 +14,8 @@
 const { validateChefRecipeShape } = require('./llm-provider.js');
 const { askAI } = require('./ask-ai');
 const { recipePrompt, swapRecipePrompt } = require('./plan-prompts');
-const { notInIt, notUsed, plainName, recipeProblems, wordsLeftOf, saidIn } = require('./dish-check');
-const { waterIn, withoutWashedMeat, withoutNeedlessWashing } = require('./recipe-steps');
+const { notInIt, notUsed, plainName, trueDescription, recipeProblems, wordsLeftOf, saidIn } = require('./dish-check');
+const { waterIn, withWaterMeasured, withoutWashedMeat, withoutNeedlessWashing } = require('./recipe-steps');
 const { needsIn, notAllowed } = require('./food-needs');
 const { levelProblems, minutesIn } = require('./complexity');
 const { withoutClaims } = require('./claims');
@@ -61,6 +61,12 @@ function withPinches(answer, items) {
     return { ...answer, instructions: SERVES.test(steps[last]) ? [...steps.slice(0, last), `${season} ${steps[last]}`] : [...steps, season] };
 }
 
+/** What's put right here, since waiting for another recipe takes three seconds or more: everybody waits for the last one. */
+function putRight(answer, items) {
+    const recipe = { ...withPinches(answer, items), description: trueDescription(answer.description, items) };
+    return { ...recipe, instructions: withWaterMeasured(recipe, items) };
+}
+
 /** Two meals with the very same in them have the same recipe. */
 const sameAs = ({ name, level, items }) => JSON.stringify([name, level, items.map(({ key, qty_value, qty_unit, aside }) => [key, qty_value, qty_unit, Boolean(aside)])]);
 
@@ -86,7 +92,7 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
                 models, payload: recipePrompt(meal, missing, formData), label: `Recipe for "${meal.name}"`, log, ...ai, timeoutMs: Math.min(ai.timeoutMs, (giveUpAt + AFTER_THAT - Date.now()) / 2),
                 check: (answer) => {
                     checkRecipe(answer);
-                    Object.assign(answer, withPinches(answer, meal.items));
+                    Object.assign(answer, putRight(answer, meal.items));
                     const banned = offLimits(answer, meal.items, limits);
                     if (banned.length > 0) throw new Error(`it has ${banned.join(', ')}, which they can't have`);
                     const quick = tooQuick(meal.name, keys, minutesIn(answer)), wrong = [...recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal), ...(quick ? [quick] : [])], off = levelProblems(answer, meal.level, { isSlow: isSlow(meal.name, keys) }), problems = [...wrong, ...off];
@@ -130,6 +136,7 @@ async function rewriteRecipe(meal, { from, to, how, needs, models, log }) {
             models, payload: swapRecipePrompt(meal, { from, to, how }, { missing, problems, needs }), label: `Recipe for "${meal.name}" with ${to}`, log, ...aiFor(meal.level),
             check: (answer) => {
                 checkRecipe(answer);
+                Object.assign(answer, putRight(answer, items));
                 const named = missing.length > 0 ? { ...answer, name: typeof answer.name === 'string' && answer.name.trim().length <= LONGEST_NAME ? answer.name.trim() : '' } : { ...answer, name: meal.name };
                 const text = [named.name, answer.description, ...answer.instructions].join(' '), left = saidIn(text, old), banned = offLimits(named, items, limits);
                 const wrong = [

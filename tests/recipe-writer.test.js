@@ -42,6 +42,15 @@ test('salt and pepper that the steps forgot are put in, without asking again', a
   assert.match(meals[0].instructions.join(' '), /salt and black pepper/);
   assert.match(meals[0].instructions.at(-1), /Serve the eggs on the toast\.$/); // before it's served
 });
+test('a splash of water, or a word too many in the description, is put right without asking again', async () => {
+  const first = await write([TOAST()], () => ({ ...GOOD, instructions: [GOOD.instructions[0], 'Heat the olive oil in a pan and fry the 2 eggs, with a splash of water and the lid on, for 3 minutes.', GOOD.instructions[2]] }));
+  assert.equal(first.asked.length, 1);
+  assert.match(first.meals[0].instructions[1], /a splash of water \(30ml\) and the lid on/);
+  assert.equal(first.meals[0].water, 30);
+  const second = await write([TOAST()], () => ({ ...GOOD, description: 'Soft eggs on crisp toast. Finished with melted cheddar cheese.' })), third = await write([TOAST()], () => ({ ...GOOD, description: 'Soft eggs and avocado on crisp toast.' }));
+  assert.deepEqual([second.asked.length, second.meals[0].description], [1, 'Soft eggs on crisp toast.']);
+  assert.deepEqual([third.asked.length, third.meals[0].description], [1, 'Made with free range eggs and wholemeal bread.']);
+});
 test('nobody\'s told to wash their hands after toast', async () => {
   const { asked, meals } = await write([TOAST({ name: 'Garlic Toast', items: [item('wholemeal bread', 2, 'slice'), item('garlic', 5), item('olive oil', 5, 'ml')] })], () => ({ ...GOOD, description: 'Crisp and garlicky.', instructions: ['Grate the garlic and stir it into the olive oil. Wash your hands, knife and board after handling the raw garlic.', 'Toast the wholemeal bread for 3 minutes, and brush it with the oil.'] }));
   assert.equal(asked.length, 1);
