@@ -21,7 +21,7 @@ export const FOOD_GROUPS = {
   nuts: { label: 'Nuts and seeds', least: 8, pattern: /\b(?:almonds?|cashews?|walnuts?|hazelnuts?|pistachios?|pecans?|brazil nuts?|mixed nuts|(?:pumpkin|sunflower|sesame|chia|hemp) seeds?|pepitas|tahini)\b/i },
   zinc: { label: 'Foods with zinc', least: 10, pattern: /\b(?:beef(?! (?:stock|broth|flavou?r\w*))|(?:sirloin|rump|scotch|porterhouse|eye) (?:steaks?|fillets?)|lamb|kangaroo|veal|mussels?|oysters?(?! (?:sauce|mushrooms?))|prawns?|chicken thighs?|pumpkin seeds?|pepitas|tofu)\b/i },
   grains: { label: 'Whole grains', least: 25, pattern: /\b(?:brown rice|quinoa|oats|buckwheat|bulgur|barley|freekeh|whole ?(?:meal|grain|wheat)|multigrain|rye bread)\b/i },
-  colour: { label: 'Berries, citrus and kiwi fruit', least: 40, pattern: /\b(?:berries|strawberr(?:y|ies)|blueberr(?:y|ies)|raspberr(?:y|ies)|blackberr(?:y|ies)|oranges?(?! juice)|mandarins?|grapefruits?|kiwi ?fruits?|kiwis?|pomegranates?|cherr(?:y|ies)|watermelon)\b/i },
+  colour: { label: 'Berries, citrus and kiwi fruit', least: 40, pattern: /\b(?:berries|strawberr(?:y|ies)|blueberr(?:y|ies)|raspberr(?:y|ies)|blackberr(?:y|ies)|oranges?(?! (?:juice|capsicums?|peppers?|sweet|lentils?))|mandarins?|grapefruits?|kiwi ?fruits?|kiwis?|pomegranates?|cherr(?:y|ies)(?! tomato)|watermelon)\b/i },
   cocoa: { label: 'Cocoa and dark chocolate', least: 3, pattern: /\b(?:cocoa|cacao|dark chocolate)\b/i },
 };
 

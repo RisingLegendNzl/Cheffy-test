@@ -23,7 +23,7 @@ const OTHER_MEAL = 0.12;                // a lunch for dinner, or the other way 
 const AGAIN = [0.06, 0.3, 1], TOO_OFTEN = 4; // the same dish once more, for who likes to repeat, now and then, or hardly ever. And past the most they'd have it.
 const DAY_IN_DAY_OUT = 25, A_FEW = 4;   // and every day of a short plan, when they wouldn't have it that often. A week on a small budget can need that.
 const ONE_KIND_LESS = 0.45;             // for every dish fewer than there should be, of the breakfasts, say
-const ALIKE = 0.5, NEXT_DAY = 0.08;    // another with the same main food or of the same kind that day, and the same dish the day after
+const ALIKE = 0.5, SAME_FORM = 1, NEXT_DAY = 0.08; // another with the same main food that day, another pasta or stew, and the same dish the day after
 const GREENS = 0.5;                     // no vegetables, or no fruit
 const FOCUS = 10;                       // a day without what the focus of the menu asks for: that's what they chose it for
 const NOT_ASKED = 100, TWICE_A_DAY = 25; // what they asked for isn't there, and the same dish twice on a day
@@ -81,8 +81,8 @@ function sized(parts, foods, kcal) {
  * @param {boolean} [ask.isCheapest] - Only for what it costs: as little as possible, whatever anyone thinks of it. keepsWishes: but with
  *   everything they asked for, and what the focus is about
  * @param {string[]} [ask.from] - The ids of a menu to start from, when only little has changed since that was chosen
- * @returns {{ menu: object[], amounts: Map<string, number>, cost: number, unmet: number[], isOnTarget: boolean, score: number }|null} menu: a dish for every slot.
- *   score: what's against it in all, in dollars. unmet: wishes
+ * @returns {{ menu: object[], amounts: Map<string, number>, cost: number, unmet: number[], lacks: string[], isOnTarget: boolean, score: number }|null} menu: a dish for every slot.
+ *   score: what's against it in all, in dollars. unmet: wishes. lacks: groups of the focus that aren't there on enough days
  */
 function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 1, repeats, wishes = 0, focus = {}, always = [], otherMeal = OTHER_MEAL, isCheapest = false, keepsWishes = false, from = null }) {
   const isMain = (type) => type === 'Lunch' || type === 'Dinner', fits = (dish, type) => dish.type === type || (isMain(dish.type) && isMain(type));
@@ -141,7 +141,7 @@ function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 
         const j = menu[other];
         if (j < 0) continue;
         if (dayOf[other] !== d) { if (kinOf[j] === kin && isMainAt[s]) harm += NEXT_DAY; }
-        else if (kinOf[j] !== kin && isMainAt[other] === isMainAt[s]) harm += ALIKE * ((mainOf[i] >= 0 && mainOf[i] === mainOf[j] ? 1 : 0) + (formOf[i] >= 0 && formOf[i] === formOf[j] ? 1 : 0));
+        else if (kinOf[j] !== kin && isMainAt[other] === isMainAt[s]) harm += (mainOf[i] >= 0 && mainOf[i] === mainOf[j] ? ALIKE : 0) + (formOf[i] >= 0 && formOf[i] === formOf[j] ? SAME_FORM : 0);
       }
       harm += GREENS * (short(veg + one.veg, VEG) - short(veg, VEG) + short(fruit + one.fruit, FRUIT) - short(fruit, FRUIT));
     }
@@ -233,7 +233,7 @@ function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 
   load(best.menu);
   return {
     menu: best.menu.map((i) => dishes[i]), amounts: new Map(keys.map((key, k) => [key, Math.max(sums[k], least[k])]).filter(([, amount]) => amount > 1e-6)), cost: Math.round(bill * 100) / 100,
-    unmet: [...met].flatMap((many, wish) => (many === 0 ? [wish] : [])), isOnTarget: offs.reduce((sum, off) => sum + off, 0) < 0.5, score: best.score,
+    unmet: [...met].flatMap((many, wish) => (many === 0 ? [wish] : [])), lacks: groups.filter((_, g) => daysWith[g] < needed[g]), isOnTarget: offs.reduce((sum, off) => sum + off, 0) < 0.5, score: best.score,
   };
 }
 
