@@ -16,6 +16,7 @@ test('Cheffy uses models that OpenAI keeps, also when an older one was picked in
   assert.deepEqual(modelsFor(undefined, quiet), ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-5.1']);
   for (const old of ['gpt-5.1', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini', 'gemini-2.0-flash', 'nonsense']) assert.equal(modelsFor(old, quiet)[0], 'gpt-6-luna', old);
   assert.deepEqual(modelsFor('gpt-6.1-terra', quiet), ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.1']);
+  assert.deepEqual(modelsFor('gpt-6.3-astra', quiet), ['gpt-6.3-astra', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-5.1']);
   assert.ok(!Object.keys(SUPPORTED_MODELS).some((model) => /^(?:gpt-4|o\d|gemini)/.test(model))); // gone on 14 January 2027, or already
 });
 test('a question asks for an answer without a pause to think, on the fast lane', () => {
@@ -24,7 +25,8 @@ test('a question asks for an answer without a pause to think, on the fast lane',
   assert.equal(body.service_tier, 'fast');
   assert.equal(body.stream, true);
   assert.deepEqual(body.response_format, { type: 'json_object' });
-  assert.equal(JSON.parse(buildLLMRequest('gpt-6.2-sol', payload, { agentType: 'menu' }).body).reasoning_effort, 'low'); // that one can't do without
+  for (const model of ['gpt-6.2-sol', 'gpt-6.3-astra']) assert.equal(JSON.parse(buildLLMRequest(model, payload, { agentType: 'menu' }).body).reasoning_effort, 'low', model); // those can't do without
+  assert.equal(JSON.parse(buildLLMRequest('gpt-6.3-astra', payload, { agentType: 'menu', isFast: true }).body).service_tier, 'fast');
 });
 test('an answer is read while it comes in', async () => {
   answer.openai = () => answer.stream('{"dishes":["a","b"]}', 4);

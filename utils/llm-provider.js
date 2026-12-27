@@ -24,6 +24,7 @@ const MODELS = {
   'gpt-6-luna': { provider: 'openai', label: 'GPT-6 Luna', least: 'none', isFast: true },
   'gpt-6.1-terra': { provider: 'openai', label: 'GPT-6.1 Terra', least: 'none', isFast: true },
   'gpt-6.2-sol': { provider: 'openai', label: 'GPT-6.2 Sol', least: 'low', isFast: true },
+  'gpt-6.3-astra': { provider: 'openai', label: 'GPT-6.3 Astra', least: 'low', isFast: true },
   'gpt-5.1': { provider: 'openai', label: 'GPT-5.1', least: 'none' },
 };
 

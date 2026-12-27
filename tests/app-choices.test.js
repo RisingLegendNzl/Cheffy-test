@@ -22,7 +22,7 @@ test('every model the app offers is one the server knows, and the usual one is t
 test('a model that OpenAI took away, or will soon, makes room for the usual one', async () => {
   const { knownModel, USUAL_MODEL } = await models;
   for (const old of ['gpt-5.1', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini', 'gemini-2.0-flash', '', null, undefined]) assert.equal(knownModel(old), USUAL_MODEL, String(old));
-  assert.equal(knownModel('gpt-6.1-terra'), 'gpt-6.1-terra');
+  for (const now of ['gpt-6.1-terra', 'gpt-6.3-astra']) assert.equal(knownModel(now), now);
 });
 
 // ── While a plan is made ──
