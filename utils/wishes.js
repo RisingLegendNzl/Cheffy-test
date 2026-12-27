@@ -9,6 +9,7 @@
 
 const { groupsIn, wantedIn } = require('./asked-for');
 const { needsIn, notAllowed } = require('./food-needs');
+const { ASKED, SLOW_DISH } = require('./slow-cooking');
 
 const word = (text) => new RegExp(`(?<![a-z])(?:${text})(?![a-z])`, 'i');
 const FOR_THE_MORNING = /pancakes|french toast|porridge|overnight|smoothies|benedict|big breakfast/, FRUIT = /^(?:banana|apple|pear|peach|nectarine|apricot|plum|grape|kiwi|kiwifruit|melon|watermelon|rockmelon|strawberry|blueberry|raspberry|blackberry|berry|cherry|date|fig|oat|yoghurt)$/;
@@ -17,6 +18,7 @@ const DISHES = [
   ['mac(?:aroni)?[ -]*(?:and|&|\'?n\'?)[ -]*cheese', 'mac(?:aroni)?[ -]*(?:and|&|\'?n\'?)[ -]*cheese|cheesy mac(?:aroni)?|macaroni cheese|cheese macaroni'],
   ['(?:shepherd|cottage)[\'’]?s?[\'’]? pies?', '(?:shepherd|cottage)[\'’]?s?[\'’]? pie|pie with (?:potato|mash)|potato[- ]topped pie'],
   ['(?:slow[- ]cooked |hearty |beef |lamb |irish )*(?:stews?|casseroles?|hot ?pots?)', '\\w*stew|casserole|ragout|hot ?pot|brais\\w+|goulash|bourguignon|tagine|slow[- ]cooked|cassoulet|cacciatore|pot roast'],
+  [ASKED, SLOW_DISH.source], // after the stews: "slow-cooked stews" is one wish
   ['fish (?:and|&|\'?n\'?) chips', 'fish (?:and|&|\'?n\'?) chips|(?:crumbed|battered|baked) fish with .*(?:chips|wedges)'], ['bangers (?:and|&) mash|sausages? (?:and|&|with) mash', 'bangers|sausages?.*mash'],
   ['spag(?:hetti)?[ -]*bol(?:ognese|ognaise)?|bolognese', 'bolognese|bolognaise|spag bol|meat sauce'], ['lasagn[ea]', 'lasagn[ea]'], ['carbonara', 'carbonara'], ['pasta bakes?', 'pasta bake|baked (?:pasta|penne|ziti|rigatoni)'], ['(?:chicken )?parm(?:a|igiana|y)?(?!esan)', 'parm(?:a|igiana|y)'],
   ['pizzas?', 'pizza|flatbread'], ['burgers?|hamburgers?', '\\w*burger|patt(?:y|ies)'], ['tacos?', 'tacos?'], ['burritos?|burrito bowls?', 'burrito'], ['nachos', 'nachos'], ['quesadillas?', 'quesadillas?'], ['fajitas?', 'fajitas?'], ['enchiladas?', 'enchiladas?'], ['chill?i con carne|bean chill?i', 'chill?i con carne|bean chill?i|\\w+ chill?i(?= with|$)'],

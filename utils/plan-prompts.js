@@ -16,6 +16,7 @@ const { LEVELS, levelsIn, levelOf } = require('./complexity');
 const { pickStyles, pickBreakfasts, describeStyles, describeBreakfasts, describeRecent } = require('./flavour-styles');
 const { focusIn, describeFocus } = require('./focus');
 const { withoutPrivate } = require('./claims');
+const { asksForIt, isSlow, slowDishLine, SLOW_RECIPE } = require('./slow-cooking');
 
 const MEALS = {
   3: ['Breakfast', 'Lunch', 'Dinner'],
@@ -92,11 +93,16 @@ const SWAPPER = `You are an expert dietitian and a careful shopper. Someone's sh
 Answer with one line of JSON and nothing else. No swaps at all is fine too:
 {"swaps":[{"food":3,"option":2,"why":"..."}]}`;
 
-/** The rules for a recipe, for how involved it is. Without a level it's written like an intermediate one, with nothing said about the time. */
-const chefFor = (level) => `You are an expert chef who writes clear recipes for home cooks, for food they want to make again.
+/**
+ * The rules for a recipe, for how involved it is. Without a level it's written like an intermediate one, with nothing said about the time.
+ * slowly: it's a braise or a stew that takes hours
+ */
+const chefFor = (level, slowly) => `You are an expert chef who writes clear recipes for home cooks, for food they want to make again.
 ${LEVELS[level] ? `
 HOW INVOLVED IT IS: ${level.toUpperCase()}
 ${LEVELS[level].recipe}
+` : ''}${slowly ? `
+${SLOW_RECIPE}
 ` : ''}
 HOW IT GETS ITS TASTE
 - Season while cooking, not only at the end: each part of the dish gets its own salt, spice or sauce.
@@ -189,6 +195,7 @@ function menuPrompt({ types, days, formData, perMeal, ideas = ideasFor({ days, f
     main.some((type) => sizeOf(type).calories >= A_BIG_MEAL) && `Those are big meals. They get there with foods that have a lot in them, such as ${FILLING.filter((food) => !notAllowed(food, limits)).join(', ')}, so each still fits on one plate: no more than 400g of potatoes, or 300g of vegetables.`,
     describeNeeds(limits),
     wishes.length > 0 && `They ask for: ${wishes.join('; ')}. Every one of those is a dish here, whatever the budget is, made the way people know and love it.`,
+    wishes.some(asksForIt) && slowDishLine(!notAllowed('diced beef', limits)),
     cuisine && !isElsewhere && `What they said they feel like eating: "${cuisine}". The rest suits that too.`,
     ...main.map((type) => levelLine(type, levelOf(levels, type))),
     isSmall && main.some((type) => levels[type] === 'advanced') && 'On this budget an advanced dish is about technique, time and spices, and not about dearer foods.',
@@ -221,11 +228,13 @@ function swapPrompt({ formData, room, foods }) {
   ].join('\n'), 0.3);
 }
 
+const takesHours = ({ name, items }) => isSlow(name, items.map(({ key }) => key));
+
 /** missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js. formData: for what they can't eat */
 function recipePrompt(meal, missing = [], formData = {}) {
   const needs = describeNeeds(needsIn(formData)), kept = needs ? `\n${needs} So don't mention any of that, not even as an option.` : '';
   const rename = missing.length > 0 ? `\nThat name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one.` : '';
-  return payload(chefFor(meal.level), `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}${item.aside ? ', on the side' : ''}`).join('\n')}`, 0.4);
+  return payload(chefFor(meal.level, takesHours(meal)), `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}${item.aside ? ', on the side' : ''}`).join('\n')}`, 0.4);
 }
 
 /** An item of a plan the app has, the way describeItem() reads it. */
@@ -259,7 +268,7 @@ function swapCoachPrompt({ food, meals, ideas, more, needs }) {
  */
 function swapRecipePrompt(meal, { from, to, how }, { missing = [], problems = [], needs } = {}) {
   const cannot = describeNeeds(needsIn(needs));
-  return payload(chefFor(meal.level), [
+  return payload(chefFor(meal.level, takesHours(meal)), [
     `Write the recipe for "${meal.name}" (${meal.type}, 1 serving) again, now with ${to} instead of ${from}.`,
     `Keep the dish and its steps as far as they still fit. Change what's different with ${to}: the cutting, the times, the order, and how to tell it's done.${how ? ` ${how}.` : ''} Don't mention ${from}, or that it was replaced.`,
     missing.length > 0 && `That name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one that's close to it.`,

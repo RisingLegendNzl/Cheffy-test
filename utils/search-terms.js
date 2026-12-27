@@ -164,7 +164,7 @@ const PROTEIN_NOT = 'bar, shake, cookie, ball, water, crisps, chips, yoghurt, pu
 /**
  * is:     the tidied name. Any of the words in DESCRIBING may come before it.
  * unless: names it isn't about after all.
- * find:   what to search for, if not the name itself. More than one is tried in turn.
+ * find:   what to search for, if not the name itself. More than one is tried in turn. anyBrand: the second one without the shop's name in front.
  * need:   words the product's name must have. A list inside it means any one of them.
  * not:    words that mean it's something else, on top of the ones for its kind.
  * own:    words from its kind's list that are fine for this one.
@@ -234,7 +234,7 @@ const FOODS = [
   { is: '(?:green |white |drumhead )?cabbages?', find: ['cabbage'], need: ['cabbage'], not: 'red, chinese, wombok, sauerkraut, slaw, coleslaw, kimchi, salad, roll, pickled', kind: 'veg' },
   { is: '(?:mixed )?(?:salad (?:leaves|leaf|mix|greens)|(?:mixed )?(?:leaves|greens|lettuce leaves|lettuce)|leafy greens|lettuce mix|mesclun|green salad|garden salad)', unless: /^lettuce$/, find: ['salad mix', 'mixed salad leaves'], need: [['leaf', 'mesclun', 'greens', 'salad mix', 'lettuce mix']], not: 'dressing, chicken, potato, bowl, tea, kit, bay, seaweed, vine, curry, beetroot, caesar, coleslaw, slaw, fruit, seafood, coriander, rosemary, oregano, thyme, basil, parsley, mint, sage, kaffir, lime, bean, pasta', own: 'salad, lettuce', kind: 'veg' },
   { is: '(?:mixed |stir[- ]fry |frozen )*(?:veg|veggies|vegetables?)(?: mix)?', find: (m, name) => [/stir/.test(name) ? 'stir fry vegetables' : 'frozen mixed vegetables', 'mixed vegetables'], need: [['vegetable', 'veg', 'veggies']], not: 'oil, spring, samosa, dumpling, garlic, plant, sausages', kind: 'frozen' },
-  { is: 'spinach(?: leaves)?', find: (m, name) => [/frozen/.test(name) ? 'frozen spinach' : 'baby spinach'], need: ['spinach'], not: (m, name) => `ricotta, cheese, fetta, filo${/frozen/.test(name) ? '' : ', frozen'}`, kind: (m, name) => (/frozen/.test(name) ? 'frozen' : 'veg') },
+  { is: 'spinach(?: leaves)?', find: (m, name) => (/frozen/.test(name) ? ['frozen spinach', 'chopped spinach'] : ['baby spinach']), anyBrand: true, need: ['spinach'], not: (m, name) => `ricotta, cheese, fetta, filo${/frozen/.test(name) ? '' : ', frozen'}`, kind: (m, name) => (/frozen/.test(name) ? 'frozen' : 'veg') },
   { is: '(?:cherry|grape) tomato(?:es)?', find: ['cherry tomatoes'], need: ['tomato', ['cherry', 'grape', 'cocktail', 'solanato', 'medley', 'perino', 'snacking']], not: 'canned, sundried', kind: 'veg' },
   { is: '(?:canned |diced |chopped |crushed )+tomato(?:es)?', find: ['diced tomatoes', 'crushed tomatoes'], need: ['tomato', ['diced', 'chopped', 'crushed', 'peeled', 'polpa', 'canned']], not: 'paste, ketchup, passata, sundried, semi, salsa, tuna, bean, baked, spaghetti, garlic, chilli, basil, onion', kind: 'pantry' },
   { is: '(?:sun|semi)[- ]?dried tomato(?:es)?', find: ['sundried tomatoes', 'semi dried tomatoes'], need: ['tomato', ['sundried', 'sun dried', 'sun-dried', 'semi dried', 'semi-dried', 'semidried']], not: 'pesto', own: 'dried, oil', kind: 'deli', group: 'pantry' },
@@ -419,7 +419,7 @@ function termsFor(ingredient) {
   const more = new Set(wordsOf(`${searches[0]} ${name}`).filter((word) => !asked.has(word) && !NO_DIFFERENCE.has(word) && !UNDERSTOOD[kind]?.includes(word)));
   const same = JSON.stringify([kind, required, [...more].sort()]);
 
-  return { name, searches, requiredWords: need, negativeKeywords: not, fine: [...own], category: from(food?.group) || GROUPS[kind] || 'pantry', kind, same };
+  return { name, searches, anyBrand: Boolean(food?.anyBrand), requiredWords: need, negativeKeywords: not, fine: [...own], category: from(food?.group) || GROUPS[kind] || 'pantry', kind, same };
 }
 
 // ============================================================================
@@ -442,7 +442,7 @@ const NOT_ON_LABELS = /\b(?:canned|cooked|air popped|and|with)\b/g;
  */
 function addSearchTerms(ingredients, store) {
   return ingredients.map((item) => {
-    const { name, searches, requiredWords, negativeKeywords, fine, category, kind } = termsFor(item.originalIngredient);
+    const { name, searches, anyBrand, requiredWords, negativeKeywords, fine, category, kind } = termsFor(item.originalIngredient);
     const loose = looseSearch(item.originalIngredient, store);
     // The shop's own name goes first. Search ranks brands above products, so "greek yoghurt" alone finds the New South
     // Wales Yoghurt Co's mango one. Without it comes next, for what the shop doesn't make itself: whey, margarine, passata.
@@ -457,7 +457,7 @@ function addSearchTerms(ingredients, store) {
       allowedCategories: [category],
       looseQuery: loose,
       tightQuery: `${store} ${first}`,
-      normalQuery: second === first ? first : `${store} ${second}`,
+      normalQuery: second === first ? first : anyBrand ? second : `${store} ${second}`, // the shop's own brand hasn't got everything
       wideQuery: second === first ? null : first,
       requiredWords,
       negativeKeywords,

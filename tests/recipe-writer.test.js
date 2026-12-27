@@ -52,3 +52,19 @@ test('oats need something to cook in', async () => {
   const { meals } = await write([porridge], () => ({ name: 'Porridge', description: 'Creamy.', instructions: ['Simmer the oats in the milk for 5 minutes.', 'Drizzle with the honey.'], minutes: 8, water: 0 }));
   assert.equal(meals[0].instructions.length, 2);
 });
+const STEW = (name, meat, more = {}) => ({ type: 'Dinner', name, dish: name, level: 'intermediate', items: [item(meat, 180), item('potatoes', 250), item('beef stock', 300, 'ml'), item('garlic', 5), item('salt', 1), item('black pepper', 1)], ...more });
+const stewed = (minutes, meat) => ({ name: 'x', description: 'Tender meat in a rich gravy.', instructions: [`Season the ${meat} with the salt and black pepper, brown it in a pot and add the garlic.`, 'Pour in the beef stock and loosen what sticks to the pot.', `Cover and simmer very gently for ${minutes} minutes, until it falls apart and the centre is at least 71°C.`, 'Add the washed potatoes for the last 30 minutes, and serve.'], minutes: minutes + 25, water: 0 });
+test('a slow-cooked dish is written as one, whatever its level says about the time', async () => {
+  const slowly = /COOKED SLOWLY[\s\S]*1\.5 to 2\.5 hours/, prompt = (meal) => recipePrompt(meal).systemInstruction.parts[0].text;
+  for (const [name, meat] of [['Slow-Braised Lebanese Beef with Potatoes', 'diced beef'], ['Beef Stew with Potatoes', 'diced beef'], ['Lamb Tagine', 'lamb shoulder']]) assert.match(prompt(STEW(name, meat)), slowly, name);
+  for (const [name, meat] of [['Chicken and Potato Stew', 'chicken thigh fillets'], ['Garlic Beef with Potatoes', 'beef mince']]) assert.doesNotMatch(prompt(STEW(name, meat)), slowly, name);
+  const { asked, said, meals } = await write([STEW('Slow-Braised Beef with Potatoes', 'diced beef')], () => stewed(120, 'diced beef'));
+  assert.equal(asked.length, 1);
+  assert.equal(meals[0].minutes, 145);
+  assert.ok(!said.some((text) => /isn't quite as asked/.test(text)), said.join('; ')); // 65 minutes is the most for this level otherwise
+});
+test('a braise that\'s done in a quarter of an hour is asked for again', async () => {
+  const { asked, meals } = await write([STEW('Slow-Braised Beef with Potatoes', 'diced beef')], (count) => stewed(count === 1 ? 15 : 110, 'diced beef'));
+  assert.equal(asked.length, 2);
+  assert.equal(meals[0].minutes, 135);
+});

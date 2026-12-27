@@ -62,6 +62,13 @@ test('two that are hardly different count as the same one', () => {
   assert.ok(menu.filter(({ kin }) => kin === 'fried rice').length <= 2);
   for (let d = 0; d < 3; d += 1) assert.ok(menu.slice(d * 4, d * 4 + 4).filter(({ kin }) => kin === 'fried rice').length <= 1);
 });
+test('a dish isn\'t there more often than they\'d like just because the others are dearer', () => {
+  const jar = ({ id }) => `jar for ${id}`, others = DISHES.filter(({ type }) => type !== 'Snack').map((one) => ({ ...one, parts: [...one.parts, { key: jar(one), grams: 4 }] }));
+  const cheap = [dish('Lunch', 'lentils', { beans: 220, rice: 90, oil: 8 }, { main: 'beans', form: 'plate' }), dish('Breakfast', 'plain eggs', { eggs: 100, bread: 76, oil: 5 }), ...others];
+  const foods = new Map([...FOODS, ...others.map((one) => [jar(one), { steps: pack(7, 6), per: per(100, 5, 5, 5), role: 'flavour' }])]);
+  const { menu } = choose({ slots: slotsFor(3, ['Breakfast', 'Lunch', 'Dinner']), dishes: cheap, foods, budget: { ...LOW, to: 10, over: 5 } }), often = (name) => menu.filter(({ id }) => id === name).length;
+  assert.deepEqual([often('lentils'), often('plain eggs')], [2, 2], menu.map(({ id }) => id).join(', '));
+});
 test('a food that only one dish needs isn\'t worth a pack when money\'s tight', () => {
   const dear = dish('Lunch', 'truffle rice', { rice: 80, veg: 150, truffle: 5 }, { main: 'truffle', form: 'plate' }), foods = new Map([...FOODS, ['truffle', { steps: pack(20, 18), per: per(100, 5, 5, 5), role: 'flavour' }]]);
   assert.ok(!names(choose({ dishes: [dear, ...DISHES], foods })).includes('truffle rice'));

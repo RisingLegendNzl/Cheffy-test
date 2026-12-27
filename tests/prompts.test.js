@@ -33,6 +33,12 @@ test('what they ask for is said as a list, and only where it belongs', () => {
   assert.ok(!/mac & cheese/.test(early({ cuisine: 'mac & cheese, stews' }, { isElsewhere: true }).asked));
   assert.ok(!/They ask for/.test(mains({ cuisine: '' }).asked));
 });
+test('who wants a slow-cooked dinner gets dishes that are really cooked slowly', () => {
+  const slow = (more) => mains({ cuisine: 'I want a slow cooked dinner', ...more }, { wishes: ['slow cooked dinner'] }).asked;
+  assert.match(slow(), /hour and a half or more[^\n]*diced beef[^\n]*Never with mince/);
+  assert.match(slow({ diet: 'vegan' }), /hour and a half or more[^\n]*lentils/); assert.doesNotMatch(slow({ diet: 'vegan' }), /diced beef|lamb/);
+  assert.doesNotMatch(mains({ cuisine: 'tacos' }, { wishes: ['tacos'] }).asked, /hour and a half/);
+});
 test('each budget shops in its own way, for its own share of the money', () => {
   const texts = CHOICES.map((costPriority) => mains({ costPriority }).asked);
   assert.equal(new Set(texts).size, 3);

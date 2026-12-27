@@ -59,6 +59,12 @@ test('what\'s said by its cooked weight is bought dry or raw', () => {
   assert.deepEqual(lunch({ 'hard-boiled eggs': 2, 'cooked lentils': 150 }), { eggs: 100, 'canned lentils': 150 });
   assert.deepEqual(lunch({ 'cooked prawns': 150, 'boiled potatoes': 200 }), { 'cooked prawns': 150, potatoes: 222 }); // the prawns are sold that way
 });
+test('what\'s slow-cooked is made with meat that gets better by it, and not with mince', () => {
+  const dinner = (name, own) => foods(read({ meal: 'Dinner', name, foods: own }, { types: ['Dinner'] }));
+  assert.deepEqual(Object.keys(dinner('Slow-Braised Lebanese Beef with Rice', { 'beef mince': 150, 'jasmine rice': 80, 'ground cumin': 2 })), ['diced beef', 'jasmine rice', 'ground cumin']);
+  assert.ok('diced lamb' in dinner('Lamb and Apricot Tagine', { 'lamb mince': 150, 'dried apricots': 30, couscous: 80 }));
+  for (const name of ['Slow-Cooked Beef Ragu with Penne', 'Slow-Cooked Bolognese', 'Beef and Bean Chilli', 'Meatball Casserole', 'Savoury Mince Stew with Mash', 'Beef Kofta with Rice']) assert.ok('beef mince' in dinner(name, { 'beef mince': 150, 'penne pasta': 80, 'canned diced tomatoes': 200, 'canned kidney beans': 100 }), name);
+});
 test('what they can\'t have never gets in: not the main food, and no seasoning either', () => {
   const vegan = needsIn({ diet: 'vegan' });
   assert.match(read({ meal: 'Breakfast', name: 'Yoghurt Bowl', foods: { 'greek yoghurt': 200, bananas: 1 } }, { limits: vegan }).why, /yoghurt/);

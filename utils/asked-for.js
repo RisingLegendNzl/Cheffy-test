@@ -16,7 +16,7 @@ const NOT_ASKED = new Set(['spicy', 'herbs', 'spices', 'salt', 'pepper', 'oil', 
 const MEANT = { steak: /\b(?:beef|steaks?|sirloin|rump|porterhouse|scotch fillet|eye fillet|rib ?eye|t[- ]bone)\b(?!.*(?:mince|stock|jerky|sausage))/i };
 const WORDS = DISH_WORDS.filter(({ word }) => !NOT_ASKED.has(word)).map((one) => ({ ...one, foods: MEANT[one.word] || one.foods }));
 // "No mushrooms or fish": what they don't want isn't asked for. With an allergy it's better to miss something that is.
-const NOT_WANTED = /\b(?:no|not|without|avoid|skip|except|hate|dislike|allerg\w*|intoleran\w*|can'?t (?:have|eat|stand)|don'?t (?:like|want|eat|give me|include)|anything but|instead of|rather than|sick of|tired of)\b[^.;:!?\n—–]*?(?=\bbut\b|\bi(?:'d| would)? (?:want|like|love|feel)\b|[.;:!?\n—–]|$)/gi;
+const NOT_WANTED = /\b(?:no|not|nothing|without|avoid|skip|except|hate|dislike|allerg\w*|intoleran\w*|can'?t (?:have|eat|stand)|don'?t (?:like|want|eat|give me|include)|anything but|instead of|rather than|sick of|tired of)\b[^.;:!?\n—–]*?(?=\bbut\b|\bi(?:'d| would)? (?:want|like|love|feel)\b|[.;:!?\n—–]|$)/gi;
 
 /** What they typed, without what they don't want, and only that. */
 const wantedIn = (text) => String(text || '').replace(/[’`]/g, "'").replace(NOT_WANTED, ' ');

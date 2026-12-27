@@ -37,9 +37,10 @@ const SAVOURY_TASTE = any(`garlic|stock|broth|soy sauce|tamari|fish sauce|oyster
 const isSavouryFood = (food) => isFlesh(food) || PULSES.test(food) || STARCH.test(food) || SAVOURY_TASTE.test(food);
 
 const SAYS_SAVOURY = any('savou?ry|cheesy|eggs? (?:and|with|on)|egg|bacon|ham|spinach|mushrooms?');
-const BOWL = any('porridge|oats|oatmeal|bircher|muesli|granola|parfait|chia pudding|yogh?urts?'), SMOOTHIE = any('smoothies?|shakes?|lassi|milkshakes?'), PANCAKES = any('pancakes?|hotcakes?|pikelets?|waffles?|french toast|crumble|compote|banana bread|baked oats');
-const isBowl = ({ name, foods }) => (BOWL.test(name) || (OATS.test(foods[0] || '') && foods.some((food) => MILK.test(food) || YOGHURT.test(food)))) && !SAYS_SAVOURY.test(name);
+const BOWL = any('porridge|oats|oatmeal|bircher|muesli|granola|parfait|chia pudding|yogh?urts? (?:bowls?|cups?|pots?|parfaits?)'), IN_YOGHURT = any('yogh?urts?'), SMOOTHIE = any('smoothies?|shakes?|lassi|milkshakes?'), PANCAKES = any('pancakes?|hotcakes?|pikelets?|waffles?|french toast|crumble|compote|banana bread|baked oats');
 const isMain = ({ type }) => /lunch|dinner/i.test(type);
+/** Something from a bowl in the morning. Yoghurt next to meat or eggs is a sauce. */
+const isBowl = ({ type, name, foods }) => (BOWL.test(name) || (IN_YOGHURT.test(name) && !isMain({ type }) && !foods.some((food) => isFlesh(food) || EGGS.test(food) || PULSES.test(food))) || (OATS.test(foods[0] || '') && foods.some((food) => MILK.test(food) || YOGHURT.test(food)))) && !SAYS_SAVOURY.test(name);
 
 /** Whether a dish is a sweet one: porridge, a smoothie, toast with peanut butter and banana. */
 function isSweet(dish) {
@@ -96,6 +97,7 @@ const NEEDS = [
   { says: any('fried rice|rice bowl|risotto|pilaf|pilau|biryani'), has: any('rice|risoni|barley|cauliflower|quinoa'), add: ['jasmine rice', 80] },
   { says: any('spaghetti|bolognese|pasta|penne|carbonara|lasagne'), has: any('spaghetti|pasta|penne|fettuccine|linguine|macaroni|fusilli|rigatoni|spirals|lasagne(?: sheets)?|risoni|gnocchi|zucchini|potato(?:es)?'), add: ['penne pasta', 90] },
   { says: any('omelettes?|scrambled eggs?|frittata|poached eggs?|fried eggs?|boiled eggs?'), has: any('eggs?|egg whites|tofu'), add: ['free range eggs', 100] },
+  { says: any('(?:pan[- ]|stir[- ]?)?fr(?:y|ied)'), has: OIL, add: ['olive oil', 10] },
 ];
 /** What a dish needs by its name and doesn't have: [{ name, grams }] */
 const completed = ({ name, foods }) => NEEDS.filter(({ says, has }) => says.test(name) && !foods.some((food) => has.test(food))).map(({ add: [food, grams] }) => ({ name: food, grams }));

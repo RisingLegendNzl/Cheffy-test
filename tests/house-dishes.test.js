@@ -31,6 +31,11 @@ test('Cheffy has the nutrition of everything in them, and they\'re the size of a
     if (group === 'Main') assert.ok(tastesIn(all.map((food) => ({ key: food.name }))).length >= fewestFor('Dinner', level === 'advanced' ? 'intermediate' : level), name);
   }
 });
+test('porridge with soy or rice milk is for who can\'t have cow\'s milk, not for everybody', () => {
+  const milks = (form) => houseDishes('Breakfast', { limits: needsIn(form) }).flatMap(({ foods }) => foods.map(({ name }) => name)).filter((name) => /\bmilk\b/.test(name));
+  assert.deepEqual([...new Set(milks({}))], ['full cream milk']);
+  assert.ok(milks({ allergies: ['milk'] }).length >= 2 && milks({ allergies: ['milk'] }).every((name) => name !== 'full cream milk'));
+});
 test('there\'s enough for every diet and allergy, also for some together', () => {
   const forms = [{}, { diet: 'vegetarian' }, { diet: 'vegan' }, { diet: 'pescatarian' }, ...['gluten', 'milk', 'egg', 'peanut', 'nuts', 'soy', 'fish', 'shellfish', 'sesame', 'wheat'].map((one) => ({ allergies: [one] })), { diet: 'vegan', allergies: ['gluten'] }, { diet: 'vegan', allergies: ['gluten', 'soy', 'peanut'] }, { allergies: ['gluten', 'milk', 'egg'] }];
   for (const form of forms) {

@@ -39,7 +39,7 @@ const STAPLES = [['olive oil', 12], ['salt', 4], ['black pepper', 3]];
 const LEANER = 0.08;                      // for every jar a dish does without
 const MOST_LEANER = 2, TASTY = 2;         // jars, and how many seasonings a lunch or dinner always keeps
 const A_POT_OF_IT = 150;                  // grams or ml: stock is what a stew is made with
-const HOUSE = 0.5, MISNAMED = 0.4, MISSING = 0.12, BLAND = 0.12, OTHER_LEVEL = 0.25, SWAPPED = 0.12;
+const HOUSE = 0.5, MISNAMED = 0.4, MISSING = 0.12, BLAND = 0.12, OTHER_LEVEL = 0.6, SWAPPED = 0.12;
 const RECENT = [0.4, 1.2, 1.5];           // a dish from the last plan, for who likes to repeat, now and then, or hardly ever
 const ONE_MORE = 1;                       // dish of each kind than the menu needs, so there's something to choose
 const TOO_DEAR = 1.03, FEW_NEW = 2, MOST_HELP = 6; // times the top of the budget, and then: house dishes that take a few new foods

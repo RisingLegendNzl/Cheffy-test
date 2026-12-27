@@ -108,7 +108,17 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
     return fail(`too large for a can: ${product.product_size}`);
   }
 
-  // 8. Size check (skip for produce/fruit/veg)
+  // 8. And a can for something that's dry: 100 g of dry lentils makes 240 g of cooked ones. Red and split ones are never in a can.
+  if (!canned && DRY_PULSE.test(originalIngredient) && !NEVER_IN_CANS.test(originalIngredient) && !SAYS_DRY.test(productNameLower) && (IN_A_CAN.test(productNameLower) || isCanSize(parseSize(product.product_size)))) {
+    return fail(`a can: ${product.product_size}`);
+  }
+
+  // 9. Fresh leaves or a whole broccoli for something from the freezer
+  if (/\bfrozen\b/i.test(originalIngredient) && !/\bfrozen\b/.test(productNameLower) && (FRESH.test(productNameLower) || LOOSE_SIZE.test(product.product_size || ''))) {
+    return fail('fresh, not frozen');
+  }
+
+  // 10. Size check (skip for produce/fruit/veg)
   const isProduceOrFruit = allowedCategories.some(c => ['fruit', 'produce', 'veg'].includes(c));
   if (!isProduceOrFruit) {
     const productSizeParsed = parseSize(product.product_size);
@@ -372,6 +382,11 @@ function unitPrice(price, size) {
 }
 
 const CANNED = /\b(?:canned|tinned)\b/i, LARGEST_CAN = 900; // g or ml
+const DRY_PULSE = /\b(?:lentils?|chick ?peas?|(?:kidney|black|cannellini|butter|borlotti|pinto|navy|haricot|white|broad) beans?)\b/i, NEVER_IN_CANS = /\b(?:red|split)\b/i, SAYS_DRY = /\b(?:dry|dried|split|soup mix)\b/;
+const IN_A_CAN = /\b(?:cans?|canned|tins?|tinned|drained|brine|spring ?water|in water|no added salt|salt reduced|ready to eat|microwave|cooked|steamed|pouch)\b/;
+/** Bags of dry ones are 250, 375 or 500 g and up. What's in between, or less, is a can. */
+const isCanSize = (size) => size?.value > 0 && ((size.value > 378 && size.value < 445) || (size.value < 340 && Math.abs(size.value - 250) > 5));
+const FRESH = /\b(?:fresh|baby leaf|bunch|salad|punnet|loose|prepacked)\b/, LOOSE_SIZE = /^\s*(?:each|bunch|loose|per (?:kg|100 ?g))\b/i;
 
 const PANTRY_CATS = ['pantry', 'grains', 'canned', 'spreads', 'condiments', 'drinks'];
 

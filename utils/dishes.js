@@ -21,6 +21,7 @@ const { completed, clashIn } = require('./goes-together');
 const { produceFor } = require('./loose-produce');
 const { pieceFor } = require('./pieces');
 const { getYield } = require('./transforms');
+const { meatFor } = require('./slow-cooking');
 const { GOES_WITHOUT_SAYING, OLIVE_OIL, FRYING_OIL } = require('./food-names');
 
 const TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
@@ -103,7 +104,7 @@ function tidyDish(raw, { types, limits = needsIn(), isSmall = false }) {
     if (known) known.grams = Math.min(MOST_GRAMS, known.grams + (stock?.amount || grams));
     else foods.set(same, { name: own, grams: Math.min(MOST_GRAMS, stock?.amount || grams) });
   };
-  for (const pair of pairsIn(raw?.foods)) { const { name: food, grams } = asBought(pair); put(food, grams); }
+  for (const pair of pairsIn(raw?.foods)) { const { name: food, grams } = asBought(pair); put(meatFor(name, food), grams); }
 
   // Not in it, also not a little of it. What it's only seasoned with can be left out, unless it's named after that.
   for (const [same, { name: food }] of [...foods]) {

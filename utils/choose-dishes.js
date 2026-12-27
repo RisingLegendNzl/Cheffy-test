@@ -21,6 +21,7 @@ const { costOf } = require('./price-steps');
 const PLACE = 0.015;                    // for every place further down in what the AI wrote: its first idea is usually the best
 const OTHER_MEAL = 0.12;                // a lunch for dinner, or the other way around. Unless the meals are more unlike than that: see otherMeal
 const AGAIN = [0.06, 0.3, 1], TOO_OFTEN = 4; // the same dish once more, for who likes to repeat, now and then, or hardly ever. And past the most they'd have it.
+const DAY_IN_DAY_OUT = 25, A_FEW = 4;   // and every day of a short plan, when they wouldn't have it that often. A week on a small budget can need that.
 const ONE_KIND_LESS = 0.45;             // for every dish fewer than there should be, of the breakfasts, say
 const ALIKE = 0.5, NEXT_DAY = 0.08;    // another with the same main food or of the same kind that day, and the same dish the day after
 const GREENS = 0.5;                     // no vegetables, or no fruit
@@ -133,7 +134,7 @@ function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 
     if (isTaste) {
       harm += likeOf[i] + one.tooMuch + (dishes[i].type === slots[s].type ? 0 : otherMeal);
       // The same dish, or one that's hardly another
-      if (times[kin] > 0) harm += AGAIN[often] + (times[kin] >= mostOf[kin] ? TOO_OFTEN : 0);
+      if (times[kin] > 0) harm += AGAIN[often] + (times[kin] >= mostOf[kin] ? TOO_OFTEN : 0) + (days.length <= A_FEW && times[kin] >= Math.max(mostOf[kin], days.length - 1) ? DAY_IN_DAY_OUT : 0);
       if (kindsIn[t][kin] === 0 && kinds[t] < repeats[types[t]].kinds) harm -= ONE_KIND_LESS;
       for (const other of near[s]) {
         const j = menu[other];

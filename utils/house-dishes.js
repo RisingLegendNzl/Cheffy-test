@@ -12,7 +12,7 @@
 'use strict';
 
 const { tidyDish } = require('./dishes');
-const { needsIn } = require('./food-needs');
+const { needsIn, notAllowed } = require('./food-needs');
 
 // [name, how involved it is, what goes in it]. As in utils/dishes.js: 2 eggs, 2 slices of bread, 1 banana
 const DISHES = {
@@ -94,6 +94,8 @@ const DISHES = {
   ],
 };
 
+const OTHER_MILK = /^(?:soy|oat|rice|almond) milk$/; // a carton more to buy, for who can't have the usual one
+
 /**
  * The house dishes for a meal that somebody can have.
  * @param {string} type - 'Breakfast', 'Lunch', 'Dinner' or 'Snack'
@@ -101,7 +103,8 @@ const DISHES = {
  * @returns {object[]} Like the ones from tidyDish() in utils/dishes.js, with isHouse and the level each is
  */
 function houseDishes(type, { limits = needsIn(), isSmall = false } = {}) {
-  return (DISHES[type] || DISHES.Main).map(([name, level, foods]) => ({ ...tidyDish({ meal: type, name, foods }, { types: [type], limits, isSmall }), level, isHouse: true })).filter(({ why }) => !why);
+  const own = (DISHES[type] || DISHES.Main).filter(([, , foods]) => notAllowed('full cream milk', limits) || !Object.keys(foods).some((food) => OTHER_MILK.test(food)));
+  return own.map(([name, level, foods]) => ({ ...tidyDish({ meal: type, name, foods }, { types: [type], limits, isSmall }), level, isHouse: true })).filter(({ why }) => !why);
 }
 
 module.exports = { houseDishes, DISHES };

@@ -40,10 +40,11 @@ test('it is in the meals when no AI thought of using it, in the dish it suits', 
   const { mealPlan } = await makePlan({ days: '3' }, EATS);
   for (const { meals } of mealPlan) {
     const has = meals.filter(({ items }) => items.some(({ food }) => food === 'olive_oil'));
-    assert.ok(has.some(({ type }) => type === 'Dinner') && !has.some(({ type, name }) => type === 'Breakfast' && !/egg|potato|bean/i.test(name)), has.map(({ type, name }) => `${type}: ${name}`).join(', ')); // eggs are fried in it, and porridge isn't
-    const dinner = has.find(({ type }) => type === 'Dinner'), { qty, unit } = dinner.items.find(({ food }) => food === 'olive_oil');
+    const main = has.find(({ type }) => /Lunch|Dinner/.test(type)), said = has.map(({ type, name }) => `${type}: ${name}`).join(', ');
+    assert.ok(main && !has.some(({ type, name }) => type === 'Breakfast' && !/egg|potato|bean|pancake/i.test(name)), said); // eggs and pancakes are fried in it, and porridge isn't
+    const { qty, unit } = main.items.find(({ food }) => food === 'olive_oil');
     assert.ok(unit === 'ml' && qty >= 3 && qty <= 30, `${qty}${unit}`);
-    assert.ok(dinner.instructions.join(' ').includes('olive oil'));
+    assert.ok(main.instructions.join(' ').includes('olive oil'));
   }
 });
 test('olive oil that\'s at home is cooked with and costs nothing', async () => {

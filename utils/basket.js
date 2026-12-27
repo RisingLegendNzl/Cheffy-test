@@ -37,6 +37,7 @@ const IS_SHUT = 0.3;             // with fewer of the foods found than this, it'
 const MOST_STAND_INS = 4, TRIES = 2; // foods another one is looked up for, and how many are tried each time
 const MOST_LABELS = 4;           // products of one food that can turn out to have something in them they can't have, before it's left out
 const MOST_OF_IT = 0.35;         // of a dish's energy: without a food like that it's another dish
+const FROM_A_CAN = 2.4;          // grams of lentils from a can for one of dry ones, drained
 const PLENTY = 2;                // times what a dish takes on every day, for how many packs there could be
 const AT_HOME = [{ upTo: Infinity, cost: 0, product: null, units: 0 }];
 
@@ -175,8 +176,21 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
   }
   const isCounted = ({ forTaste, isKnown, table }) => forTaste || isKnown || table.source !== 'missing';
 
+  /** Lentils from a can, for dry ones that the shop hasn't got. That's the same food, and mostly the same search. */
+  async function fromACan({ name, table, want, most }) {
+    const plain = name.replace(/\b(?:dried|dry|whole|french|green|brown|black(?! beans)|puy)\b ?/gi, '').trim();
+    if (table.state !== 'dry' || !/\b(?:lentils?|chick ?peas?|beans?)$/i.test(plain) || /\b(?:red|split)\b/i.test(name)) return null;
+    const can = await foodFor(`canned ${plain}`);
+    if (!can.atHome && !can.finding && isLate()) return null;
+    can.want = Math.max(can.want, FROM_A_CAN * want); can.most = Math.max(can.most, FROM_A_CAN * most);
+    await find(can);
+    return can.atHome || can.products?.length > 0 ? { food: can, option: { like: 'They\'re cooked already' }, share: FROM_A_CAN, isSame: true } : null;
+  }
+
   /** The closest thing to a food that the shop hasn't got. isWorthIt: also when it has to be looked up first */
   async function closestTo(food, isWorthIt) {
+    const can = await fromACan(food);
+    if (can) return can;
     const close = (substitutesFor(food.name, { limits })?.options || []).filter(({ fit }) => fit === 'close'), there = matcherFor([...foods.values()].filter((one) => one !== food && (one.atHome || one.products?.length > 0)).map((one) => ({ key: one.name, food: one })));
     for (const option of close) { const found = there(option.name); if (found) return { food: found.food, option }; }
     let left = isWorthIt ? TRIES : 0;
@@ -233,8 +247,8 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
       const isWorthIt = isAsked(food) && lookedUp < MOST_STAND_INS, found = await closestTo(food, isWorthIt);
       if (isWorthIt) lookedUp += 1;
       if (!found) continue;
-      const { food: instead, option } = found;
-      became.set(food.key, { food: instead, share: shareInstead(food, option, instead.table) });
+      const { food: instead, option, share = shareInstead(food, option, instead.table), isSame = false } = found;
+      became.set(food.key, { food: instead, share, isSame });
       instead.insteadOf = instead.insteadOf || food.name;
       standIns.push({ food: food.name, instead: instead.name, changes: option.like });
       log(`${store} has no ${food.name}, so it's ${instead.name}`, 'INFO', 'MARKET_RUN');
@@ -254,7 +268,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
         const { food, share } = now(part.key), known = parts.get(food.key), each = pieceFor(food.name)?.grams, grams = (known?.grams || 0) + part.grams * share;
         if (food.steps.length === 0) { if ((dish.asked ? isMadeOf : isTheDish)(dish, part)) { lost.push({ dish, food: food.name }); return null; } without.push(food.name); continue; }
         if (food.key !== part.key && foods.get(part.key).steps.length === 0) {
-          if (!dish.asked && isTheDish(dish, part)) { lost.push({ dish, food: foods.get(part.key).name }); return null; } // rice cakes on bread are toast
+          if (!dish.asked && !became.get(part.key).isSame && isTheDish(dish, part)) { lost.push({ dish, food: foods.get(part.key).name }); return null; } // rice cakes on bread are toast
           if (part.forTaste && own.has(food.key)) { without.push(foods.get(part.key).name); continue; } // garlic for ginger is no use in a dish with garlic
           swapped.push(foods.get(part.key).name);
         }

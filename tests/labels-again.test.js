@@ -66,6 +66,15 @@ test('the shop is only waited for once in a plan', async () => {
   assert.equal(asked.length, before);
 });
 
+test('nobody waits for a shop whose own website is offline', async () => {
+  answer.axios = async (url) => { asked.push(url); throw Object.assign(new Error('503'), { response: { status: 503, data: { message: 'Coles has taken its website and app offline (its notice: "Our website and app are temporarily unavailable"), so no data can be fetched.' }, headers: {} } }); };
+  const shop = openShop('Coles', { waits: [60000] }), began = Date.now();
+  await shop.start();
+  assert.equal(shop.open, false);
+  const { missed } = await factsFor(product, { food: 'udon noodles', id: 9, table, shop, log: quiet, isOver: () => false });
+  assert.equal(missed, true); // it can still be read later, from the app
+  assert.ok(Date.now() - began < 5000);
+});
 test('without time left, nobody waits', async () => {
   downFor(Infinity);
   const shop = visit({ isOver: () => true });

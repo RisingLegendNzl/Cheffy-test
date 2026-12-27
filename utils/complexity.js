@@ -53,14 +53,14 @@ const levelOf = (levels, type) => levels[String(type || '').split(' ')[0]] || 's
 
 const TECHNIQUES = ['sear', 'brown(?:s|ed|ing)?\\b(?! (?:rice|onions?|sugar|lentils?|bread))', 'caramelis', 'toast(?:ed|ing)?\\b', 'bloom', 'until fragrant', 'deglaz', 'reduc', 'brais', 'roast', 'resting', 'rest (?:for|it|the)\\b', 'let .{2,30}\\brest\\b', 'char(?:s|red|ring)?\\b', 'marinat', 'pickl', 'poach',
   'simmer', 'whisk', 'emulsif', 'glaz', 'crisp', 'cure', 'fold', 'infus', 'bast', 'sweat', 'soften', 'render', 'blister', 'steam', 'grill', 'bak(?:e|es|ed|ing)\\b(?! (?:tray|paper|dish|powder|soda))', 'strain', 'blend', 'pound', 'grind', 'knead', 'rub', 'dry-?salt', 'confit'].map((word) => new RegExp(`\\b${word}`, 'i'));
-/** What's off about a recipe for its level, in words for the log and for the AI's second try. Nothing without a level. */
-function levelProblems({ instructions, ...recipe }, level) {
+/** What's off about a recipe for its level, in words for the log and for the AI's second try. Nothing without a level. isSlow: it can take hours */
+function levelProblems({ instructions, ...recipe }, level, { isSlow = false } = {}) {
   if (!isLevel(level)) return [];
   const { steps: [fewest, most], minutes: [least, longest], techniques = 0 } = LEVELS[level], minutes = minutesIn({ ...recipe, instructions }), text = instructions.join(' ');
   const used = techniques > 0 ? TECHNIQUES.filter((word) => word.test(text)).length : 0;
   return [
     ...(instructions.length < fewest || instructions.length > most ? [`it has ${instructions.length} steps, for ${an(level)}`] : []),
-    ...(minutes && (minutes < least || minutes > longest) ? [`it takes ${minutes} minutes, for ${an(level)}`] : []),
+    ...(minutes && (minutes < least || (minutes > longest && !isSlow)) ? [`it takes ${minutes} minutes, for ${an(level)}`] : []),
     ...(used < techniques ? [`it has hardly any technique, for ${an(level)}`] : []),
   ];
 }

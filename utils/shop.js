@@ -31,7 +31,8 @@ function untilNewSpecials(now) {
 }
 const DOWN_AFTER = 4;            // failures in a row
 const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
-const WAITS_MS = [5000, 10000];  // before asking a shop that stopped answering whether it's back
+const WAITS_MS = [3000, 6000];   // before asking a shop that stopped answering whether it's back. Everybody who's waiting for their plan waits along.
+const IS_OFFLINE = /\b(?:offline|maintenance|temporarily unavailable)\b/i; // the shop's own website: that takes hours, not seconds
 const STORAGE_MS = 1500;
 const QUICK_MS = 5000;
 const CALLS_AT_ONCE = 12;        // enough to go on at the pace the API allows while some take four seconds or more
@@ -113,7 +114,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
         times.push(Date.now() - began);
         count(error.quota);
         if (error.kind === 'refused' || error.kind === 'used-up') close(error.kind, error.message);
-        else if (error.kind !== 'missing' && ++failures >= DOWN_AFTER) close('down', error.message);
+        else if (error.kind !== 'missing' && (++failures >= DOWN_AFTER || IS_OFFLINE.test(error.message))) close('down', error.message);
         if (closed || again || error.kind !== 'failed' || Date.now() - began > QUICK_MS) throw error;
       }
     }
@@ -125,7 +126,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
    */
   async function back() {
     if (!closed) return true;
-    if (closed.kind !== 'down') return false;
+    if (closed.kind !== 'down' || IS_OFFLINE.test(closed.message)) return false;
     returning = returning || (async () => {
       for (const ms of waits) {
         if (isOver()) return false;

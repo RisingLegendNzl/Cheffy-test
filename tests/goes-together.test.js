@@ -36,6 +36,19 @@ test('real dishes are fine, also the ones that mix sweet and savoury', () => {
     ['Dinner', 'Mac and Cheese with Peas', 'macaroni', 'cheddar cheese', 'milk', 'frozen peas'],
   ]) assert.equal(clash(...one), null, one[1]);
 });
+test('yoghurt next to meat or lentils is a sauce, and no sweet bowl', () => {
+  for (const one of [
+    ['Lunch', 'Beef Kofta Pita with Yoghurt', 'beef mince', 'wholemeal pita bread', 'greek yoghurt', 'cucumber', 'tomatoes', 'ground cumin', 'garlic'],
+    ['Dinner', 'Lebanese Chicken with Garlic Yoghurt', 'chicken thigh fillets', 'potatoes', 'greek yoghurt', 'lemon', 'garlic', 'olive oil'],
+    ['Dinner', 'Lentil Soup with Lemon Yoghurt', 'brown lentils', 'carrots', 'brown onion', 'greek yoghurt', 'lemon', 'ground cumin'],
+    ['Breakfast', 'Turkish Eggs with Yoghurt and Toast', 'free range eggs', 'greek yoghurt', 'wholemeal bread', 'garlic', 'smoked paprika', 'butter'],
+    ['Dinner', 'Yoghurt-Marinated Chicken with Rice', 'chicken thigh fillets', 'greek yoghurt', 'jasmine rice', 'garam masala'],
+  ]) assert.equal(clash(...one), null, one[1]);
+  for (const one of [
+    ['Breakfast', 'Yoghurt with Berries and Cheddar', 'greek yoghurt', 'mixed berries', 'cheddar cheese'],
+    ['Breakfast', 'Banana Yoghurt Bowl', 'bananas', 'greek yoghurt', 'garlic'],
+  ]) assert.ok(clash(...one), one[1]);
+});
 test('a dish that promises something and forgot to say so gets it', () => {
   const added = (type, name, ...foods) => completed(dish(type, name, ...foods)).map(({ name: food }) => food);
   assert.deepEqual(added('Dinner', 'Creamy Mac and Cheese', 'cheddar cheese', 'milk'), ['macaroni']);
@@ -46,6 +59,8 @@ test('a dish that promises something and forgot to say so gets it', () => {
   assert.deepEqual(added('Snack', 'Banana Smoothie', 'bananas', 'greek yoghurt'), []);
   assert.deepEqual(added('Dinner', 'Slow-Cooked Beef Stew with Potatoes', 'diced beef', 'potatoes'), []);
   assert.deepEqual(added('Dinner', 'Roast Potatoes and Toasted Almonds', 'potatoes', 'almonds'), []); // toasted isn't toast
+  assert.deepEqual(added('Dinner', 'Egg Fried Rice', 'jasmine rice', 'free range eggs', 'frozen peas', 'soy sauce'), ['olive oil']); // nothing's fried in nothing
+  assert.deepEqual(added('Dinner', 'Ginger Beef Stir-Fry with Rice', 'beef strips', 'jasmine rice', 'sesame oil'), []);
 });
 test('what fills up a day goes where people have it: in the dish, next to it, or not at all', () => {
   const at = (food, ...about) => placeFor(food, dish(...about));

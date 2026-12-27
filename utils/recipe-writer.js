@@ -19,6 +19,7 @@ const { waterIn, withoutWashedMeat } = require('./recipe-steps');
 const { needsIn, notAllowed } = require('./food-needs');
 const { levelProblems, minutesIn } = require('./complexity');
 const { withoutClaims } = require('./claims');
+const { isSlow, tooQuick } = require('./slow-cooking');
 const { inTurns } = require('./in-turns');
 
 const SECOND = 1000;
@@ -77,7 +78,7 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
 
     /** What goes on the meal: its name when that changes, the description, the steps, and the water and minutes it takes. */
     async function writeOne(meal) {
-        const missing = notInIt(meal.name, meal.items);
+        const missing = notInIt(meal.name, meal.items), keys = meal.items.map(({ key }) => key);
         let recipe = NO_RECIPE, best = null, renamed = ''; // the one with the fewest problems, better than none if that's all there is
         if (Date.now() < giveUpAt) {
             const ai = aiFor(meal.level);
@@ -88,7 +89,7 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
                     Object.assign(answer, withPinches(answer, meal.items));
                     const banned = offLimits(answer, meal.items, limits);
                     if (banned.length > 0) throw new Error(`it has ${banned.join(', ')}, which they can't have`);
-                    const wrong = recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal), off = levelProblems(answer, meal.level), problems = [...wrong, ...off];
+                    const quick = tooQuick(meal.name, keys, minutesIn(answer)), wrong = [...recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal), ...(quick ? [quick] : [])], off = levelProblems(answer, meal.level, { isSlow: isSlow(meal.name, keys) }), problems = [...wrong, ...off];
                     if (wrong.length === 0) { if (off.length > 0) log(`The recipe for "${meal.name}" isn't quite as asked: ${off.join('; ')}`, 'INFO', 'LLM_CHEF'); return; }
                     if (!best || wrong.length < best.bad) best = { answer, problems, bad: wrong.length };
                     throw new Error(problems.join('; '));

@@ -19,6 +19,18 @@ test('dishes they name are wishes, each as a whole', () => {
   assert.deepEqual(said('something spicy, with lots of herbs'), []);
   assert.deepEqual(said(''), []);
 });
+test('a slow-cooked dinner is a wish too, and mince that\'s done in a quarter of an hour isn\'t that', () => {
+  for (const text of ['Include seasonings and spice mix in relevant meals. I want a slow cooked dinner', 'something slow-cooked', 'slow cooker meals please', 'I\'d love some slow cooking']) {
+    assert.equal(wishesIn(text).length, 1, `${text}: ${said(text).join(', ')}`);
+    assert.equal(meets(text, 'Slow-Braised Lebanese Beef with Rice', 'diced beef', 'jasmine rice').length, 1, text);
+    assert.equal(meets(text, 'Lamb Shank Tagine with Couscous', 'lamb shanks').length, 1, text);
+    assert.equal(meets(text, 'Beef Ragu with Pappardelle', 'diced beef', 'pasta').length, 1, text);
+    assert.equal(meets(text, 'Spiced Beef with Rice', 'beef mince', 'jasmine rice').length, 0, text);
+    assert.equal(meets(text, 'Garlic Chicken Stir-Fry', 'chicken thigh fillets').length, 0, text);
+  }
+  assert.deepEqual(said('slow-cooked stews'), ['slow-cooked stews']); // one wish, not two
+  assert.deepEqual(said('nothing slow cooked, I have no time'), []);
+});
 test('a wish is for breakfast or for a main meal', () => {
   assert.deepEqual(wishesIn('pancakes, strawberries, steak, mac & cheese').map(({ isEarly }) => isEarly), [true, true, false, false]);
 });

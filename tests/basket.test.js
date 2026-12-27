@@ -99,6 +99,18 @@ test('the closest food takes the place of one the shop hasn\'t got: from the bas
   assert.ok(standIns.some(({ food }) => food === 'salmon fillets'), JSON.stringify(standIns));
   assert.ok(namesIn(dishes[0], foods).some((name) => /trout/.test(name)), namesIn(dishes[0], foods).join(', '));
 });
+test('dry lentils that aren\'t there become canned ones, as much as the dry ones would have made', async () => {
+  const { basket } = setUp({ kitchen: { extra: [['Coles Lentils', '420g', 0.95, [82, 6.8, 0.5, 11]], ['Coles Brown Onions', '1kg', 2.2, [32, 1.5, 0, 5.5]]] } }), usual = answer.axios;
+  answer.axios = async (url, config) => { const reply = await usual(url, config); if (reply.data?.products) reply.data.products = reply.data.products.filter(({ name }) => !/Lentil/.test(name) || /^Coles Lentils$/.test(name)); return reply; };
+  await basket.add(dish('Lunch', 'Lentil Mujadara with Crispy Onion', { 'brown lentils': 100, 'jasmine rice': 80, 'brown onion': 100, 'ground cumin': 3, 'olive oil': 10 }));
+  await basket.priced();
+  const { dishes: [mujadara], foods, standIns } = await basket.menu();
+  assert.ok(mujadara, 'it\'s still the same dish');
+  const [lentils] = mujadara.parts.filter(({ key }) => /lentil/.test(foods.get(key).name));
+  assert.equal(foods.get(lentils.key).name, 'canned lentils');
+  assert.ok(lentils.grams >= 220 && lentils.grams <= 260, `${lentils.grams}g for 100g of dry ones`);
+  assert.deepEqual(standIns.map(({ food, instead }) => [food, instead]), [['brown lentils', 'canned lentils']]);
+});
 test('when the shop doesn\'t answer, every food has its usual price', async () => {
   const { basket } = setUp();
   answer.axios = async () => { throw Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }); };
