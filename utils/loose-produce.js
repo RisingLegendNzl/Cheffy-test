@@ -58,7 +58,7 @@ const PRODUCE = [
   { name: /^(washed |brushed |white )?potato(es)?$/, each: 180 },
   { name: /^(gold )?sweet potato(es)?$/, each: 350 },
   { name: /^garlic( bulbs?| cloves?)?$/, each: 45 }, // one is a bulb
-  { name: /^ginger( root)?$/ },
+  { name: /^ginger( root)?$/, search: 'fresh ginger' },
   { name: /^eggplants?$/, each: 350 },
   { name: /^(green |red |savoy )?cabbages?$/, each: 900 },
   { name: /^celery( stalks?| sticks?)?$/, each: 450 },

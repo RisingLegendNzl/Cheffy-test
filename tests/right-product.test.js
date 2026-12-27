@@ -97,3 +97,26 @@ test('tinned sardines are found by the name on the tin, and packed in oil they\'
   const score = (name) => { const { pass, score: own } = runEnhancedChecklist({ product_name: name, product_size: '110g', product_brand: '' }, search, () => {}); return pass ? own : 0; };
   for (const right of ['Coles Sardines In Olive Oil', 'Woolworths Smoked Brisling Sardines In Oil', 'King Oscar Sardines In Spring Water', 'Santa Maria Sardines In Extra Virgin Olive Oil']) assert.ok(score(right) >= STRONG, `${right}: ${score(right)}`);
 });
+
+// What the older searches came up with on 27 December 2026, in two plans
+test('cinnamon sugar isn\'t cinnamon, sardines in tomato sauce aren\'t fish sauce, and a nutcracker isn\'t a cracker', () => {
+  for (const [food, wrong, size] of [
+    ['ground cinnamon', 'Coles Cinnamon Sugar', '73g'], ['cinnamon', 'Coles Cinnamon Sugar', '73g'], ['fish sauce', 'Smiling Fish Sardines In Tomato Sauce', '155g'], ['fish sauce', 'Fish Fresh Whole Barramundi Barramundi', 'per 600g'],
+    ['wholegrain crackers', 'Coles Nut Cracker', '1 each'], ['wholegrain crackers', 'Coles Peanut Crackers', '400g'], ['strawberries', 'Coles Strawberry Dream', 'approx. 100g'], ['strawberries', 'Coles Sugared Giant Strawberries', 'approx. 100g'],
+    ['garlic', 'Beijing Sliced Garlic Tofu Pieces', '200g'], ['garlic', 'Coles Kitchen Garlic Ciabatta', '400g'], ['brown rice', 'Olina\'s Bakehouse Gluten Free Seeded Brown Rice Crispbread Original', '100g'], ['brown lentils', 'The Spice Tailor Classic Lentil Tarka Daal', '300g'],
+    ['onions', 'Coles Spring Onions', '1 Bunch'], ['brown onion', 'Coles Brown Onion Shallots Loose', 'each'], ['parmesan', 'Coles Mini Parmesan & Onion Pane Di Casa', '1 each'],
+    ['sweet paprika', 'MasterFoods Smoked Paprika', '35g'], ['sweet paprika', 'Hoyt\'s Paprika Hot', '50g'], ['low fat milk', 'Coles Milk Bottles', '200g'], ['low fat milk', 'Coles Lactose Free Lite Milk', '1L'],
+  ]) assert.equal(passes(food, wrong, size), false, `${food}: ${wrong}`);
+  for (const [food, right, size] of [
+    ['ground cinnamon', 'Woolworths Cinnamon Ground', '32g'], ['ground cinnamon', 'Hoyts Cinnamon Ground', '25g'], ['fish sauce', 'Squid Brand Fish Sauce', '725mL'], ['fish sauce', 'Coles Asia Fish Sauce', '200mL'], ['wholegrain crackers', 'Arnott\'s Vita-Weat 9 Grains Crackers', '250g'],
+    ['strawberries', 'Coles Premium Strawberries', '350g'], ['garlic', 'Coles Australian Garlic Loose', 'each'], ['brown rice', 'Coles Brown Rice', '1kg'], ['brown lentils', 'McKenzie\'s Whole Green Lentils', '375g'], ['onions', 'Coles Onions Red Local', 'approx. 200g'], ['spring onions', 'Coles Spring Onions', '1 Bunch'],
+    ['brown onion', 'Coles Loose Brown Onions', 'each'], ['shallots', 'Coles Brown Onion Shallots Loose', 'each'], ['sweet paprika', 'Woolworths Paprika Ground', '30g'], ['sweet paprika', 'Hoyt\'s Paprika Sweet', '100g'], ['paprika', 'MasterFoods Paprika', '115g'], ['smoked paprika', 'Woolworths Paprika Smoked', '30g'],
+    ['rice vermicelli', 'Mr Chen\'s Vermicelli Rice Noodles', '300g'], ['rice noodles', 'Mr Chen\'s Vermicelli Rice Noodles', '300g'], ['rice vinegar', 'Amoy White Rice Wine Vinegar', '250mL'], ['low fat milk', 'Coles Lite Milk Bottle', '1L'], ['low fat milk', 'Coles Lite Reduced Fat Milk', '2L'],
+    ['flat leaf parsley', 'Coles Fresh Herbs Parsley Continental', '1 bunch'], ['flat leaf parsley', 'Woolworths Fresh Parsley Bunch', 'each'], ['fresh ginger', 'Ginger Fresh', 'per 80g'], ['wholemeal pasta', 'Macro Organic Wholemeal Spaghetti', '500g'],
+  ]) assert.equal(passes(food, right, size), true, `${food}: ${right}`);
+});
+test('a search for the words the shop has it under', () => {
+  const searchesFor = (food, store = 'Woolworths') => { const [{ looseQuery, tightQuery, normalQuery, wideQuery }] = addSearchTerms([{ originalIngredient: food, normalizedKey: food, requested_total_g: 100, requested_unit: 'g', dayRefs: [1] }], store); return [looseQuery, tightQuery, normalQuery, wideQuery].filter(Boolean); };
+  for (const [food, query] of [['sweet paprika', 'Woolworths paprika'], ['wholemeal pasta', 'wholemeal spaghetti'], ['rice vermicelli', 'vermicelli noodles'], ['rice vinegar', 'rice wine vinegar'], ['fresh ginger', 'fresh ginger'], ['low fat milk', 'Woolworths lite milk']]) assert.ok(searchesFor(food).slice(0, 2).includes(query), `${food}: ${searchesFor(food).join(' / ')}`);
+  assert.equal(searchesFor('low fat milk', 'Coles')[0], 'Coles lite milk');
+});
