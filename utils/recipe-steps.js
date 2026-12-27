@@ -19,8 +19,8 @@ const NUMBER = '(\\d+ ?[½¼¾]|[½¼¾]|\\d+ \\d/\\d|\\d/\\d|\\d+(?:[.,]\\d+)?|
 const MEASURED = new RegExp(`(?<![a-z\\d])${NUMBER} ?${UNIT}(?: ?\\([^)]*\\))? (?:each )?(?:of )?(?:(?!water\\b)[a-z]+,? ){0,3}water\\b|\\bwater \\(${NUMBER} ?${UNIT}\\b`, 'gi');
 // Not water that goes in the dish
 const OTHER_WATER = new RegExp([
-  '\\b(?:wash|rins)[a-z]*\\b[^.;]*?\\bwater', '\\bunder (?:the )?(?:(?:cold|cool|running|warm|hot|tap) )*water', '\\bdrain[a-z]* (?:off |away )?(?:(?:the|any|excess|all|remaining) )*(?:[a-z]+ )?water',
-  '\\b(?:pasta|cooking|starchy|soaking|reserved) water', '\\buntil (?:(?:all|most|of|the) )*water', '\\b(?:spring|coconut|iced?|ice[- ]cold) water', '\\b(?:in|from) (?:its|their) (?:own )?water',
+  '\\b(?:wash|rins)[a-z]*\\b(?:(?!\\d ?(?:ml|l|cups?)\\b)[^.;])*?\\bwater', '\\bunder (?:the )?(?:(?:cold|cool|running|warm|hot|tap) )*water', '\\bdrain[a-z]* (?:off |away )?(?:(?:the|any|excess|all|remaining) )*(?:[a-z]+ )?water',
+  '\\b(?:pasta|cooking|starchy|soaking|reserved) water', '\\buntil (?:(?:all|most|of|the) )*water', '\\bwater (?:is|has|has been|gets) (?:(?:fully|mostly|almost|all|completely|nearly|been) )*(?:absorbed|evaporated|gone|cooked off)', '\\b(?:spring|coconut|iced?|ice[- ]cold) water', '\\b(?:in|from) (?:its|their) (?:own )?water',
 ].join('|'), 'gi');
 const UNMEASURED = /\b(?:some|enough|more|extra|(?:a|the|another) (?:large |small |big |little |good )?(?:splash|little|bit|dash|pot|pan|saucepan) of|a little) (?:(?!the\b)[a-z]+ ){0,2}water\b/i;
 const LIQUID = /\b(?:stock|broth|milk|passata|soup|tomato(?:es)?)\b/i;
@@ -100,7 +100,8 @@ function waterIn({ water, instructions }) {
 
 // ── Raw meat ──
 
-const MEAT = '(?:chicken|turkey|duck|poultry|beef|pork|lamb|veal|kangaroo|meat|mince|steaks?|fish|salmon|barramundi|basa|snapper|cod|hoki|prawns?)\\b(?! (?:stock|broth|salt|seasoning))';
+// "Mince" is meat, but not in "mince the garlic"
+const MEAT = '(?:chicken|turkey|duck|poultry|beef|pork|lamb|veal|kangaroo|meat|mince(?! (?:it|them|the|your|all|both|half|some|\\d|garlic|ginger|onions?|shallots?|chill|fresh|parsley|coriander|herbs?|finely))|steaks?|fish|salmon|barramundi|basa|snapper|cod|hoki|prawns?)\\b(?! (?:stock|broth|salt|seasoning))';
 const CUT = '(?: (?:breasts?|thighs?|drumsticks?|wings?|tenderloins?|fillets?|steaks?|strips?|pieces?|mince|chops?|cutlets?|loin|shoulder))*';
 const ABOUT = '(?:\\d[\\d.]* ?k?g |the |your |each |all |of |raw |fresh |boneless |skinless |lean |whole )*';
 const NOT_TOLD = "(?<!\\b(?:not|never|don't|don’t|avoid|without|no need to|instead of|rather than) (?:[a-z]+ )?)";
