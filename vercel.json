@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "regions": ["syd1"],
   "installCommand": "npm install && cd web && npm install",
   "outputDirectory": "web/dist",
   "headers": [
