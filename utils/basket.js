@@ -4,6 +4,8 @@
  * What the dishes on a menu are made of, at the shop. A food is looked up as soon as a dish that has it is written, while the AI is still
  * busy with the next one, so there's hardly any waiting for the shop afterwards.
  *
+ *   What nearly every plan takes is looked up before there's any dish, since the AI thinks for a second or two first. Those stand at the
+ *   back of the line, and nobody waits for one that no dish needs.
  *   What's as good as the same is bought as one: "tasty cheese" and "grated cheddar" (utils/food-names.js).
  *   Seasonings are looked up last, once it's known which dishes are on the menu. Until then they have their usual price. There are a lot of
  *   them, and they all cost about the same.
@@ -33,11 +35,13 @@ const { usualPack } = require('./usual-prices');
 
 const SEARCHES_AT_ONCE = 5;      // without the new APIs. Those shops answer one search in about a second, but ten at once took over five each.
 const FIRST_IN_LINE = 8;         // foods that are looked for at a time, those of the first dishes first
+const LAST_IN_LINE = 9;          // for a food there's no dish for yet
 const IS_SHUT = 0.3;             // with fewer of the foods found than this, it's the shop that doesn't answer
 const MOST_STAND_INS = 4, TRIES = 2; // foods another one is looked up for, and how many are tried each time
 const MOST_LABELS = 4;           // products of one food that can turn out to have something in them they can't have, before it's left out
 const MOST_OF_IT = 0.35;         // of a dish's energy: without a food like that it's another dish
 const FROM_A_CAN = 2.4;          // grams of lentils from a can for one of dry ones, drained
+const FRESH_FOR = [[/^frozen (?:chopped )?spinach$/i, 'baby spinach'], [/^frozen broccoli(?: florets)?$/i, 'broccoli'], [/^frozen cauliflower(?: florets)?$/i, 'cauliflower'], [/^frozen (?:green )?beans$/i, 'green beans']];
 const PLENTY = 2;                // times what a dish takes on every day, for how many packs there could be
 const AT_HOME = [{ upTo: Infinity, cost: 0, product: null, units: 0 }];
 
@@ -97,16 +101,23 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
   let inLine = 0, adding = Promise.resolve();
 
   const nameOf = async (name) => { const table = await tableFacts(name); return { table, id: `${termsFor(name).same}${table.state === 'dry' ? ' dry' : ''}` }; };
-  /** The food in the basket that a dish gets for this one, if there is one. */
-  const knownAs = (name, id, dish) => { const relative = families.get(familyOf(name, { isSmall })); return byName.get(id) || (relative && !isSaidIn(dish, name, relative) ? relative : null); };
+  /** The food in the basket that a dish gets for this one, if there is one. What was only expected comes after what another dish has, and lean mince isn't the usual one. */
+  function knownAs(name, { id, table }, dish) {
+    const relative = families.get(familyOf(name, { isSmall })), own = byName.get(id);
+    if (own && !own.isGuess) return own;
+    if (relative && !isSaidIn(dish, name, relative)) return relative;
+    return own && own.table.kcal === table.kcal && own.table.fat === table.fat ? own : null;
+  }
 
-  async function foodFor(name, dish = '') {
-    const { table, id } = await nameOf(name), known = knownAs(name, id, dish);
-    if (known) return known;
-    const family = familyOf(name, { isSmall }), food = { key: ownKey(name), name, role: roleOf(name), forTaste: isForTaste(name), unit: unitOf(name), table, per: perOf(name, table), atHome: isAtHome(name), usual: usualPack(name), family, most: 0, want: 0 };
+  /** The food in the basket for a name, which can be there under another one. isApart: not one that's only as good as the same. isGuess: no dish has it yet */
+  async function foodFor(name, dish = '', { isApart = false, isGuess = false } = {}) {
+    const { table, id } = await nameOf(name), known = isApart || isGuess ? byName.get(id) : knownAs(name, { id, table }, dish), family = familyOf(name, { isSmall });
+    /** The first one that a dish has stands for all that are as good as the same. */
+    const claim = (food) => { if (!isGuess) food.isGuess = false; if (family && !isGuess && !families.has(family)) families.set(family, food); return food; };
+    if (known) { known.names.add(name); return claim(known); }
+    const food = { key: ownKey(name), name, names: new Set([name]), role: roleOf(name), forTaste: isForTaste(name), unit: unitOf(name), table, per: perOf(name, table), atHome: isAtHome(name), usual: usualPack(name), family, isGuess, most: 0, want: 0 };
     foods.set(food.key, food); byName.set(id, food);
-    if (family && !families.has(family)) families.set(family, food);
-    return food;
+    return claim(food);
   }
 
   // ── Looking them up ──
@@ -115,7 +126,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
   async function look(food) {
     const { key, name, want, unit, table } = food;
     sendEvent('ingredient:searching', { key, name });
-    [food.search] = addSearchTerms([{ originalIngredient: name, normalizedKey: key, requested_total_g: want, requested_unit: unit, stateHint: hintFor(table), dayRefs: [1 + Math.floor((inLine++) / FIRST_IN_LINE)] }], store);
+    [food.search] = addSearchTerms([{ originalIngredient: name, normalizedKey: key, requested_total_g: want, requested_unit: unit, stateHint: hintFor(table), dayRefs: [food.isGuess ? LAST_IN_LINE : 1 + Math.floor((inLine++) / FIRST_IN_LINE)] }], store);
     food.products = [];
     try {
       await ready;
@@ -133,6 +144,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
       const { facts } = await factsFor(product, { food: name, id: idAt(store, product), table, shop, isOver: isLate, log });
       if (facts.source === 'label') Object.assign(food, { per: perOf(name, facts), isKnown: true });
     }
+    food.isLooked = true;
     sendEvent('ingredient:priced', { key, found: Boolean(product), price: product?.price ?? null, size: product?.size ?? null, pack_grams: product?.pack_grams ?? null, deal: product?.deal ?? null, needed: want });
   }
 
@@ -151,17 +163,25 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
     return adding;
   }
   const isOil = ({ name }) => /\bolive oil\b/.test(name);
+  /** Looks up foods there's no dish for yet, and most likely will be. */
+  const expect = (names) => {
+    adding = adding.then(async () => { for (const name of names) if (!isAtHome(name) && !notAllowed(name, limits)) void find(await foodFor(name, '', { isGuess: true })); });
+    return adding;
+  };
   /** A food that isn't from a dish: the olive oil, salt and pepper that every plan has. */
   const put = async (name, amount) => { await adding; const food = await foodFor(name); food.isStaple = true; food.want = Math.max(food.want, amount); food.most = Math.max(food.most, PLENTY * amount); return food.key; };
 
-  const priced = async () => { await adding; await Promise.all([...foods.values()].map(({ finding }) => finding)); };
-  /** The names of a dish's foods that aren't in the basket yet, or that the shop hasn't got. Its seasonings don't count. */
+  /** What the dishes take, and what's in every plan. */
+  const needed = () => { const keys = new Set(all.flatMap(({ parts }) => parts.map(({ key }) => key))); return [...foods.values()].filter((food) => food.isStaple || keys.has(food.key)); };
+  const priced = async () => { await adding; await Promise.all(needed().map(({ finding }) => finding)); };
+  /** The names of a dish's foods that no other dish has yet, or that the shop hasn't got. Its seasonings don't count. */
   async function newIn(dish) {
-    const names = [];
+    await adding;
+    const names = [], there = new Set(needed());
     for (const { name, forTaste } of dish.foods) {
       if (forTaste || isOil({ name }) || isAtHome(name)) continue;
-      const { id } = await nameOf(name), food = knownAs(name, id, dish.name);
-      if (!food || !(food.atHome || food.products?.length > 0)) names.push(name);
+      const food = knownAs(name, await nameOf(name), dish.name);
+      if (!there.has(food) || !(food.atHome || food.products?.length > 0 || (food.finding && !food.isLooked))) names.push(name);
     }
     return names;
   }
@@ -176,21 +196,30 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
   }
   const isCounted = ({ forTaste, isKnown, table }) => forTaste || isKnown || table.source !== 'missing';
 
-  /** Lentils from a can, for dry ones that the shop hasn't got. That's the same food, and mostly the same search. */
-  async function fromACan({ name, table, want, most }) {
-    const plain = name.replace(/\b(?:dried|dry|whole|french|green|brown|black(?! beans)|puy)\b ?/gi, '').trim();
-    if (table.state !== 'dry' || !/\b(?:lentils?|chick ?peas?|beans?)$/i.test(plain) || /\b(?:red|split)\b/i.test(name)) return null;
-    const can = await foodFor(`canned ${plain}`);
-    if (!can.atHome && !can.finding && isLate()) return null;
-    can.want = Math.max(can.want, FROM_A_CAN * want); can.most = Math.max(can.most, FROM_A_CAN * most);
-    await find(can);
-    return can.atHome || can.products?.length > 0 ? { food: can, option: { like: 'They\'re cooked already' }, share: FROM_A_CAN, isSame: true } : null;
+  /** The same food as something else, for one that the shop hasn't got: low fat milk, fresh spinach for frozen, and lentils from a can for dry ones. */
+  async function inAnotherForm({ name, names, family, table, want, most }) {
+    const relative = families.get(family);
+    if (relative && relative.name !== name && relative.products?.length > 0) return { food: relative, option: {}, share: 1, isSame: true, isQuiet: true };
+    for (const said of names) {
+      const other = said !== name && !isLate() && await foodFor(said, '', { isApart: true });
+      if (!other || other.name === name) continue;
+      other.want = Math.max(other.want, want); other.most = Math.max(other.most, most);
+      await find(other);
+      if (other.products?.length > 0) return { food: other, option: {}, share: 1, isSame: true, isQuiet: true }; // a dish had it like that
+    }
+    const fresh = FRESH_FOR.find(([pattern]) => pattern.test(name))?.[1], plain = name.replace(/\b(?:dried|dry|whole|french|green|brown|black(?! beans)|puy)\b ?/gi, '').trim();
+    if (!fresh && (table.state !== 'dry' || !/\b(?:lentils?|chick ?peas?|beans?)$/i.test(plain) || /\b(?:red|split)\b/i.test(name))) return null;
+    const other = await foodFor(fresh || `canned ${plain}`), share = fresh ? 1 : FROM_A_CAN;
+    if (!other.atHome && !other.finding && isLate()) return null;
+    other.want = Math.max(other.want, share * want); other.most = Math.max(other.most, share * most);
+    await find(other);
+    return other.atHome || other.products?.length > 0 ? { food: other, option: { like: fresh ? 'It\'s fresh, and cooks faster' : 'They\'re cooked already' }, share, isSame: true } : null;
   }
 
   /** The closest thing to a food that the shop hasn't got. isWorthIt: also when it has to be looked up first */
   async function closestTo(food, isWorthIt) {
-    const can = await fromACan(food);
-    if (can) return can;
+    const same = await inAnotherForm(food);
+    if (same) return same;
     const close = (substitutesFor(food.name, { limits })?.options || []).filter(({ fit }) => fit === 'close'), there = matcherFor([...foods.values()].filter((one) => one !== food && (one.atHome || one.products?.length > 0)).map((one) => ({ key: one.name, food: one })));
     for (const option of close) { const found = there(option.name); if (found) return { food: found.food, option }; }
     let left = isWorthIt ? TRIES : 0;
@@ -235,7 +264,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
    */
   async function menu() {
     await priced();
-    const looked = [...foods.values()].filter(({ finding, atHome, isExtra }) => finding && !atHome && !isExtra), without = looked.filter(({ products, ruledOut }) => !(products?.length > 0) && !ruledOut), isShut = looked.length > 0 && looked.length - without.length < IS_SHUT * looked.length;
+    const looked = needed().filter(({ finding, atHome }) => finding && !atHome), without = looked.filter(({ products, ruledOut }) => !(products?.length > 0) && !ruledOut), isShut = looked.length > 0 && looked.length - without.length < IS_SHUT * looked.length;
     if (isShut) log(`${store} gave prices for ${looked.length - without.length} of ${looked.length} foods. The rest have their usual price.`, 'WARN', 'MARKET_RUN');
     for (const { name, found, search } of without) if (found && !tried.has(name)) sendEvent('ingredient:match_trace', { key: name, trace: chooseFrom(found, search, { store, log })._matchTrace });
 
@@ -247,8 +276,9 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
       const isWorthIt = isAsked(food) && lookedUp < MOST_STAND_INS, found = await closestTo(food, isWorthIt);
       if (isWorthIt) lookedUp += 1;
       if (!found) continue;
-      const { food: instead, option, share = shareInstead(food, option, instead.table), isSame = false } = found;
-      became.set(food.key, { food: instead, share, isSame });
+      const { food: instead, option, share = shareInstead(food, option, instead.table), isSame = false, isQuiet = false } = found;
+      became.set(food.key, { food: instead, share, isSame, isQuiet });
+      if (isQuiet) continue;
       instead.insteadOf = instead.insteadOf || food.name;
       standIns.push({ food: food.name, instead: instead.name, changes: option.like });
       log(`${store} has no ${food.name}, so it's ${instead.name}`, 'INFO', 'MARKET_RUN');
@@ -270,7 +300,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
         if (food.key !== part.key && foods.get(part.key).steps.length === 0) {
           if (!dish.asked && !became.get(part.key).isSame && isTheDish(dish, part)) { lost.push({ dish, food: foods.get(part.key).name }); return null; } // rice cakes on bread are toast
           if (part.forTaste && own.has(food.key)) { without.push(foods.get(part.key).name); continue; } // garlic for ginger is no use in a dish with garlic
-          swapped.push(foods.get(part.key).name);
+          if (!became.get(part.key).isQuiet) swapped.push(foods.get(part.key).name);
         }
         parts.set(food.key, { key: food.key, grams: each ? Math.max(1, Math.round(grams / each)) * each : grams, forTaste: food.forTaste, ...(each && { each }) });
       }
@@ -292,7 +322,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
     log(`"${product?.name || food.name}" can't be used for ${food.name}: ${why.say}`, 'INFO', 'NEEDS');
   }
 
-  return { add, put, priced, menu, newIn, turnDown, foods, find: async (keys) => { await adding; await Promise.all([...keys].map((key) => foods.get(key)).filter(Boolean).map(find)); }, get size() { return all.length; } };
+  return { add, put, expect, priced, menu, newIn, turnDown, foods, find: async (keys) => { await adding; await Promise.all([...keys].map((key) => foods.get(key)).filter(Boolean).map(find)); }, get size() { return all.length; } };
 }
 
 module.exports = { openBasket, whyNot, idAt };

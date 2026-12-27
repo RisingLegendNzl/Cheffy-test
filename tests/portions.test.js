@@ -127,6 +127,16 @@ test('no food grows or shrinks so much that it\'s another dish', () => {
   const given = BOWL().items;
   items.forEach(({ key, qty_value: amount }, i) => assert.ok(amount >= 0.55 * given[i].qty_value && amount <= 1.7 * given[i].qty_value, `${key}: ${amount} of ${given[i].qty_value}`));
 });
+test('a dish keeps most of what it\'s named after, however little fat there should be', () => {
+  // On 27 December 2026 a day short of carbs got mac and cheese with 25g of cheese on 160g of pasta
+  const per = { pasta: [355, 12, 2, 71], 'tasty cheese': [410, 25, 34, 1], 'full cream milk': [65, 3.4, 3.5, 5], 'frozen peas': [74, 5, 0.6, 9] };
+  const macrosOf = (one) => { const [kcal, p, f, c] = per[one.key], share = one.qty_value / 100; return { kcal: kcal * share, p: p * share, f: f * share, c: c * share }; };
+  const mac = { name: 'Baked Mac and Cheese with Peas', items: [item('pasta', 120), { ...item('tasty cheese', 70), isNamed: true }, item('full cream milk', 200), item('frozen peas', 100)] };
+  for (const isLoose of [false, true]) {
+    const [{ items }] = fitPortions({ meals: [mac], targets: { calories: 980, protein: 45, fat: 18, carbs: 150 }, mealCalories: () => 980, gramsOf: ({ qty_value }) => qty_value, macrosOf, isLoose });
+    assert.ok(items[1].qty_value >= 45, `${items[1].qty_value}g of cheese`);
+  }
+});
 test('the same dish on two days is the same recipe, and both days are on their targets', () => {
   const targets = { calories: 1300, protein: 78, fat: 40, carbs: 155 }, meals = [PORRIDGE(), BOWL(), PORRIDGE(), BOWL(130)];
   const fitted = ask(meals, targets, { dayOf: (meal) => (meals.indexOf(meal) < 2 ? 1 : 2) });

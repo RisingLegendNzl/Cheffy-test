@@ -7,6 +7,7 @@
  * - the day's four totals count the most, then each meal's share of the calories
  * - the dish's proportions are kept as far as that allows. Oats and their milk stay together, whatever happens
  * - what's only there for its taste keeps its proportion: soy sauce has protein, but nobody wants three times as much of it
+ * - and what a dish is named after keeps most of it: mac and cheese has cheese, however little fat there should be
  * - no food goes outside what someone would put on a plate
  * - eggs, slices and bananas stay whole, and weights are round numbers
  * - a dish that's there on two days has the same amounts on both, so it's one recipe
@@ -108,6 +109,8 @@ const MEAL_KCAL = 0.10;
 const PROPORTIONS = 0.55, FOLLOWS = 40;
 const CLOSE = [0.6, 1.6], LOOSE = [0.4, 2.3]; // times what the dish has of a food: past that it's another dish. Loose is for a day that's far off without
 
+const NAMED = 0.7; // and for what it's named after
+
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /** True for what's counted rather than weighed: 2 eggs, 3 slices. */
@@ -135,7 +138,7 @@ function limitsFor(item, grams, mealKcal, isLoose) {
   if (isForTaste(name) || item.follows) { const most = plate[1] / grams; return { low: Math.min(most, 0.7), high: Math.min(most, 1.6), fixed: true }; } // and so do sauces, and the milk in a mash
   // The dish may have a reason for going past these, but not far past
   const least = Math.min(plate[0], grams), most = Math.max(plate[1], Math.min(grams, plate[1] * 1.3)), [low, high] = isLoose ? LOOSE : CLOSE;
-  return { low: clamp(least / grams, low, 1), high: clamp(most / grams, Math.min(1, most / grams), high) };
+  return { low: clamp(least / grams, item.isNamed ? NAMED : low, 1), high: clamp(most / grams, Math.min(1, most / grams), high) };
 }
 
 /** How finely an amount is worth weighing out. */
@@ -157,7 +160,7 @@ function whole({ start, most }, amount, step) {
  * @param {object} ask
  * @param {object[]} ask.meals - [{ name, type, dish, items: [{ key, qty_value, qty_unit, bond, follows, ... }] }], of one day or of more.
  *   dish: an id, for the same one on another day. bond: items of a meal with the same one keep their proportion, like oats and milk.
- *   follows: it only follows the size of the meal, like the milk in a mash
+ *   follows: it only follows the size of the meal, like the milk in a mash. isNamed: the dish is named after it
  * @param {{ calories: number, protein: number, fat: number, carbs: number }} ask.targets - A day's
  * @param {(meal: object) => number} ask.mealCalories - What each meal should come to
  * @param {(item: object, mealItems: object[]) => { p: number, f: number, c: number, kcal: number }} ask.macrosOf

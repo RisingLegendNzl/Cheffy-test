@@ -19,6 +19,7 @@ const DISHES = {
   Breakfast: [
     ['Peanut Butter and Banana Porridge', 'simple', { 'rolled oats': 80, 'full cream milk': 250, bananas: 1, 'peanut butter': 20, honey: 5, 'ground cinnamon': 1 }],
     ['Apple and Cinnamon Porridge', 'simple', { 'rolled oats': 80, 'full cream milk': 250, apples: 1, sultanas: 20, 'ground cinnamon': 2 }],
+    ['Orange and Cinnamon Porridge', 'simple', { 'rolled oats': 80, 'full cream milk': 250, oranges: 1, honey: 10, 'ground cinnamon': 1 }],
     ['Berry Overnight Oats', 'simple', { 'rolled oats': 70, 'greek yoghurt': 120, 'full cream milk': 130, 'frozen mixed berries': 100, honey: 10 }],
     ['Yoghurt with Muesli and Banana', 'simple', { 'greek yoghurt': 200, muesli: 60, bananas: 1, honey: 10 }],
     ['Scrambled Eggs on Toast with Spinach', 'simple', { 'free range eggs': 3, 'wholemeal bread': 2, 'baby spinach': 50, 'full cream milk': 20, 'olive oil': 5 }],

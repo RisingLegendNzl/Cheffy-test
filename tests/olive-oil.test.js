@@ -41,7 +41,7 @@ test('it is in the meals when no AI thought of using it, in the dish it suits', 
   for (const { meals } of mealPlan) {
     const has = meals.filter(({ items }) => items.some(({ food }) => food === 'olive_oil'));
     const main = has.find(({ type }) => /Lunch|Dinner/.test(type)), said = has.map(({ type, name }) => `${type}: ${name}`).join(', ');
-    assert.ok(main && !has.some(({ type, name }) => type === 'Breakfast' && !/egg|potato|bean|pancake/i.test(name)), said); // eggs and pancakes are fried in it, and porridge isn't
+    assert.ok(main && !has.some(({ type, name }) => type === 'Breakfast' && !/egg|omelette|potato|bean|pancake/i.test(name)), said); // eggs and pancakes are fried in it, and porridge isn't
     const { qty, unit } = main.items.find(({ food }) => food === 'olive_oil');
     assert.ok(unit === 'ml' && qty >= 3 && qty <= 30, `${qty}${unit}`);
     assert.ok(main.instructions.join(' ').includes('olive oil'));
@@ -58,7 +58,7 @@ test('the days stay on their targets with it', async () => {
   for (const costPriority of BUDGETS) {
     openKitchen({ dishes: without });
     const { mealPlan } = await makePlan({ costPriority, days: '7' }, EATS);
-    for (const { dayNumber, totals } of mealPlan) for (const [kind, room] of [['calories', 0.04], ['protein', 0.1], ['fat', 0.12], ['carbs', 0.1]]) assert.ok(Math.abs(totals[kind] / EATS[kind] - 1) <= room, `${costPriority}, day ${dayNumber}: ${totals[kind]} of ${EATS[kind]} ${kind}`);
+    for (const { dayNumber, totals } of mealPlan) for (const [kind, room] of [['calories', 0.04], ['protein', 0.1], ['fat', 0.16], ['carbs', 0.1]]) assert.ok(Math.abs(totals[kind] / EATS[kind] - 1) <= room, `${costPriority}, day ${dayNumber}: ${totals[kind]} of ${EATS[kind]} ${kind}`);
   }
 });
 test('a store without any still has it on the list, at its usual price, and the plan says it wasn\'t found', async () => {

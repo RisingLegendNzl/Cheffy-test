@@ -4,14 +4,14 @@
  *   answer.axios   (url, config) => { data, headers }: what a shop's API says. Throw for no answer.
  *   answer.ai      (prompt) => object: what the AI writes
  *   answer.openai  (request) => response: the same, but as what comes over the line. answer.stream() makes one
- *   answer.stored  a Map: what's in storage
+ *   answer.stored  a Map: what's in storage. answer.keptFor: for how many ms, for what doesn't stay
  */
 
 'use strict';
 
 const Module = require('module');
 
-const answer = { axios: async () => { throw new Error('nobody home'); }, ai: () => ({}), openai: null, stored: new Map(), stream };
+const answer = { axios: async () => { throw new Error('nobody home'); }, ai: () => ({}), openai: null, stored: new Map(), keptFor: new Map(), stream };
 /** An answer the way OpenAI sends it, in so many pieces. */
 function stream(text, pieces = 1, finish = 'stop') {
   const size = Math.max(1, Math.ceil(text.length / pieces)), parts = Array.from({ length: Math.ceil(text.length / size) }, (_, i) => text.slice(i * size, (i + 1) * size));
@@ -22,7 +22,7 @@ function stream(text, pieces = 1, finish = 'stop') {
 }
 const kv = {
   get: async (key) => answer.stored.get(key) ?? null,
-  set: async (key, value) => { answer.stored.set(key, value); return 'OK'; },
+  set: async (key, value, { px } = {}) => { answer.stored.set(key, value); answer.keptFor.set(key, px); return 'OK'; },
   del: async (key) => { answer.stored.delete(key); },
 };
 const PACKAGES = {

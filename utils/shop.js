@@ -59,31 +59,34 @@ function callsNow(record) {
  * for the first day of the plan before the others (day, 0 when it doesn't matter).
  *
  * @param {string} store
- * @param {{ log?: function, isOver?: () => boolean, waits?: number[] }} [options] - isOver: true once there's no time left for
- *   new calls. waits: how long back() waits before each try, in ms.
+ * @param {{ log?: function, isOver?: () => boolean, waits?: number[], apart?: number }} [options] - isOver: true once there's no time left
+ *   for new calls. waits: how long back() waits before each try, in ms. apart: how long after a call the next one may start, in ms.
  * @returns {object|null} Null for a shop without such an API
  */
-function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_MS } = {}) {
+function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_MS, apart = APART_MS } = {}) {
   if (!hasApi(store)) return null;
   let closed = null, failures = 0, used = 0, calls = null, storageFails = 0, returning = null;
-  const times = [], writing = new Set(), asked = new Map(), callInTurn = inTurns(CALLS_AT_ONCE, APART_MS), readInTurn = inTurns(READS_AT_ONCE);
+  const times = [], writing = new Set(), asked = new Map(), readInTurn = inTurns(READS_AT_ONCE);
+  const callInTurn = inTurns(CALLS_AT_ONCE, () => (closed ? 0 : apart)); // nobody lines up for a shop that's closed
 
   // ── Storage. When it doesn't work, the visit goes on without. ──
-  const usable = () => hasStorage() && storageFails < 2;
-  const recall = (name, day) => readInTurn(async () => {
+  const usable = () => hasStorage() && storageFails < 2, notThere = new Set(); // what isn't in storage doesn't come in by itself
+  const recall = (name, day) => (notThere.has(name) ? null : readInTurn(async () => {
     if (!usable()) return null;
     try {
       const value = parsed(await within(STORAGE_MS, kv.get(keyFor(store, name))));
       storageFails = 0;
+      if (!value) notThere.add(name);
       return value;
     } catch (error) {
       storageFails += 1;
       log(`Storage: ${error.message}`, 'WARN', 'SHOP');
       return null;
     }
-  }, day);
+  }, day));
   function keep(name, value, ms) {
     if (!usable()) return;
+    notThere.delete(name);
     const write = Promise.resolve(kv.set(keyFor(store, name), JSON.stringify(value), { px: ms }))
       .catch((error) => { storageFails += 1; log(`Storage: ${error.message}`, 'WARN', 'SHOP'); })
       .finally(() => writing.delete(write));
@@ -159,8 +162,8 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   const wordsIn = (query) => query.toLowerCase().trim().replace(/\s+/g, '_');
 
   /** The shop's categories, or null. They're the first thing asked for, so they also show whether the API works. */
-  const categories = ({ fresh = false } = {}) => once('categories', async () => {
-    const saved = fresh ? null : await recall('categories');
+  const categories = ({ fresh = false, ahead = null } = {}) => once('categories', async () => {
+    const saved = fresh ? null : await (ahead || recall('categories'));
     if (saved?.departments?.length) return saved.departments;
     try {
       const { departments } = await ask(() => categoriesOf(store));
@@ -206,11 +209,11 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
 
   /** Before anything else: is there any point? */
   const start = () => once('start', async () => {
-    const record = await recall('calls');
+    const ahead = recall('categories'), record = await recall('calls'); // at the same time
     calls = record && callsNow(record) ? { ...callsNow(record), at: record.at } : null;
     if (record?.problem?.kind === 'down' && Date.now() - record.problem.at < TRY_AGAIN_MS) close('down', record.problem.message);
     else if (calls?.left === 0) close('used-up', "this month's calls are used up");
-    return closed ? null : categories();
+    return closed ? null : categories({ ahead });
   });
 
   /** After the last question. Waits until what was found is saved, though not for long. */
@@ -265,4 +268,4 @@ async function checkConnection(store, log) {
   return { ...connection, state: 'ready', calls: shop.calls?.limit ? shop.calls : null, categories: connection.categories || { count: countIn(departments), at: Date.now() }, problem: undefined };
 }
 
-module.exports = { openShop, connectionOf, checkConnection };
+module.exports = { openShop, connectionOf, checkConnection, untilNewSpecials };

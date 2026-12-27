@@ -56,6 +56,11 @@ test('no dish twice a day, and no more often than they like', () => {
     if (often === 2) assert.ok(new Set(mains).size >= 5, mains.join(', ')); // there are five for six places
   }
 });
+test('a dish can suit one of the main meals more than the other', () => {
+  const at = (elsewhere) => choose({ dishes: DISHES.map((one) => (one.id === 'bean curry' ? { ...one, elsewhere } : one)) }).menu.flatMap(({ id }, s) => (id === 'bean curry' ? [slotsFor(3)[s].type] : []));
+  assert.ok(at(3).length > 0 && at(3).every((type) => type === 'Lunch'), at(3).join()); // it's too simple for their dinner
+  assert.ok(at(-3).length > 0 && at(-3).every((type) => type === 'Dinner'), at(-3).join());
+});
 test('two that are hardly different count as the same one', () => {
   const twin = { ...DISHES[2], id: 'fried rice with chicken', place: 0 }, dishes = [...DISHES.map((one) => (one.id === 'chicken fried rice' ? { ...one, kin: 'fried rice' } : one)), { ...twin, kin: 'fried rice' }];
   const { menu } = choose({ dishes, often: 2, repeats: repeats(1, 3), budget: HIGH });

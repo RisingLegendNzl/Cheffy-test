@@ -100,7 +100,7 @@ test('the cheapest tier never pays more for a better product', async () => {
   assert.deepEqual(budget.better, []);
 });
 test('the plan has what the budget summary needs', async () => {
-  openKitchen();
+  openKitchen({ extra: [['Coles Red Capsicum', 'each', 1.7, [26, 1, 0.2, 5]], ['Coles Frozen Spinach', '250g', 1.25, [25, 3, 0.4, 1]], ['Coles Brown Onions', '1kg', 2.5, [35, 1, 0.1, 7]], ['Coles Ground Cinnamon', '35g', 1.5, [250, 4, 1, 80]]] }); // what shops always have
   const { budget } = await makePlan({ ...WEEK, costPriority: 'Extreme Budget' }, EATS);
   assert.deepEqual([budget.tier, budget.from, budget.to, budget.headroom, budget.days], ['Low', 80, 100, 12, 7]);
   assert.ok(budget.philosophy.length > 0);

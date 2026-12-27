@@ -34,7 +34,8 @@ const VEG = 250, FRUIT = 150;           // grams a day at least, on any budget
 const A_PLATE = { Snack: 400 }, A_FULL_PLATE = 850, TOO_MUCH = 3, A_MOUNTAIN = [0.25, 12], SWELLS = 2.4; // grams once it's cooked: past that it's a mountain. Rice and pasta take up water, and oats have their milk.
 const [LEAST, MOST] = [0.4, 2.4];       // times what the dish is written for
 const ROUNDS = 40, BETTER = 1e-6;
-const KICKS = 5, MOST_KICKED = 4;      // for every day, how many times it starts again from elsewhere, and in how many places the menu's another one then
+const KICKS = 5, LEAST_KICKS = 45;      // for every day, how many times it starts again from elsewhere, and in all
+const MOST_KICKED = 4;                  // and in how many places the menu's another one then
 const PROMISING = 2;                    // how far off the best a start can be, for looking further from there
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -63,7 +64,7 @@ function sized(parts, foods, kcal) {
  * @param {{ day: number, type: string }[]} ask.slots - The meals of all days
  * @param {object[]} ask.dishes - [{ id, type: the meal it's written for, parts: see sized(), harm: what's against it, 0 for nothing, place: in what
  *   the AI wrote, form: 'pasta', main: the key of its main protein, kin: the same for two that are hardly different, meets: numbers of the wishes
- *   it meets, focus: names of the groups it has }]
+ *   it meets, focus: names of the groups it has, elsewhere: what's against a lunch for dinner or the other way around, when that's not otherMeal }]
  * @param {Map<string, { steps: object[], per: object, role: string }>} ask.foods - steps: from priceSteps() in utils/price-steps.js. One of no
  *   cost for what's at home. per: the kcal, p, f and c of a gram
  * @param {{ calories, protein, fat, carbs }} ask.targets - A day's
@@ -132,7 +133,7 @@ function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 
     }
     for (const other of near[s]) if (dayOf[other] === d && menu[other] >= 0 && kinOf[menu[other]] === kin) harm += TWICE_A_DAY;
     if (isTaste) {
-      harm += likeOf[i] + one.tooMuch + (dishes[i].type === slots[s].type ? 0 : otherMeal);
+      harm += likeOf[i] + one.tooMuch + (dishes[i].type === slots[s].type ? 0 : dishes[i].elsewhere ?? otherMeal);
       // The same dish, or one that's hardly another
       if (times[kin] > 0) harm += AGAIN[often] + (times[kin] >= mostOf[kin] ? TOO_OFTEN : 0) + (days.length <= A_FEW && times[kin] >= Math.max(mostOf[kin], days.length - 1) ? DAY_IN_DAY_OUT : 0);
       if (kindsIn[t][kin] === 0 && kinds[t] < repeats[types[t]].kinds) harm -= ONE_KIND_LESS;
@@ -221,7 +222,7 @@ function chooseDishes({ slots, dishes, foods, targets, kcalFor, budget, often = 
   improve();
   let best = { menu: [...menu], score }, seed = 1; // the same question always gets the same answer
   const below = (count) => { seed = (seed * 48271) % 2147483647; return seed % count; };
-  for (let kick = 0; kick < KICKS * days.length; kick += 1) {
+  for (let kick = 0; kick < Math.max(LEAST_KICKS, KICKS * days.length); kick += 1) {
     load(best.menu);
     const others = new Set(Array.from({ length: 2 + below(MOST_KICKED - 1) }, () => below(slots.length)));
     for (const s of others) { take(s); put(s, options[s][below(options[s].length)]); }

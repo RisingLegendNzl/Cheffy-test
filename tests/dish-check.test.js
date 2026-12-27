@@ -12,6 +12,9 @@ const items = (...keys) => keys.map((key) => ({ key, qty_value: 50, qty_unit: 'g
 test('a food in the name that is not in the dish is found', () => {
   assert.deepEqual(notInIt('Mango Overnight Oats', items('rolled oats', 'Greek style yoghurt')), ['mango']);
   assert.deepEqual(notInIt('Berry Overnight Oats', items('rolled oats', 'bananas')), ['berry']);
+  assert.deepEqual(notInIt('Cheddar, Apple and Crackers', items('tasty cheese', 'apples')), ['cracker']);
+  assert.deepEqual(notInIt('Beef Kofta Pita with Yoghurt', items('beef mince', 'wholemeal bread', 'greek yoghurt')), ['pita']);
+  for (const [name, bread] of [['Cheese and Crackers', 'wholegrain crackers'], ['Tomato Crackers', 'crispbread'], ['Beef Kofta Pita', 'wholemeal pita bread'], ['Beef Kofta Pita', 'lebanese bread'], ['Beef Kofta Pita', 'wholemeal wraps']]) assert.deepEqual(notInIt(name, items('beef mince', 'tasty cheese', 'tomatoes', bread)), [], `${name}: ${bread}`);
   assert.deepEqual(notInIt('Chickpea Tofu Curry Rice Bowl', items('canned chickpeas', 'firm tofu', 'white rice')), ['curry']);
   assert.deepEqual(notInIt('Spicy Lentil & Veggie Soup', items('canned lentils', 'carrots')), ['spicy']);
 });

@@ -59,6 +59,12 @@ test('what\'s said by its cooked weight is bought dry or raw', () => {
   assert.deepEqual(lunch({ 'hard-boiled eggs': 2, 'cooked lentils': 150 }), { eggs: 100, 'canned lentils': 150 });
   assert.deepEqual(lunch({ 'cooked prawns': 150, 'boiled potatoes': 200 }), { 'cooked prawns': 150, potatoes: 222 }); // the prawns are sold that way
 });
+test('on a small budget spinach that\'s cooked comes from the freezer, and in a salad it doesn\'t', () => {
+  const own = { 'free range eggs': 2, 'wholemeal bread': 2, 'baby spinach': 50 }, at = (name, isSmall) => Object.keys(foods(read({ meal: 'Lunch', name, foods: own }, { types: ['Lunch'], isSmall })));
+  assert.ok(at('Scrambled Eggs with Spinach on Toast', true).includes('frozen spinach'));
+  assert.ok(at('Scrambled Eggs with Spinach on Toast', false).includes('baby spinach'));
+  for (const name of ['Egg and Spinach Salad with Toast', 'Egg and Spinach Sandwich', 'Egg and Spinach Wrap']) assert.ok(at(name, true).includes('baby spinach'), name);
+});
 test('what\'s slow-cooked is made with meat that gets better by it, and not with mince', () => {
   const dinner = (name, own) => foods(read({ meal: 'Dinner', name, foods: own }, { types: ['Dinner'] }));
   assert.deepEqual(Object.keys(dinner('Slow-Braised Lebanese Beef with Rice', { 'beef mince': 150, 'jasmine rice': 80, 'ground cumin': 2 })), ['diced beef', 'jasmine rice', 'ground cumin']);

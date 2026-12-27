@@ -50,6 +50,11 @@ test('what belongs together stays together', async () => {
   assert.equal(itemIn(snack, 'bananas').bond, undefined);
   assert.equal(itemIn(dinner, 'full cream milk').follows, true); // nobody wants soup for mash
 });
+test('it\'s known what a dish is named after', async () => {
+  const [{ chosen: [lunch, snack] }] = await meals([['Lunch', 'Baked Mac and Cheese with Peas', { macaroni: 120, 'tasty cheese': 70, 'full cream milk': 200, 'frozen peas': 100, 'dijon mustard': 5 }], TOAST]), named = ({ items }) => items.filter(({ isNamed }) => isNamed).map(({ key }) => key);
+  assert.deepEqual(named(lunch), ['tasty cheese', 'frozen peas']);
+  assert.deepEqual(named(snack), ['wholemeal bread', 'peanut butter', 'bananas']);
+});
 test('what\'s spread on bread goes by the slice, whatever the slices are rounded to', async () => {
   for (const spread of [25, 30, 35]) {
     const [{ chosen: [snack] }] = await meals([['Snack', 'Peanut Butter and Banana Toast', { 'wholemeal bread': 2, 'peanut butter': spread, bananas: 1 }]]), slices = itemIn(snack, 'wholemeal bread').qty_value, each = itemIn(snack, 'peanut butter').qty_value / slices;

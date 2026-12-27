@@ -43,6 +43,6 @@ test('a food with nothing close to it is named as missing when a dish goes witho
   openKitchen({ dishes: FRUITY });
   const plan = await makePlan({ days: '3', eatingOccasions: '4', costPriority: 'Quality Focus' });
   assert.deepEqual([plan.budget.notThere, plan.budget.standIns], [['dragon fruit'], []]);
-  openKitchen({ dishes: [...COOKBOOK, { meal: 'Dinner', name: 'Dragon Fruit Salad with Prawns', foods: { 'dragon fruit': 200, 'raw prawns': 150, lemon: 10 } }] });
+  openKitchen({ extra: [['Coles Ground Cinnamon', '35g', 1.5, [250, 4, 1, 80]]], dishes: [...COOKBOOK, { meal: 'Dinner', name: 'Dragon Fruit Salad with Prawns', foods: { 'dragon fruit': 200, 'raw prawns': 150, lemon: 10 } }] });
   assert.deepEqual((await makePlan({ days: '3' })).budget.notThere, []); // it was only an idea
 });

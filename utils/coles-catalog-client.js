@@ -27,6 +27,7 @@
 
 const axios = require('axios');
 const { createClient } = require('@vercel/kv');
+const { untilNewSpecials } = require('./shop');
 
 // ============================================================
 // CONFIG
@@ -55,8 +56,9 @@ const kv = createClient({
 const CACHE_PREFIX = 'coles_cat';
 
 // Per-endpoint TTL / stale windows.
+const TTL_NOTHING_MS = 1000 * 60 * 60 * 3;
 const TTL = {
-  search:     { ttl: 1000 * 60 * 60 * 3,  swr: 1000 * 60 * 60 * 1  }, // 3h / 1h
+  get search() { return { ttl: untilNewSpecials(Date.now()), swr: Infinity }; }, // until Coles has new prices, and 3h when it found nothing
   category:   { ttl: 1000 * 60 * 60 * 3,  swr: 1000 * 60 * 60 * 1  }, // 3h / 1h
   specials:   { ttl: 1000 * 60 * 30,      swr: 1000 * 60 * 10      }, // 30m / 10m
   categories: { ttl: 1000 * 60 * 60 * 24, swr: 1000 * 60 * 60 * 12 }, // 24h / 12h (rarely changes)
@@ -288,39 +290,42 @@ async function _getOnce(path, params, log) {
 
 /**
  * Resilient GET with SWR KV cache. Returns the raw response body (post-cache),
- * never throws — on failure returns null and lets callers shape an error envelope.
+ * never throws — on failure returns null and lets callers shape an error envelope. The body has `at`: when the store said so.
+ * Only what the store has to be asked goes through inTurn.
  */
-async function _getCached(path, params, cacheKey, ttlCfg, bucketKey, log) {
+async function _getCached(path, params, cacheKey, ttlCfg, bucketKey, log, inTurn = (job) => job()) {
   // 1. Cache (fast-fail).
   const cached = await kvGetSafe(cacheKey, log);
   if (cached && typeof cached === 'object' && cached.data && cached.ts) {
     const age = Date.now() - cached.ts;
     if (age < ttlCfg.swr) {
       log(`Catalog cache HIT (fresh) ${cacheKey}`, 'INFO', 'COLES_CAT_CACHE', { age_ms: age });
-      return cached.data;
+      return { ...cached.data, at: cached.ts };
     }
     if (age < ttlCfg.ttl) {
       log(`Catalog cache HIT (stale) ${cacheKey} — serving + refreshing`, 'INFO', 'COLES_CAT_CACHE', { age_ms: age });
       _refreshInBackground(path, params, cacheKey, ttlCfg, bucketKey, log);
-      return cached.data;
+      return { ...cached.data, at: cached.ts };
     }
   }
 
   // 2. Miss — token-bucket then fetch.
-  if (!acquireToken(bucketKey)) {
-    await delay(100);
-    acquireToken(bucketKey); // proceed regardless; upstream 429 handling covers us
-  }
-  try {
-    const data = await _getOnce(path, params, log);
-    if (data && !data.detail) {
-      kvSetAsync(cacheKey, { data, ts: Date.now() }, { px: ttlCfg.ttl }, log);
+  return inTurn(async () => {
+    if (!acquireToken(bucketKey)) {
+      await delay(100);
+      acquireToken(bucketKey); // proceed regardless; upstream 429 handling covers us
     }
-    return data;
-  } catch (err) {
-    log(`Catalog fetch failed ${path}: ${err.message}`, 'ERROR', 'COLES_CAT_HTTP', { status: err.statusCode });
-    return null;
-  }
+    try {
+      const data = await _getOnce(path, params, log), at = Date.now();
+      if (data && !data.detail) {
+        kvSetAsync(cacheKey, { data, ts: at }, { px: data.results?.length > 0 ? ttlCfg.ttl : Math.min(ttlCfg.ttl, TTL_NOTHING_MS) }, log);
+      }
+      return data && { ...data, at };
+    } catch (err) {
+      log(`Catalog fetch failed ${path}: ${err.message}`, 'ERROR', 'COLES_CAT_HTTP', { status: err.statusCode });
+      return null;
+    }
+  });
 }
 
 function _refreshInBackground(path, params, cacheKey, ttlCfg, bucketKey, log) {
@@ -346,12 +351,12 @@ function _refreshInBackground(path, params, cacheKey, ttlCfg, bucketKey, log) {
 // `results` are mapped through mapColesProduct (old-API shape + extras).
 // ============================================================
 
-async function colesSearch(query, { page = 1, limit = 30 } = {}, log = console.log) {
+async function colesSearch(query, { page = 1, limit = 30, inTurn } = {}, log = console.log) {
   if (!query) return { results: [], total: 0, page, error: { message: 'Missing query', status: 400 } };
   const cacheKey = `${CACHE_PREFIX}:search:${normCacheToken(query)}:${page}:${limit}`;
-  const data = await _getCached('/coles/search', { query, page, limit }, cacheKey, TTL.search, 'search', log);
+  const data = await _getCached('/coles/search', { query, page, limit }, cacheKey, TTL.search, 'search', log, inTurn);
   if (!data) return { results: [], total: 0, page, error: { message: 'Catalog search failed', status: 502 } };
-  const results = Array.isArray(data.results) ? data.results.map(mapColesProduct).filter(Boolean) : [];
+  const results = Array.isArray(data.results) ? data.results.map(mapColesProduct).filter(Boolean).map((product) => ({ ...product, checked_at: data.at })) : [];
   return { results, total: data.total ?? results.length, page: data.page ?? page, error: null };
 }
 
@@ -409,9 +414,10 @@ async function colesSpecials({ special = 'allspecials', page = 1, limit = 30 } =
  * @param {string} query
  * @param {number} page
  * @param {function} log
+ * @param {{ inTurn?: function }} [options] - As in fetchPriceData
  * @returns {Promise<{data: object, waitMs: number}>}
  */
-async function fetchColesCatalogData(store, query, page = 1, log = console.log) {
+async function fetchColesCatalogData(store, query, page = 1, log = console.log, { inTurn } = {}) {
   if (store && store !== 'Coles') {
     log(`fetchColesCatalogData called with non-Coles store "${store}".`, 'WARN', 'COLES_CAT_INPUT');
     return { data: { error: { message: `This client serves Coles only (got "${store}").`, status: 400 }, results: [], total_pages: 0, current_page: page }, waitMs: 0 };
@@ -420,7 +426,7 @@ async function fetchColesCatalogData(store, query, page = 1, log = console.log) 
     return { data: { error: { message: 'Missing required parameter: query.', status: 400 }, results: [], total_pages: 0, current_page: page }, waitMs: 0 };
   }
 
-  const { results, total, error } = await colesSearch(query, { page, limit: 30 }, log);
+  const { results, total, error } = await colesSearch(query, { page, limit: 30, inTurn }, log);
 
   if (error) {
     // Preserve the old-API error envelope shape (loop checks `priceData.error`).

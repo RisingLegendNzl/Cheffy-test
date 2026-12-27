@@ -82,6 +82,7 @@ function asBought([food, value]) {
 // Words in a name that say what a dish tastes of, and what that takes
 const TASTES = { spicy: 'chilli flakes', chilli: 'chilli flakes', curry: 'curry powder', pesto: 'basil pesto', teriyaki: 'soy sauce', satay: 'peanut butter', cinnamon: 'ground cinnamon', mint: 'fresh mint', basil: 'fresh basil', coriander: 'fresh coriander', parsley: 'fresh parsley', dill: 'fresh dill', ginger: 'fresh ginger', cumin: 'ground cumin', paprika: 'smoked paprika', oregano: 'dried oregano', thyme: 'dried thyme', rosemary: 'dried rosemary' };
 const BUTTER = /^(?:(?:un)?salted |salt reduced )?(?:butter|margarine)$/, A_BIT = 20; // grams for one person
+const FRESH_SPINACH = /^(?:(?:baby|english|fresh) )*spinach(?: leaves)?$/, EATEN_RAW = /\b(?:salads?|wraps?|sandwich(?:es)?|rolls?|burgers?|pitas?|smoothies?|slaw|bruschetta|tacos?|toasties?)\b/i;
 const AS_IT_IS = /^(?:lemon|lime|garlic|honey|mustard|miso|sesame|parmesan)$/;
 
 /**
@@ -104,7 +105,9 @@ function tidyDish(raw, { types, limits = needsIn(), isSmall = false }) {
     if (known) known.grams = Math.min(MOST_GRAMS, known.grams + (stock?.amount || grams));
     else foods.set(same, { name: own, grams: Math.min(MOST_GRAMS, stock?.amount || grams) });
   };
-  for (const pair of pairsIn(raw?.foods)) { const { name: food, grams } = asBought(pair); put(meatFor(name, food), grams); }
+  // On a small budget cooked spinach is the frozen one: a third of the price, and nobody can tell
+  const cheaper = (food) => (isSmall && FRESH_SPINACH.test(food) && !EATEN_RAW.test(name) ? 'frozen spinach' : food);
+  for (const pair of pairsIn(raw?.foods)) { const { name: food, grams } = asBought(pair); put(cheaper(meatFor(name, food)), grams); }
 
   // Not in it, also not a little of it. What it's only seasoned with can be left out, unless it's named after that.
   for (const [same, { name: food }] of [...foods]) {

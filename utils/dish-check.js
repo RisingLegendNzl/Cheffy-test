@@ -32,7 +32,7 @@ const SAID = [
   ['potato', '(?<!sweet )potato(?:es)?|gnocchi', '(?<!sweet )potato(?:es)?'], ['tomato', '\\w*tomato(?:es)?|passata|napoletana|marinara|pasta sauce'],
   ['oat', 'oats?|muesli|granola'], ['porridge', 'oats?|muesli|quinoa|rice|semolina|polenta'], ['toast', '\\w*bread|toast|sourdough|loaf|rolls?|buns?|bagels?|muffins?|baguette|ciabatta'],
   ['pasta', 'pasta|penne|spaghetti|fettuccine|linguine|macaroni|fusilli|rigatoni|spirals|lasagne|farfalle|risoni|orzo|tagliatelle'], ['noodle', 'noodles?|ramen|udon|soba|vermicelli'],
-  ['wrap', 'wraps?|tortillas?|flatbreads?|lettuce|rice paper'], ['beef', 'beef|mince|steaks?|sirloin|rump'], ['steak', 'beef|steaks?|sirloin|rump|scotch|cauliflower|tuna|salmon|tofu'],
+  ['wrap', 'wraps?|tortillas?|flatbreads?|lettuce|rice paper'], ['pita', 'pitas?|pit+a|flatbreads?|wraps?|lebanese bread|naan'], ['cracker', 'crackers?|crispbreads?|rice cakes?'], ['beef', 'beef|mince|steaks?|sirloin|rump'], ['steak', 'beef|steaks?|sirloin|rump|scotch|cauliflower|tuna|salmon|tofu'],
   ['shrimp', 'prawns?|shrimps?'], ['fish', FISH], ['yoghurt', 'yog(?:h)?urt|skyr', 'yogh?urts?'], ['cottage cheese'],
   ['cheese', 'cheese|cheddar|feta|parmesan|mozzarella|ricotta|halloumi|haloumi|tasty|gouda|brie|camembert|bocconcini', 'chees[ey]|cheesy'],
   ['spicy', HOT, 'spicy|spiced'], ['chilli', HOT, 'chill?i|chilies|chillies|sriracha|tabasco|hot sauce'],

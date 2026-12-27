@@ -8,7 +8,7 @@
 
 /**
  * @param {number} limit - How many may run at once
- * @param {number} [apart] - How long to wait after one has started before the next does, in ms
+ * @param {number|(() => number)} [apart] - How long to wait after one has started before the next does, in ms
  * @returns {(job: () => Promise, day?: number) => Promise} Runs a job as soon as there's room, and gives its answer. The
  *   jobs for the first day of the plan go first, and for one day it's first come, first served.
  */
@@ -21,7 +21,7 @@ function inTurns(limit, apart = 0) {
       if (early > 0) { timer = setTimeout(() => { timer = null; next(); }, early); return; }
       const { job, resolve, reject } = waiting.shift();
       busy += 1;
-      clear = Date.now() + apart;
+      clear = Date.now() + (typeof apart === 'function' ? apart() : apart);
       Promise.resolve().then(job).then(resolve, reject).finally(() => { busy -= 1; next(); });
     }
   };

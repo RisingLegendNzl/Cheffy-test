@@ -4,7 +4,7 @@
  * From what someone wants to a menu they can buy: a dish for every meal of the plan, and the foods those are made of.
  *
  * 1. An AI writes the dishes to choose from (utils/write-menu.js), and what's in them is looked up at the shop in the meantime
- *    (utils/basket.js).
+ *    (utils/basket.js), after what nearly every menu takes.
  * 2. The house dishes help out (utils/house-dishes.js): the ones that can be made with what's there anyway, and others for what the AI
  *    forgot, or when the menu gets too dear.
  * 3. Code chooses the menu that's worth the most for the money (utils/choose-dishes.js).
@@ -25,7 +25,7 @@ const { formOf, mainOf, isAlike } = require('./dish-kinds');
 const { notInIt } = require('./dish-check');
 const { tastesIn, fewestFor, isNamedAfter, isMadeBy } = require('./seasoning');
 const { LEVELS, levelOf } = require('./complexity');
-const { daysOf, groupsWith } = require('./focus');
+const { daysOf, likelyFor, groupsWith } = require('./focus');
 const { stepFor, priceSteps } = require('./price-steps');
 const { notAllowed } = require('./food-needs');
 const { atHomeIn } = require('./food-names');
@@ -34,6 +34,9 @@ const { isForTaste } = require('./fit-portions');
 
 // In every plan, whatever the budget: grams or ml a day. They're bought like the rest, unless they're at home.
 const STAPLES = [['olive oil', 12], ['salt', 4], ['black pepper', 3]];
+// In nearly every menu, so there's no need to wait for the dishes to look these up. More of them on some budgets.
+const USUAL = ['free range eggs', 'wholemeal bread', 'rolled oats', 'brown onion', 'garlic', 'canned diced tomatoes', 'bananas', 'carrots', 'jasmine rice', 'potatoes', 'chicken thigh fillets', 'tasty cheese'];
+const USUAL_ON = { 'Extreme Budget': ['full cream milk', 'beef mince', 'frozen spinach', 'frozen peas', 'peanut butter'], 'Best Value': ['low fat milk', 'plain greek yoghurt', 'beef mince'] };
 
 // What's against a dish, as a part of what one is worth: see utils/choose-dishes.js
 const LEANER = 0.08;                      // for every jar a dish does without
@@ -50,7 +53,8 @@ const MOST_ROUNDS = 6, MOST_OFFERS = 4;
 const ROOM = 1.4;                         // times what the menu takes of a food, for what the portions may need
 
 const STEPS = Object.keys(LEVELS);
-const levelsApart = (one, other) => Math.abs(STEPS.indexOf(one) - STEPS.indexOf(other));
+/** What's against a dish of another level than the meal it's for. One step is hardly noticed, and beans on toast are no advanced dinner. */
+const unlike = (one, other) => OTHER_LEVEL * (STEPS.indexOf(one) - STEPS.indexOf(other)) ** 2;
 const isMain = (type) => type === 'Lunch' || type === 'Dinner';
 const wordsOf = (name) => new Set(name.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 3 && !/^(?:with|style|slow|homemade)$/.test(word)).map((word) => word.replace(/(?:es|s|y)$/, '')));
 /** Whether they had a dish lately, also under nearly the same name. */
@@ -92,17 +96,22 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
   for (const [name, aDay] of STAPLES) if (!notAllowed(name, limits)) always.push([await basket.put(name, aDay * days), aDay * days]);
 
   // ── 1. What the AI thinks of ──
+  void basket.expect([...USUAL, ...(USUAL_ON[formData.costPriority] || []), ...likelyFor(focus, { limits, formData }), ...STAPLES.map(([name]) => name)]);
   const written = await writeMenu({ days, formData, limits, perMeal, ideas, repeats: size.repeats, wishes, models, log, onDish: basket.add });
   const named = written.filter((dish) => dish.asked && !wishes.some(({ isMet }) => isMet(dish))); // dishes they asked for that Cheffy has no word for
   const wanted = [...wishes, ...named.map(({ id, name }) => ({ said: name.toLowerCase(), isMet: (dish) => dish.id === id }))];
   for (const dish of written) dish.asked = wanted.some(({ isMet }) => isMet(dish));
-  let there = await basket.menu();
+  let there = { dishes: written };
 
   // ── 2. What the house can add ──
+  // The first time as if the shop has everything that's in the AI's dishes, so it can be asked for all of it at once
   const house = houseFor(meals, { limits, levels, isSmall, random }), isThere = (dish) => there.dishes.some((other) => other.id === dish.id || isAlike(other, dish));
   const takes = new Map(await Promise.all(house.map(async (dish) => [dish, await basket.newIn(dish)]))), dollars = (dish) => takes.get(dish).reduce((sum, name) => sum + usualPack(name).price, 0), cheapest = (list) => [...list].sort((a, b) => dollars(a) - dollars(b));
   const namesOf = (dish) => dish.foods.map(({ name }) => name), help = new Set(), has = (group) => (dish) => groupsWith(namesOf(dish), [group], formData).length > 0;
-  const addHelp = async (list) => { for (const dish of list) { help.add(dish); await basket.add(Object.assign(dish, { asked: wanted.some(({ isMet }) => isMet(dish)) })); } there = await basket.menu(); };
+  const addHelp = async (list) => { for (const dish of list) { help.add(dish); await basket.add(Object.assign(dish, { asked: wanted.some(({ isMet }) => isMet(dish)) })); } };
+  const isEasy = (dish) => takes.get(dish).length <= FEW_NEW;
+  /** The seasonings that more than one dish has: some of those dishes will be on the menu. The rest are looked up once that's chosen. */
+  const jarsOf = (dishes) => { const often = new Map(); for (const { parts = [] } of dishes) for (const { key, forTaste } of parts) if (forTaste) often.set(key, (often.get(key) || 0) + 1); return [...often].filter(([, count]) => count > 1).map(([key]) => key); };
   for (let round = 0; round < MOST_OFFERS; round += 1) {
     const offered = new Set(), pool = () => [...there.dishes, ...offered];
     const offer = (list, count) => cheapest(list.filter((dish) => !help.has(dish) && !offered.has(dish) && !isThere(dish))).slice(0, Math.max(0, count)).forEach((dish) => offered.add(dish));
@@ -113,8 +122,11 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
       offer(house.filter(isFor), count + ONE_MORE - pool().filter(isFor).length);
     }
     if (round === 0) house.filter((dish) => takes.get(dish).length === 0 && !isThere(dish)).forEach((dish) => offered.add(dish)); // these take nothing new
-    if (offered.size === 0) break;
-    await addHelp(offered); // the shop can be without what's in those too, so it's looked at again
+    if (round === 0 && isSmall) offer(house.filter(isEasy), MOST_HELP);
+    if (round > 0 && offered.size === 0) break;
+    await addHelp(offered);
+    if (round === 0) void basket.find(jarsOf(written));
+    there = await basket.menu(); // the shop can be without what's in those too, so it's looked at again
   }
 
   // ── 3. The choice ──
@@ -122,11 +134,11 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
     const asWritten = (dish) => ({ ...dish, foods: dish.foods.filter(({ name }) => !dish.without.includes(name)) }); // barramundi that's another fish is still what they asked for
     const all = dishes.map((dish) => ({ ...dish, foods: dish.parts.map(({ key, grams, forTaste }) => ({ name: foods.get(key).name, grams, forTaste })) })), kin = [];
     return all.map((dish, i) => {
-      const other = all.findIndex((one, j) => j < i && isAlike(one, dish)), level = levelOf(levels, dish.type), names = namesOf(dish), items = names.map((key) => ({ key })), misnamed = notInIt(dish.name, items);
+      const other = all.findIndex((one, j) => j < i && isAlike(one, dish)), level = levelOf(levels, dish.type), own = dish.level || level, names = namesOf(dish), items = names.map((key) => ({ key })), misnamed = notInIt(dish.name, items);
       kin.push(other < 0 ? dish.id : kin[other]);
-      const harm = (dish.isHouse ? HOUSE : 0) + MISNAMED * misnamed.length + MISSING * dish.without.filter((name) => !isForTaste(name)).length + BLAND * Math.max(0, fewestFor(dish.type, level) - tastesIn(items).length) + (hadLately(dish.name, ideas.recent.dishes) ? RECENT[size.often] : 0) + (dish.level ? OTHER_LEVEL * levelsApart(dish.level, level) : 0);
-      const main = mainOf(dish);
-      return { ...dish, harm, form: formOf(dish), main: dish.parts[names.indexOf(main)]?.key, kin: kin[i], meets: wanted.flatMap(({ isMet }, wish) => (isMet(dish) || isMet(asWritten(dishes[i])) ? [wish] : [])), focus: groupsWith(names, Object.keys(groups), formData) };
+      const harm = (dish.isHouse ? HOUSE : 0) + MISNAMED * misnamed.length + MISSING * dish.without.filter((name) => !isForTaste(name)).length + BLAND * Math.max(0, fewestFor(dish.type, level) - tastesIn(items).length) + (hadLately(dish.name, ideas.recent.dishes) ? RECENT[size.often] : 0) + unlike(own, level);
+      const main = mainOf(dish), elsewhere = isMain(dish.type) ? SWAPPED + unlike(own, levelOf(levels, dish.type === 'Lunch' ? 'Dinner' : 'Lunch')) - unlike(own, level) : undefined;
+      return { ...dish, harm, elsewhere, form: formOf(dish), main: dish.parts[names.indexOf(main)]?.key, kin: kin[i], meets: wanted.flatMap(({ isMet }, wish) => (isMet(dish) || isMet(asWritten(dishes[i])) ? [wish] : [])), focus: groupsWith(names, Object.keys(groups), formData) };
     });
   };
   /**
@@ -142,18 +154,20 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
   let chosen = null;
   const choose = ({ to = A_LITTLE_LESS * size.to, over = size.over, ...more } = {}) => {
     const dishes = weighed(there);
-    return chooseDishes({ slots, dishes: isSmall ? andLeaner(dishes) : dishes, foods: there.foods, targets, kcalFor, budget: { ...size, to, over }, often: size.often, repeats: size.repeats, wishes: wanted.length, focus: groups, always, otherMeal: SWAPPED + OTHER_LEVEL * levelsApart(levels.Lunch, levels.Dinner), ...more });
+    return chooseDishes({ slots, dishes: isSmall ? andLeaner(dishes) : dishes, foods: there.foods, targets, kcalFor, budget: { ...size, to, over }, often: size.often, repeats: size.repeats, wishes: wanted.length, focus: groups, always, ...more });
   };
   const idsOf = ({ menu }) => menu.map(({ id }) => id);
   /** The best menu. When even the cheapest one with what they asked for is over the budget, that's what it's measured by. */
   const chooseBest = () => {
     const best = choose({ from: chosen && idsOf(chosen) });
     if (!best || best.cost <= A_LITTLE_MORE * size.to) return best;
-    const { cost } = choose({ isCheapest: true, keepsWishes: true, from: idsOf(best) });
-    return choose({ to: A_LITTLE_MORE * Math.min(cost, best.cost), over: PAST_IT, from: idsOf(best) });
+    const cheapest = choose({ isCheapest: true, keepsWishes: true, from: idsOf(best) });
+    if (cheapest.cost > size.to) return choose({ to: A_LITTLE_MORE * Math.min(cheapest.cost, best.cost), over: PAST_IT, from: idsOf(best) });
+    const other = choose({ from: idsOf(cheapest) }); // it can be done, so there's a good one near that
+    return other.score < best.score ? other : best;
   };
 
-  let isHelped = false, isRepriced = false;
+  let isHelped = isSmall, isRepriced = false; // on a small budget the cheap dishes were there from the start
   const checked = new Set(), costNow = () => [...chosen.amounts].reduce((sum, [key, amount]) => sum + stepFor(there.foods.get(key).steps, amount).cost, 0);
   /** Looks up what the menu needs besides, and checks what's on the labels. True when all of it can be bought. */
   async function settle() {
@@ -171,11 +185,18 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
   }
   for (let round = 0; round < MOST_ROUNDS; round += 1) {
     chosen = chooseBest();
-    if (!chosen) throw new Error('no dishes for every meal');
+    // Too much of it has something in it they can't have, or may have: then it's what else the house can make
+    while (!chosen) {
+      const isLeft = (type) => there.dishes.some((dish) => dish.type === type || (isMain(type) && isMain(dish.type))), short = meals.filter((type) => !isLeft(type));
+      const more = cheapest(house.filter((dish) => !help.has(dish) && short.some((type) => type === dish.type || (isMain(type) && isMain(dish.type))))).slice(0, MOST_HELP);
+      if (more.length === 0) throw new Error('no dishes for every meal');
+      await addHelp(more); there = await basket.menu();
+      chosen = chooseBest();
+    }
     if (chosen.cost > TOO_DEAR * size.to && !isHelped) {
       isHelped = true;
-      const cheap = cheapest(house.filter((dish) => !help.has(dish) && !isThere(dish) && takes.get(dish).length <= FEW_NEW)).slice(0, MOST_HELP);
-      if (cheap.length > 0) { log(`$${chosen.cost.toFixed(2)} is over the $${size.to}, so the house offers ${cheap.map(({ name }) => `"${name}"`).join(', ')}`, 'INFO', 'BUDGET'); await addHelp(cheap); continue; }
+      const cheap = cheapest(house.filter((dish) => !help.has(dish) && !isThere(dish) && isEasy(dish))).slice(0, MOST_HELP);
+      if (cheap.length > 0) { log(`$${chosen.cost.toFixed(2)} is over the $${size.to}, so the house offers ${cheap.map(({ name }) => `"${name}"`).join(', ')}`, 'INFO', 'BUDGET'); await addHelp(cheap); there = await basket.menu(); continue; }
     }
     const isFine = await settle();
     for (const [key, amount] of chosen.amounts) { const food = basket.foods.get(key); food.most = Math.max(food.most, ROOM * amount); }

@@ -17,7 +17,7 @@
 
 const axios = require('axios');
 const { createClient } = require('@vercel/kv');
-const { connectionOf, checkConnection } = require('../utils/shop');
+const { connectionOf, checkConnection, untilNewSpecials } = require('../utils/shop');
 
 const kv = createClient({
     url: process.env.UPSTASH_REDIS_REST_URL,
@@ -38,9 +38,9 @@ const DELAY_MS = 800;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // --- CACHE CONFIGURATION ---
-const TTL_SEARCH_MS = 1000 * 60 * 60 * 3; // 3 hours
-const SWR_SEARCH_MS = 1000 * 60 * 60 * 1; // 1 hour stale-while-revalidate
-const CACHE_PREFIX_SEARCH = 'search';
+// What a search found is kept until the shop has new prices. One that found nothing may only have been a hiccup.
+const TTL_NOTHING_MS = 1000 * 60 * 60 * 3; // 3 hours
+const CACHE_PREFIX_SEARCH = 'search2'; // 2: the ones before that were kept for 3 hours, without the day they're from
 
 // --- [PERF V2] KV CIRCUIT BREAKER ---
 // After CIRCUIT_BREAKER_THRESHOLD consecutive failures, skip KV for CIRCUIT_BREAKER_COOLDOWN_MS
@@ -144,8 +144,6 @@ function acquireToken(storeKey) {
 
 // --- HELPERS ---
 const normalizeKey = (str) => (str || '').toString().toLowerCase().trim().replace(/\s+/g, '_');
-const inflightRefreshes = new Set();
-
 
 /**
  * Internal logic for fetching price data from the API.
@@ -259,71 +257,32 @@ async function fetchStoreSafe(store, query, page = 1, log = console.log) {
 }
 
 
-/**
- * Background refresh — uses fire-and-forget KV SET.
- */
-function refreshInBackground(cacheKey, store, query, page, log, keyType) {
-    if (inflightRefreshes.has(cacheKey)) return;
-    inflightRefreshes.add(cacheKey);
-    log(`Starting background refresh for ${cacheKey}...`, 'INFO', 'SWR_REFRESH_START', { key_type: keyType });
-
-    (async () => {
-        try {
-            const { data: freshData } = await fetchStoreSafe(store, query, page, log);
-            if (freshData && !freshData.error) {
-                kvSetAsync(cacheKey, { data: freshData, ts: Date.now() }, { px: TTL_SEARCH_MS }, log);
-                log(`Background refresh successful for ${cacheKey}`, 'INFO', 'SWR_REFRESH_SUCCESS', { key_type: keyType });
-            } else {
-                log(`Background refresh failed to fetch data for ${cacheKey}`, 'WARN', 'SWR_REFRESH_FAIL', { error: freshData?.error, key_type: keyType });
-            }
-        } catch (error) {
-            log(`Background refresh error for ${cacheKey}: ${error.message}`, 'ERROR', 'SWR_REFRESH_ERROR', { key_type: keyType });
-        } finally {
-            inflightRefreshes.delete(cacheKey);
-        }
-    })();
-}
-
+/** What a search found, with when that was on each product: that's what the app says a price is from. */
+const dated = (data, at) => (Array.isArray(data?.results) ? { ...data, results: data.results.map((product) => ({ ...product, checked_at: at })) } : data);
 
 /**
- * [PERF V2] Cache-wrapped fetchPriceData with circuit breaker and fast-fail KV.
- * Return shape is IDENTICAL to V1: { data, waitMs }
+ * One search at a store: what it found earlier this week, or else what the store says now.
+ * @param {{ inTurn?: (job: () => Promise) => Promise }} [options] - inTurn: for when many searches are made at once. Only what the store has
+ *   to be asked goes through it.
+ * @returns {Promise<{ data: object, waitMs: number }>} data: { results, ... } or { error }
  */
-async function fetchPriceData(store, query, page = 1, log = console.log) {
+async function fetchPriceData(store, query, page = 1, log = console.log, { inTurn = (job) => job() } = {}) {
     const startTime = Date.now();
-    const storeNorm = normalizeKey(store);
-    const queryNorm = normalizeKey(query);
-    const cacheKey = `${CACHE_PREFIX_SEARCH}:${storeNorm}:${queryNorm}:${page}`;
-    const keyType = 'price_search';
+    const cacheKey = `${CACHE_PREFIX_SEARCH}:${normalizeKey(store)}:${normalizeKey(query)}:${page}`;
 
-    // [PERF V2] Try cache with fast-fail (800ms timeout + circuit breaker)
-    const cachedItem = await kvGetSafe(cacheKey, log);
-
-    if (cachedItem && typeof cachedItem === 'object' && cachedItem.data && cachedItem.ts) {
-        const ageMs = Date.now() - cachedItem.ts;
-        if (ageMs < SWR_SEARCH_MS) {
-            log(`Cache Hit (Fresh) for ${cacheKey}`, 'INFO', 'CACHE_HIT', { key_type: keyType, latency_ms: Date.now() - startTime, age_ms: ageMs });
-            return { data: cachedItem.data, waitMs: 0 };
-        } else if (ageMs < TTL_SEARCH_MS) {
-            log(`Cache Hit (Stale) for ${cacheKey}, serving stale and refreshing.`, 'INFO', 'CACHE_HIT_STALE', { key_type: keyType, latency_ms: Date.now() - startTime, age_ms: ageMs });
-            refreshInBackground(cacheKey, store, query, page, log, keyType);
-            return { data: cachedItem.data, waitMs: 0 };
-        }
+    // Fast-fail: 800ms timeout + circuit breaker
+    const saved = await kvGetSafe(cacheKey, log);
+    if (saved?.data && saved.ts) {
+        log(`"${query}" was looked up earlier`, 'INFO', 'CACHE_HIT', { latency_ms: Date.now() - startTime, age_ms: Date.now() - saved.ts });
+        return { data: dated(saved.data, saved.ts), waitMs: 0 };
     }
 
-    // Cache miss or KV unavailable — fetch from API
-    log(`Cache Miss for ${cacheKey}`, 'INFO', 'CACHE_MISS', { key_type: keyType, kv_available: isKvAvailable() });
-    const { data: fetchedData, waitMs: fetchWaitMs } = await fetchStoreSafe(store, query, page, log);
-    const fetchLatencyMs = Date.now() - startTime;
-
-    // [PERF V2] Fire-and-forget cache SET — never blocks the hot path
-    if (fetchedData && !fetchedData.error) {
-        kvSetAsync(cacheKey, { data: fetchedData, ts: Date.now() }, { px: TTL_SEARCH_MS }, log);
-    }
-
-    log(`Fetch completed for ${cacheKey}`, 'INFO', 'FETCH_COMPLETE', { key_type: keyType, latency_ms: fetchLatencyMs, success: !fetchedData?.error, bucket_wait_ms: fetchWaitMs });
-    const returnData = fetchedData || { error: { message: "Fetch returned undefined after cache miss", status: 500 }};
-    return { data: returnData, waitMs: fetchWaitMs };
+    const { data, waitMs } = await inTurn(() => fetchStoreSafe(store, query, page, log));
+    const now = Date.now();
+    // Fire-and-forget: never blocks the hot path
+    if (data && !data.error) kvSetAsync(cacheKey, { data, ts: now }, { px: data.results?.length > 0 ? untilNewSpecials(now) : TTL_NOTHING_MS }, log);
+    log(`"${query}" took ${now - startTime} ms`, 'INFO', 'FETCH_COMPLETE', { success: !data?.error, bucket_wait_ms: waitMs });
+    return { data: dated(data, now) || { error: { message: 'Fetch returned undefined after cache miss', status: 500 } }, waitMs };
 }
 
 

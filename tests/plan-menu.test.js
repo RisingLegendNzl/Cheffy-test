@@ -19,9 +19,11 @@ const FORM = { store: 'Coles', days: '3', eatingOccasions: '4', costPriority: 'B
 const EATS = { calories: 2400, protein: 130, fat: 80, carbs: 280 };
 const part = (share) => Object.fromEntries(Object.entries(EATS).map(([kind, value]) => [kind, value * share]));
 
-async function plan(more = {}, kitchen = {}) {
+async function plan(more = {}, kitchen = {}, shopBy = (usual) => usual) {
   const formData = { ...FORM, ...more }, days = Number(formData.days), limits = needsIn(formData), said = [], events = [];
-  const opened = openKitchen(kitchen), shop = openShop('Coles', {}), ready = shop.start();
+  const opened = openKitchen(kitchen);
+  answer.axios = shopBy(answer.axios);
+  const shop = openShop('Coles', {}), ready = shop.start();
   const result = await planMenu({
     days, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: ideasFor({ days, formData, random: () => 0.4 }), models: ['gpt-6-luna', 'gpt-6.1-terra'],
     store: 'Coles', shop, ready, isLate: () => false, log: (text) => said.push(text), sendEvent: (event, data) => events.push({ event, ...data }), random: () => 0.5,
@@ -53,6 +55,46 @@ test('a dish is there as soon as it\'s written, not when the answer is complete'
     assert.equal(there.length, dishes.length); // each only once
     assert.deepEqual(dishes.filter(({ type }) => type === 'Lunch').map(({ place }) => place), dishes.filter(({ type }) => type === 'Lunch').map((_, i) => i));
   } finally { answer.openai = null; }
+});
+test('while the AI thinks, the shop is asked for what nearly every menu takes', async () => {
+  /** What was looked up before the AI said anything. */
+  async function early(more) {
+    openKitchen();
+    const usual = answer.ai, shopSays = answer.axios, before = [];
+    let isThinking = true;
+    const thought = new Promise((resolve) => { setTimeout(() => { isThinking = false; resolve(); }, 250); });
+    answer.openai = async (request) => { const said = JSON.stringify(usual(request.messages.map(({ content }) => content).join('\n'), request)); await thought; return answer.stream(said); };
+    const formData = { ...FORM, ...more }, limits = needsIn(formData), shop = openShop('Coles', {}), ready = shop.start();
+    answer.axios = async (url, config) => { if (isThinking && config.params?.query) before.push(String(config.params.query).toLowerCase()); return shopSays(url, config); };
+    try {
+      await planMenu({
+        days: 3, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: ideasFor({ days: 3, formData, random: () => 0.4 }), models: ['gpt-6-luna'],
+        store: 'Coles', shop, ready, isLate: () => false, log: () => {}, sendEvent: () => {}, random: () => 0.5,
+      });
+    } finally { answer.openai = null; }
+    return before.join(', ');
+  }
+  const usual = await early({ pantry: 'olive oil, rice' });
+  for (const word of ['egg', 'bread', 'oats', 'onion', 'garlic', 'pepper', 'tomatoes']) assert.ok(usual.includes(word), `${word}: ${usual}`);
+  assert.ok(!/olive|rice/.test(usual), usual); // that's at home
+  const vegan = await early({ diet: 'vegan' });
+  assert.ok(/oats/.test(vegan) && !/egg|chicken|beef|cheese/.test(vegan), vegan);
+  assert.match(await early({ focus: 'own', focusParts: ['omega3'], costPriority: 'Extreme Budget' }), /sardines/);
+});
+test('the shop is asked for everything in one go, and only for a jar or two after the choice', async () => {
+  const goes = []; // the foods asked for after the shop had nothing to do for a while
+  let going = 0, idleSince = 0;
+  const slowly = (shopSays) => async (url, config) => {
+    if (!config.params?.query) return shopSays(url, config);
+    if (going === 0 && Date.now() - idleSince > 25) goes.push([]);
+    goes.at(-1).push(config.params.query); going += 1;
+    await new Promise((resolve) => { setTimeout(resolve, 12); });
+    going -= 1; idleSince = Date.now();
+    return shopSays(url, config);
+  };
+  const { names } = await plan({ costPriority: 'Extreme Budget', days: '3', eatingOccasions: '3', mealVariety: 'High Repetition', cuisine: 'plenty of spices' }, {}, slowly);
+  assert.equal(names.length, 9);
+  assert.ok(goes.length <= 3 && goes.slice(1).flat().length <= 4, JSON.stringify(goes)); // a third time when a jar isn't there
 });
 test('what they asked for is on the menu, on a small budget too', async () => {
   const { names, foodNames, asked, wished } = await plan({ cuisine: 'salmon', costPriority: 'Extreme Budget' });
@@ -110,6 +152,14 @@ test('what they can\'t have is in no dish and in no product', async () => {
   const { dishes, foodNames, foods } = await plan({ days: '7', diet: 'vegetarian', allergies: ['nuts'] });
   assert.deepEqual([...foodNames, ...foods.flatMap(({ products = [] }) => products.map(({ name }) => name))].filter((name) => notAllowed(name, limits)), []);
   assert.equal(dishes.length, 28);
+});
+test('who can\'t have milk or eggs still gets a menu when no label can be read, of foods that never have any', async () => {
+  const labels = async () => { throw new Error('timeout of 15000ms exceeded'); };
+  for (const [allergies, costPriority] of [[['milk'], 'Quality Focus'], [['milk', 'egg'], 'Best Value'], [['milk', 'gluten'], 'Extreme Budget']]) {
+    const { menu, foods } = await plan({ allergies, costPriority, days: '2' }, { labels, extra: [['Coles Almonds Natural', '400g', 8, [610, 20, 53, 5]], ['Coles Navel Oranges', 'each', 0.9, [42, 1, 0.1, 8]]] });
+    assert.ok(menu.length === 2 && menu.every((day) => day.length === 4 && day.every(({ parts }) => parts.length > 1)), `${allergies}`);
+    for (const { name } of foods) assert.equal(notAllowed(name, needsIn({ allergies })), null, name);
+  }
 });
 test('the focus of a menu is in it, also when the AI forgot it', async () => {
   const { foodNames, menu, foods } = await plan({ focus: 'dense', days: '3' }, { dishes: COOKBOOK.filter(({ foods: own }) => !Object.keys(own).some((name) => /spinach|berries/.test(name))), extra: [['Coles Navel Oranges', '1kg', 3.5, [42, 1, 0.1, 8]]] });

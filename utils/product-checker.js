@@ -113,12 +113,17 @@ function runEnhancedChecklist(product, ingredientData, log, ctx = {}) {
     return fail(`a can: ${product.product_size}`);
   }
 
-  // 9. Fresh leaves or a whole broccoli for something from the freezer
+  // 9. Red and split lentils cook to a puree, and brown and green ones stay whole
+  if (WHOLE_LENTILS.test(originalIngredient) ? PUREED.test(productNameLower) : RED_LENTILS.test(originalIngredient) && !PUREED.test(productNameLower)) {
+    return fail('another kind of lentil');
+  }
+
+  // 10. Fresh leaves or a whole broccoli for something from the freezer
   if (/\bfrozen\b/i.test(originalIngredient) && !/\bfrozen\b/.test(productNameLower) && (FRESH.test(productNameLower) || LOOSE_SIZE.test(product.product_size || ''))) {
     return fail('fresh, not frozen');
   }
 
-  // 10. Size check (skip for produce/fruit/veg)
+  // 11. Size check (skip for produce/fruit/veg)
   const isProduceOrFruit = allowedCategories.some(c => ['fruit', 'produce', 'veg'].includes(c));
   if (!isProduceOrFruit) {
     const productSizeParsed = parseSize(product.product_size);
@@ -383,6 +388,7 @@ function unitPrice(price, size) {
 
 const CANNED = /\b(?:canned|tinned)\b/i, LARGEST_CAN = 900; // g or ml
 const DRY_PULSE = /\b(?:lentils?|chick ?peas?|(?:kidney|black|cannellini|butter|borlotti|pinto|navy|haricot|white|broad) beans?)\b/i, NEVER_IN_CANS = /\b(?:red|split)\b/i, SAYS_DRY = /\b(?:dry|dried|split|soup mix)\b/;
+const WHOLE_LENTILS = /\b(?:brown|green|french|puy|black|beluga|whole)\b.*\blentils?\b/i, RED_LENTILS = /\b(?:red|split)\b.*\blentils?\b/i, PUREED = /\b(?:red|split)\b/;
 const IN_A_CAN = /\b(?:cans?|canned|tins?|tinned|drained|brine|spring ?water|in water|no added salt|salt reduced|ready to eat|microwave|cooked|steamed|pouch)\b/;
 /** Bags of dry ones are 250, 375 or 500 g and up. What's in between, or less, is a can. */
 const isCanSize = (size) => size?.value > 0 && ((size.value > 378 && size.value < 445) || (size.value < 340 && Math.abs(size.value - 250) > 5));

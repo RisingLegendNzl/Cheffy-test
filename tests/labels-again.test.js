@@ -75,6 +75,27 @@ test('nobody waits for a shop whose own website is offline', async () => {
   assert.equal(missed, true); // it can still be read later, from the app
   assert.ok(Date.now() - began < 5000);
 });
+test('once a shop can\'t be asked, what was still waiting for its turn is let go at once', async () => {
+  downFor(Infinity);
+  const shop = visit({ apart: 400 }), began = Date.now();
+  await shop.start();
+  assert.equal(shop.open, false);
+  const answers = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => shop.search(`food ${i}`)));
+  assert.ok(answers.every(({ status }) => status === 'rejected'));
+  assert.ok(Date.now() - began < 1500, `it took ${Date.now() - began} ms`);
+});
+test('storage is far away, so it\'s asked as few times as possible', async () => {
+  const kept = answer.stored, reads = [];
+  answer.stored = { get: (key) => new Promise((resolve) => { reads.push(key); setTimeout(() => resolve(kept.get(key)), 80); }), set: (key, value) => kept.set(key, value), delete: (key) => kept.delete(key) };
+  try {
+    downFor(Infinity);
+    const shop = visit(), began = Date.now();
+    await shop.start();
+    assert.ok(Date.now() - began < 150, `starting took ${Date.now() - began} ms`); // both at the same time: how it went last, and the categories
+    await shop.label({ id: 1 }).catch(quiet); await shop.label({ id: 1 }).catch(quiet);
+    assert.equal(reads.filter((key) => /label:1$/.test(key)).length, 1); // it wasn't there the first time
+  } finally { answer.stored = kept; }
+});
 test('without time left, nobody waits', async () => {
   downFor(Infinity);
   const shop = visit({ isOver: () => true });

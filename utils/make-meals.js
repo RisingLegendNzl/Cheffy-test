@@ -16,6 +16,7 @@ const { pieceFor } = require('./pieces');
 const { levelOf } = require('./complexity');
 const { normalizeStateHintForItem } = require('./state-hint');
 const { OLIVE_OIL } = require('./food-names');
+const { notInIt } = require('./dish-check');
 
 const isMain = (type) => /lunch|dinner/i.test(type);
 const OATS = /\b(?:oats|oatmeal)\b/, MILK = /\bmilk\b(?<!coconut milk)/, FLOUR = /\b(?:flour|bread ?crumbs|panko)\b/, CREAM = /\bcream\b/;
@@ -26,6 +27,8 @@ const THIN = 0.8, THICK = 1.3;         // times what the dish has on a slice
 
 const SLICES = /\b(?:bread|toast|rolls?|muffins?|crumpets?|bagels?|crackers?|crispbread|(?:rice|corn) (?:cakes?|thins?))\b/, SPREAD = /\b(?:peanut|almond|cashew|nut|seed) butter\b|\b(?:hummus|tahini|jam|ricotta|cream cheese)\b/, ON_TOP = /\b(?:cheese|cheddar|ham)\b/, INSTEAD = /\b(?:eggs?|beans?|tuna|sardines?|mushrooms?)\b/;
 
+/** Whether a dish's name is only true with a food in it: the cheese in a mac and cheese. */
+const isNamedAfter = (dish, name) => { const keys = dish.foods.map((food) => ({ key: food.name })); return notInIt(dish.name, keys.filter(({ key }) => key !== name)).length > notInIt(dish.name, keys).length; };
 /** What has to stay in proportion: oats and flour with their milk, bread with what's spread on it, and the milk in a mash or a sauce with the rest of the dish. */
 function tiesOf(dish, name) {
   const has = (pattern) => dish.foods.some((food) => pattern.test(food.name)), isTopping = (food) => SPREAD.test(food) || (ON_TOP.test(food) && !has(INSTEAD));
@@ -63,7 +66,7 @@ function mealsFrom({ menu, foods, levels, kcalFor, log = () => {} }) {
     let snack = 0;
     const chosen = dishes.map((dish) => {
       const type = dish.type === 'Snack' && snacks > 1 ? `Snack ${(snack += 1)}` : dish.type, names = dish.parts.map(({ key }) => known.get(key).name), about = { type, name: dish.name, foods: names };
-      const items = bySlice(sized(dish.parts, known, kcalFor(dish.type)).amounts.map(([key, grams]) => itemOf(known.get(key), grams, tiesOf(dish, known.get(key).name))), dish.parts).sort((a, b) => names.indexOf(a.key) - names.indexOf(b.key));
+      const items = bySlice(sized(dish.parts, known, kcalFor(dish.type)).amounts.map(([key, grams]) => itemOf(known.get(key), grams, { ...tiesOf(dish, known.get(key).name), ...(isNamedAfter(dish, known.get(key).name) && { isNamed: true }) })), dish.parts).sort((a, b) => names.indexOf(a.key) - names.indexOf(b.key));
       const isCooked = isMain(type) || (!isSweet(about) && names.some((name) => COOKED.test(name)));
       if (isCooked && salt && !names.some((name) => SALTED.test(name))) items.push(itemOf(salt, A_PINCH));
       if (isCooked && pepper) items.push(itemOf(pepper, A_PINCH));

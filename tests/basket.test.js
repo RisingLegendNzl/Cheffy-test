@@ -39,6 +39,45 @@ test('a food is looked up as soon as a dish has it, and only once. Seasonings ca
   assert.equal(dishes[0].parts[2].each, 120);
   assert.equal(foods.get('rolled_oats').steps[0].product.name, 'Coles Rolled Oats');
 });
+test('foods that are nearly always needed can be looked up before there\'s a dish with them', async () => {
+  const { basket, searches } = setUp({ pantry: 'peanut butter' });
+  await basket.expect(['rolled oats', 'bananas', 'peanut butter', 'salt']);
+  await Promise.all([...basket.foods.values()].map(({ finding }) => finding));
+  const count = (word) => searches.filter((query) => query.includes(word)).length;
+  assert.deepEqual([count('oats'), count('banana'), count('peanut'), count('salt')], [1, 1, 0, 1]);
+  await basket.add(PORRIDGE()); await basket.priced();
+  assert.deepEqual([count('oats'), count('banana'), count('milk')], [1, 1, 1]); // not again
+  const { dishes, foods, notThere } = await basket.menu();
+  assert.deepEqual(namesIn(dishes[0], foods), ['rolled oats', 'low fat milk', 'bananas', 'honey']);
+  assert.ok(foods.get('rolled_oats').steps.length > 0);
+  assert.deepEqual(notThere, []);
+});
+test('nobody waits for a food that was only expected, and it\'s new to a dish until another one has it', async () => {
+  const { basket } = setUp(), shopSays = answer.axios;
+  let hears = () => {};
+  const late = new Promise((resolve) => { hears = resolve; });
+  answer.axios = async (url, config) => { if (/broccoli|chickpea/i.test(config.params?.query || '')) await late; return shopSays(url, config); };
+  await basket.expect(['broccoli', 'chickpeas', 'dragon fruit']);
+  await basket.add(PORRIDGE());
+  const { dishes, notThere } = await basket.menu(); // would hang
+  assert.deepEqual([dishes.length, notThere], [1, []]);
+  const curry = dish('Dinner', 'Chickpea and Broccoli Curry with Rice', { chickpeas: 200, broccoli: 100, 'jasmine rice': 80, 'curry powder': 5, 'olive oil': 5 });
+  assert.deepEqual(await basket.newIn(curry), ['chickpeas', 'broccoli', 'jasmine rice']); // it would still have to be bought
+  void basket.add(curry); // the AI's last dish can still be on its way in
+  assert.deepEqual(await basket.newIn(curry), []); // and the shop hasn't answered yet
+  hears();
+  assert.equal((await basket.menu()).dishes.length, 2);
+  await Promise.all([...basket.foods.values()].map(({ finding }) => finding));
+  assert.deepEqual(await basket.newIn(dish('Breakfast', 'Dragon Fruit Porridge', { 'rolled oats': 80, 'low fat milk': 250, 'dragon fruit': 100 })), ['dragon fruit']); // that isn't there
+});
+test('what was only expected doesn\'t decide which one of the same foods a dish gets', async () => {
+  const { basket } = setUp({ kitchen: { extra: [['Coles Beef Mince Regular', '500g', 6, [230, 18, 17, 0]], ['Coles Full Cream Milk', '2L', 3.4, [64, 3.4, 3.4, 4.8]]] } });
+  await basket.expect(['beef mince', 'full cream milk']);
+  await basket.add(dish('Dinner', 'Beef and Bean Chilli with Rice', { 'lean beef mince': 130, 'canned kidney beans': 100, 'jasmine rice': 80, 'low fat milk': 20, 'ground cumin': 2, 'olive oil': 5 }));
+  await basket.add(dish('Dinner', 'Beef Rissoles with Potatoes', { 'beef mince': 130, potatoes: 300, 'full cream milk': 30, garlic: 5, 'olive oil': 5 }));
+  const { dishes, foods } = await basket.menu();
+  for (const one of dishes) assert.ok(namesIn(one, foods).includes('lean beef mince') && namesIn(one, foods).includes('low fat milk'), `${one.name}: ${namesIn(one, foods)}`); // the first dish's, and one pack for both
+});
 test('what\'s as good as the same is bought as one, unless the dish says which', async () => {
   const { basket, searches } = setUp({ kitchen: { extra: [['Coles Macaroni', '500g', 0.95, [355, 12, 2, 71]]] } });
   await basket.add(dish('Lunch', 'Tomato Pasta', { macaroni: 90, 'canned diced tomatoes': 200, 'cheddar cheese': 30, garlic: 5 }));
@@ -110,6 +149,23 @@ test('dry lentils that aren\'t there become canned ones, as much as the dry ones
   assert.equal(foods.get(lentils.key).name, 'canned lentils');
   assert.ok(lentils.grams >= 220 && lentils.grams <= 260, `${lentils.grams}g for 100g of dry ones`);
   assert.deepEqual(standIns.map(({ food, instead }) => [food, instead]), [['brown lentils', 'canned lentils']]);
+});
+test('frozen spinach that isn\'t there becomes fresh spinach, also in a dish nobody asked for', async () => {
+  const { basket } = setUp({ isSmall: true });
+  await basket.add(dish('Lunch', 'Spinach and Cheese Omelette with Toast', { 'free range eggs': 3, 'wholemeal bread': 2, 'frozen spinach': 60, 'tasty cheese': 30, 'olive oil': 5 }));
+  const { dishes, foods, standIns, notThere } = await basket.menu();
+  assert.ok(namesIn(dishes[0], foods).includes('baby spinach'), JSON.stringify(dishes[0]?.parts));
+  assert.deepEqual([standIns.map(({ food, instead }) => `${food}: ${instead}`), notThere], [['frozen spinach: baby spinach'], []]);
+});
+test('when the shop hasn\'t got one of two that are as good as the same, it\'s the other', async () => {
+  const { basket } = setUp(); // the pretend shop has only light milk
+  await basket.expect(['full cream milk']);
+  await basket.add(PORRIDGE());
+  await basket.add(dish('Breakfast', 'Milky Oat Pancakes', { 'full cream milk': 100, 'rolled oats': 60, 'free range eggs': 1 }));
+  const { dishes, foods, standIns, notThere } = await basket.menu();
+  assert.equal(dishes.length, 2);
+  for (const one of dishes) assert.ok(namesIn(one, foods).includes('low fat milk'), `${one.name}: ${namesIn(one, foods)}`);
+  assert.deepEqual([standIns, notThere], [[], []]);
 });
 test('when the shop doesn\'t answer, every food has its usual price', async () => {
   const { basket } = setUp();

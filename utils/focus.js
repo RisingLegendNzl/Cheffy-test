@@ -112,7 +112,10 @@ function describeFocus(focus, { limits = needsIn(), formData, days = WEEK } = {}
  */
 const daysOf = (focus, { limits, formData, days }) => Object.fromEntries(focus.any ? groupsOf(focus.parts.flatMap((id) => PARTS[id].groups), { limits, form: formData }).map(({ id }) => [id, daysFor(id, days)]) : []);
 
+/** The foods a focus most likely brings in: one for each of its groups. */
+const likelyFor = (focus, { limits, formData }) => (focus.any ? groupsOf(focus.parts.flatMap((id) => PARTS[id].groups), { limits, form: formData }).map(({ foods }) => foods[0]) : []);
+
 /** Which of those groups are in a dish, by the names of its foods. What's too dear for a small budget doesn't count there. */
 const groupsWith = (names, groups, formData) => groups.filter((id) => names.some((name) => GROUPS[id].pattern.test(name) && !(isSmall(formData) && GROUPS[id].dear?.test(name))));
 
-module.exports = { focusIn, describeFocus, daysOf, groupsWith, GROUPS, PARTS };
+module.exports = { focusIn, describeFocus, daysOf, likelyFor, groupsWith, GROUPS, PARTS };

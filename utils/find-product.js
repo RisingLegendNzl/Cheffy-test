@@ -31,16 +31,16 @@ const quiet = () => {}; // the match trace has the reasons, so the checker's own
 
 /**
  * One search the way Cheffy did before, as { results } or { error }. Coles has two APIs for it. When the first turns Cheffy
- * away or doesn't answer, the rest of the plan goes to the second.
+ * away or doesn't answer, the rest of the plan goes to the second. What was found earlier this week doesn't wait for its turn.
  */
-async function plainSearch(store, query, log, before) {
+async function plainSearch(store, query, log, before, inTurn) {
   if (store === 'Coles' && !before.noCatalog) {
-    const { data } = await fetchColesCatalogData(store, query, 1, log);
+    const { data } = await fetchColesCatalogData(store, query, 1, log, { inTurn });
     if (data && !data.error) return data;
     before.noCatalog = true;
     log('The first Coles search can\'t be used. Going on with the second.', 'WARN', 'MARKET_RUN');
   }
-  const { data } = await fetchPriceData(store, query, 1, log);
+  const { data } = await fetchPriceData(store, query, 1, log, { inTurn });
   if (store !== 'Coles' || !data?.results) return data;
   // This one leaves the brand out of the name
   return { ...data, results: data.results.map((raw) => ({ ...raw, product_name: raw.product_name && fullName(raw.product_brand, raw.product_name) })) };
@@ -145,12 +145,16 @@ async function lookFor(ingredient, { store, log, shop = null, before, isLate = (
   }
 
   if (!shop?.open || answers === 0) {
-    /** One search, when it's its turn. False if there's no point in going on. */
-    const search = async (type, query) => {
-      if (before.failures >= SHOP_IS_DOWN) return false;
-      if (isLate()) { outOfTime = true; return false; }
+    /** One search. False if there's no point in going on. A food that was looked for once goes on before others begin. */
+    const search = async (type, query, isFirst) => {
       const attempt = trace.startAttempt(type, query);
-      const answer = await plainSearch(store, query, log, before);
+      let isOver = false;
+      const answer = await plainSearch(store, query, log, before, (ask) => before.inTurn(async () => {
+        if (isLate()) outOfTime = true;
+        isOver = outOfTime || before.failures >= SHOP_IS_DOWN;
+        return isOver ? { data: { error: { message: 'not asked' } } } : ask();
+      }, isFirst ? day : 0));
+      if (isOver) { attempt.finalize('fetch_error', 0); return false; }
       if (!answer || answer.error) {
         log(`[${name}] Search failed: "${query}"`, 'WARN', 'MARKET_RUN', answer?.error);
         attempt.finalize('fetch_error', 0);
@@ -166,7 +170,7 @@ async function lookFor(ingredient, { store, log, shop = null, before, isLate = (
     const searches = [['loose', ingredient.looseQuery], ['tight', ingredient.tightQuery], ['normal', ingredient.normalQuery], ['wide', ingredient.wideQuery]]
       .filter(([, query]) => query);
     for (const [type, query] of searches) {
-      if (best >= STRONG || !(await before.inTurn(() => search(type, query), day))) break;
+      if (best >= STRONG || !(await search(type, query, query === searches[0][1]))) break;
     }
   }
   return { products, via, trace, record: trace.build(), answers, outOfTime }; // built here, so it says how long looking took
