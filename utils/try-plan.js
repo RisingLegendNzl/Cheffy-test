@@ -28,7 +28,7 @@ module.exports = async function tryPlan(serve, request, response) {
     foods: [...last.asked.foods.values()].map(({ key, name, role, per, steps, products = [] }) => ({ key, name, role, per, steps: (steps || []).slice(0, 12).map(({ upTo, cost, units, product }) => ({ upTo, cost, units, product: product && `${product.name} ${product.size}` })), products: products.slice(0, 8).map(({ name: one, size, price, _matchScore }) => `${one} | ${size} | $${price} | ${_matchScore?.toFixed(2)}`) })),
     tries: globalThis.tried.map(plain) } : undefined;
   response.status(200).json({
-    ms: Date.now() - began, upFor: Math.round(1000 * upFor), region: process.env.VERCEL_REGION, runId: events.find(({ name }) => name === 'plan:start')?.data.run_id, isDone: events.some(({ name }) => name === 'plan:complete'),
+    ms: Date.now() - began, upFor: Math.round(1000 * upFor), searches: events.filter(({ name, data }) => name === 'log_message' && data.tag === 'RAPID_REQUEST').length, region: process.env.VERCEL_REGION, runId: events.find(({ name }) => name === 'plan:start')?.data.run_id, isDone: events.some(({ name }) => name === 'plan:complete'),
     said: said.map(({ data }) => `${((Date.parse(data.timestamp) - began) / 1000).toFixed(2)} ${data.tag}: ${data.message.slice(0, 260)}${/Telemetry/.test(data.message) ? JSON.stringify(data.data) : ''}`),
     rejected: globalThis.rejected, ...(all && { menu, missing }),
   });
