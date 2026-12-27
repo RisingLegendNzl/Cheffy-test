@@ -15,7 +15,7 @@ const { validateChefRecipeShape } = require('./llm-provider.js');
 const { askAI } = require('./ask-ai');
 const { recipePrompt, swapRecipePrompt } = require('./plan-prompts');
 const { notInIt, notUsed, plainName, recipeProblems, wordsLeftOf, saidIn } = require('./dish-check');
-const { waterIn, withoutWashedMeat } = require('./recipe-steps');
+const { waterIn, withoutWashedMeat, withoutNeedlessWashing } = require('./recipe-steps');
 const { needsIn, notAllowed } = require('./food-needs');
 const { levelProblems, minutesIn } = require('./complexity');
 const { withoutClaims } = require('./claims');
@@ -46,9 +46,9 @@ function offLimits({ name, description, instructions }, items, limits) {
     return [...notInIt(text, items, { isSteps: true }).filter(word => notAllowed(word, limits)), ...limits.avoid.filter(({ pattern }) => pattern.test(text)).map(({ said }) => said)];
 }
 
-/** The words of a recipe without promises about anybody's health. */
-const honest = ({ description, instructions }) => {
-    const steps = withoutWashedMeat(instructions).map(step => withoutClaims(step, { isText: true })).filter(Boolean); // when both models said to wash it, it still isn't
+/** The words of a recipe without promises about anybody's health, and without washing what needs none. */
+const honest = ({ description, instructions }, items) => {
+    const steps = withoutNeedlessWashing(withoutWashedMeat(instructions), items.map(({ key }) => key)).map(step => withoutClaims(step, { isText: true })).filter(Boolean); // when both models said to wash it, it still isn't
     return { description: withoutClaims(description, { isText: true }), instructions: steps.length > 0 ? steps : NO_RECIPE.instructions };
 };
 
@@ -106,7 +106,7 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
             renamed = next;
         }
         const water = waterIn(recipe), minutes = minutesIn(recipe);
-        return { ...(renamed && { name: renamed }), ...honest(recipe), ...(water > 0 && { water }), ...(minutes && { minutes }) }; // water in ml. It's in the recipe, but nobody shops for it.
+        return { ...(renamed && { name: renamed }), ...honest(recipe, meal.items), ...(water > 0 && { water }), ...(minutes && { minutes }) }; // water in ml. It's in the recipe, but nobody shops for it.
     }
 }
 
@@ -141,7 +141,7 @@ async function rewriteRecipe(meal, { from, to, how, needs, models, log }) {
         }).catch((error) => { log(`No recipe for "${meal.name}" with ${to}: ${error.message}`, 'WARN', 'LLM_CHEF'); return null; });
         if (recipe) {
             const water = waterIn(recipe), minutes = minutesIn(recipe);
-            return { name: (missing.length > 0 && withoutClaims(recipe.name)) || meal.name, ...honest(recipe), ...(water > 0 && { water }), ...(minutes && { minutes }) };
+            return { name: (missing.length > 0 && withoutClaims(recipe.name)) || meal.name, ...honest(recipe, items), ...(water > 0 && { water }), ...(minutes && { minutes }) };
         }
     }
     return null;
