@@ -1,38 +1,28 @@
 // web/src/lib/voiceConfig.js
 // =============================================================================
-// Predefined ElevenLabs voices for the Voice Cooking feature.
-// All voices are from ElevenLabs' premade library — warm, clear, and
-// well-paced for spoken cooking instructions.
+// The voices for hands-free cooking, all Australian.
+// Cheffy's own voice is the one set for the agent in ElevenLabs, so changing it
+// there changes it here. The others take its place for one conversation, which
+// only works while "Voice" is on under the agent's Security > Overrides.
+// Tom is from the Voice Library, which needs a paid ElevenLabs plan.
 // =============================================================================
 
 export const COOKING_VOICES = [
   {
-    name: 'Chef Rachel',
-    voice_id: '21m00Tcm4TlvDq8ikWAM',
-    description: 'Warm & approachable',
+    name: 'Cheffy',
+    voice_id: '', // nothing is sent, so ElevenLabs uses the agent's own
+    description: 'Warm & friendly',
   },
   {
-    name: 'Chef Josh',
-    voice_id: 'TxGEqnHWrfWFTfGW9XjX',
-    description: 'Deep & steady',
+    name: 'Tom',
+    voice_id: 'DYkrAHD8iwork3YSUBbs',
+    description: 'Easygoing & clear',
   },
   {
-    name: 'Chef Bella',
-    voice_id: 'EXAVITQu4vr4xnSDxMaL',
-    description: 'Friendly & clear',
-  },
-  {
-    name: 'Chef Antoni',
-    voice_id: 'ErXwobaYiN019PkySvjV',
-    description: 'Confident & crisp',
-  },
-  {
-    name: 'Chef Elli',
-    voice_id: 'MF3mGyEYCl7XYWbV9V6O',
-    description: 'Bright & energetic',
+    name: 'Charlie',
+    voice_id: 'IKne3meq5aSn9XLyUdCD',
+    description: 'Deep & confident',
   },
 ];
 
-// Default voice — Rachel is used by the existing system so this preserves
-// the current behaviour when no voice is explicitly selected.
 export const DEFAULT_VOICE_ID = COOKING_VOICES[0].voice_id;

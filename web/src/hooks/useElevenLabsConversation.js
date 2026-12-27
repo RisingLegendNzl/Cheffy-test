@@ -142,7 +142,8 @@ export function useElevenLabsConversation({ systemPrompt, firstMessage, voiceId 
 
       // 4. Connect to ElevenLabs via signed URL
       // The overrides allow us to inject the system prompt, first message,
-      // and the selected TTS voice for the Eleven v3 agent at connection time.
+      // and the selected TTS voice at connection time. ElevenLabs refuses the
+      // conversation if one of these isn't allowed under the agent's Security tab.
       const overrides = {
         agent: {
           prompt: { prompt: systemPrompt },

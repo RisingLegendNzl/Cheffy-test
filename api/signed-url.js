@@ -3,7 +3,10 @@
 // Vercel Serverless Function — ElevenLabs Signed URL
 //
 // Requests a short-lived signed WebSocket URL from ElevenLabs for the
-// Conversational AI agent (Eleven v3 model).
+// Conversational AI agent. Its voice and settings are kept in ElevenLabs.
+//
+// 404 from ElevenLabs: the agent isn't in the account the key belongs to.
+// 401: the key is wrong, or doesn't have write access to ElevenAgents.
 //
 // Env vars required:
 //   ELEVENLABS_API_KEY            (server-only)
@@ -11,14 +14,8 @@
 // =============================================================================
 
 module.exports = async (req, res) => {
-  // CORS headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
+  // No CORS headers: only Cheffy's own pages may read the URL, since every conversation costs money
+  res.setHeader('Cache-Control', 'no-store');
 
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -51,10 +48,7 @@ module.exports = async (req, res) => {
     if (!response.ok) {
       const errorBody = await response.text();
       console.error(`[signed-url] ElevenLabs API error (${response.status}):`, errorBody);
-      return res.status(response.status).json({
-        error: 'Failed to get signed URL from ElevenLabs',
-        detail: errorBody,
-      });
+      return res.status(response.status).json({ error: 'Failed to get signed URL from ElevenLabs' });
     }
 
     const data = await response.json();
