@@ -16,9 +16,10 @@ const { buildLLMRequest, parseLLMResponse, detectProvider, finishedAs } = requir
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // What an account can't have is found out once, for as long as this server runs
-const gone = new Set();   // models it doesn't have
-const noLane = new Set(); // models without a fast lane for it
-const forgetWhatWorks = () => { gone.clear(); noLane.clear(); };
+const gone = new Set();     // models it doesn't have
+const refused = new Map();  // settings a model doesn't take, by its name. A plan doesn't have to fail for one of those.
+const forgetWhatWorks = () => { gone.clear(); refused.clear(); };
+const SETTINGS = ['service_tier', 'reasoning_effort', 'stream_options', 'temperature', 'top_p'];
 const IS_GONE = /does not exist|do(?:es)? not have access|not (?:have )?access|deprecated|shut ?down|decommissioned|not found|must be verified/i;
 
 const WHILE_WRITING = 2; // times as long again, for a model that has begun
@@ -53,7 +54,7 @@ async function askModel(model, payload, { task, timeoutMs, signal, log, label, o
   const timer = setTimeout(cancel, timeoutMs), began = Date.now(), isStream = detectProvider(model) === 'openai';
   try {
     for (let busyTimes = 0; ;) {
-      const isFast = !noLane.has(model), request = buildLLMRequest(model, payload, { agentType: task, isFast, isStream });
+      const not = refused.get(model) || [], request = buildLLMRequest(model, payload, { agentType: task, isFast: true, isStream, not });
       let busy;
       try {
         const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body, signal: stop.signal });
@@ -65,7 +66,8 @@ async function askModel(model, payload, { task, timeoutMs, signal, log, label, o
           try { return JSON.parse(text); } catch { throw final(`not JSON: "${text.trim().slice(0, 120)}"`); }
         }
         const { status } = response, said = (await response.text()).slice(0, 400);
-        if (status === 400 && isFast && /service_tier/i.test(said)) { noLane.add(model); continue; }
+        const setting = status === 400 && SETTINGS.find((name) => said.includes(name) && request.body.includes(`"${name}":`));
+        if (setting) { refused.set(model, [...not, setting]); log(`${label}: ${model} doesn't take this ${setting}`, 'WARN', 'LLM'); continue; }
         if ([400, 403, 404].includes(status) && IS_GONE.test(said)) gone.add(model);
         busy = `status ${status}`;
         if (status !== 429 && status < 500) throw final(`${busy}: ${said}`);

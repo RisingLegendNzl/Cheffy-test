@@ -47,6 +47,30 @@ test('an account without the fast lane gets the ordinary one', async () => {
   assert.deepEqual(await ask(), { fine: true });
   assert.deepEqual(tiers, ['fast', undefined, undefined]);
 });
+test('a setting that a model doesn\'t take is left out, and that\'s only found out once', async () => {
+  const efforts = [], tiers = [];
+  answer.openai = ({ reasoning_effort: effort, service_tier: tier }) => {
+    efforts.push(effort); tiers.push(tier);
+    if (effort === 'none') return refused(400, "Unsupported value: 'reasoning_effort' does not support 'none' with this model. Supported values are: 'low', 'medium', and 'high'.");
+    return tier ? refused(400, 'Invalid service_tier argument') : answer.stream('{"fine":true}');
+  };
+  assert.deepEqual(await ask({ models: ['gpt-6-luna'] }), { fine: true });
+  assert.deepEqual(await ask({ models: ['gpt-6-luna'] }), { fine: true });
+  assert.deepEqual(efforts, ['none', 'low', 'low', 'low']); // as little thinking as it can do with
+  assert.deepEqual(tiers, ['fast', 'fast', undefined, undefined]);
+});
+test('and when it doesn\'t take that setting at all it goes without', async () => {
+  const efforts = [];
+  answer.openai = (body) => { efforts.push(body.reasoning_effort); return 'reasoning_effort' in body ? refused(400, "Unrecognized request argument supplied: reasoning_effort") : answer.stream('{"fine":true}'); };
+  assert.deepEqual(await ask({ models: ['gpt-6-luna'] }), { fine: true });
+  assert.deepEqual(efforts, ['none', 'low', undefined]);
+});
+test('a question that\'s wrong in itself isn\'t asked over and over', async () => {
+  let asked = 0;
+  answer.openai = () => { asked += 1; return refused(400, "Invalid 'messages': the string is too long"); };
+  await assert.rejects(ask({ models: ['gpt-6-luna'] }), /too long/);
+  assert.equal(asked, 1);
+});
 test('a slow model gets company, and the first good answer counts', async () => {
   answer.openai = ({ model }) => (model === 'gpt-6-luna' ? new Promise((resolve) => { setTimeout(() => resolve(answer.stream('{"from":"slow"}')), 400); }) : answer.stream('{"from":"backup"}'));
   assert.deepEqual(await ask({ backupAfterMs: 30 }), { from: 'backup' });
