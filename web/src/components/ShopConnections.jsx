@@ -8,6 +8,7 @@ import { shortDay } from '../helpers/dates';
 import { Button } from '../prep/Button';
 
 const ENDPOINT = '/api/price-search';
+const FEW = 0.3; // of the month's calls: see SPARING in utils/shop.js
 const STORES = {
   Coles: { key: 'OMKAR_COLES_API_KEY', page: 'https://rapidapi.com/OmkarCloud/api/best-coles-scraper-free-1000-calls/pricing' },
   Woolworths: { key: 'OMKAR_WOOLWORTHS_API_KEY', page: 'https://rapidapi.com/OmkarCloud/api/best-woolworths-scraper-free-1000-calls/pricing' },
@@ -31,6 +32,7 @@ const STATES = {
 /** What it means for a plan, in a sentence or two. */
 const About = ({ store, state, calls, problem }) => {
   const without = `Cheffy searches ${store} the way it did before, without categories or labels.`;
+  if (state === 'ready' && calls?.limit && calls.left < FEW * calls.limit) return <p className="ps-field-hint">There are few calls left, so Cheffy keeps them for nutrition labels. Prices come from its older search{calls.resetAt ? ` until ${shortDay(calls.resetAt)}` : ''}.</p>;
   if (state === 'ready') return <p className="ps-field-hint">Cheffy looks for foods in their own part of the store and reads their nutrition labels.</p>;
   if (state === 'used-up') return <p className="ps-field-hint">There are new calls {calls?.resetAt ? `on ${shortDay(calls.resetAt)}` : 'next month'}. Until then, {without}</p>;
   if (state === 'down') return <p className="ps-field-hint">The API got nothing from {store}, so its website may be down. For now, {without}</p>;

@@ -97,9 +97,10 @@ const SHELF_PAGES = 2;
  *
  * @param {object} shop - From openShop in utils/shop.js
  * @param {object} ingredient - From addSearchTerms in utils/search-terms.js, with the days of the plan it's for in dayRefs
+ * @param {{ isNeeded?: boolean }} [options] - isNeeded: worth a call, also when there are few left
  * @yields {{ type: string, query: string, look: () => Promise<object[]> }}
  */
-async function* placesToLook(shop, ingredient) {
+async function* placesToLook(shop, ingredient, { isNeeded = false } = {}) {
   const kind = kindOf(ingredient), searches = ingredient._searches, day = ingredient.dayRefs?.[0], { department, shelf } = placeOf(ingredient, await shop.categories());
   const inside = shop.store === 'Woolworths' ? department : null;
   const elsewhere = new Map();
@@ -111,7 +112,7 @@ async function* placesToLook(shop, ingredient) {
   });
 
   for (const query of searches.slice(0, 2)) {
-    yield { type: 'category', query: `${query}${department ? `, in ${department.name}` : ''}`, look: async () => inPlace(await shop.search(query, inside, day)) };
+    yield { type: 'category', query: `${query}${department ? `, in ${department.name}` : ''}`, look: async () => inPlace(await shop.search(query, inside, day, isNeeded)) };
   }
   if (shelf) {
     let pages = 1;
@@ -119,12 +120,12 @@ async function* placesToLook(shop, ingredient) {
       yield {
         type: 'shelf',
         query: `everything in ${shelf.name}${page > 1 ? `, page ${page}` : ''}`,
-        look: async () => { const found = await shop.shelf(shelf, page, day); pages = found.pages; return found.products; },
+        look: async () => { const found = await shop.shelf(shelf, page, day, isNeeded); pages = found.pages; return found.products; },
       };
     }
   }
   if (inside || elsewhere.size > 0) {
-    yield { type: 'shop', query: `${searches[0]}, in the whole shop`, look: async () => [...(inside ? inPlace(await shop.search(searches[0], null, day)) : []), ...elsewhere.values()] };
+    yield { type: 'shop', query: `${searches[0]}, in the whole shop`, look: async () => [...(inside ? inPlace(await shop.search(searches[0], null, day, isNeeded)) : []), ...elsewhere.values()] };
   }
 }
 

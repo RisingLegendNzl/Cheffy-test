@@ -8,6 +8,9 @@
  *   labels       three months, or one if there was none
  *   calls        what's left of the month, and what went wrong last
  *
+ * With few calls left they're for the labels, which can't be read anywhere else: see isSparing. What was found earlier this week is still
+ * used, and prices come from the older search.
+ *
  * When the API can't be used (no subscription, no calls left, no answer), the visit is over: `open` turns false, and
  * utils/find-product.js goes on with the searches Cheffy had before.
  */
@@ -36,6 +39,7 @@ const WAITS_MS = [3000, 6000];   // before asking a shop that stopped answering 
 const IS_OFFLINE = /\b(?:offline|maintenance|temporarily unavailable)\b/i; // the shop's own website: that takes hours, not seconds
 const STORAGE_MS = 1500, NO_STORAGE = 'no answer from storage';
 const QUICK_MS = 5000;
+const SPARING = 0.3;             // of the month's calls
 const CALLS_AT_ONCE = 12;        // enough to go on at the pace the API allows while some take four seconds or more
 const AFTER_SEARCHES = 10;       // added to the day for labels: what isn't found yet needs one too, so searches go first
 const READS_AT_ONCE = 8;         // reads that start together come back together, and a week's worth takes longer than STORAGE_MS
@@ -153,6 +157,10 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
     return asked.get(name);
   }
 
+  const isSparing = () => { const now = callsNow(calls); return Boolean(now?.limit) && now.left < SPARING * now.limit; };
+  /** isNeeded: the older search hasn't got it */
+  const orSpare = (isNeeded) => { if (isSparing() && !isNeeded) throw new ShopError('spared', 'there are few calls left, and those are for the labels'); };
+
   // ── What there is to ask ──
   const dated = (products, at) => products.map((product) => ({ ...product, checked_at: at }));
   const wordsIn = (query) => query.toLowerCase().trim().replace(/\s+/g, '_');
@@ -171,11 +179,12 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
     }
   });
 
-  const search = (query, department = null, day = 0) => {
+  const search = (query, department = null, day = 0, isNeeded = false) => {
     const name = `search2:${department?.id || 'all'}:${wordsIn(query)}`; // 2: from before that, there are no deals in it
     return once(name, async () => {
       const saved = await recall(name, day);
       if (saved) return dated(saved.products, saved.at);
+      orSpare(isNeeded);
       const { products } = await ask(() => searchShop(store, query, department?.id), day), at = Date.now();
       keep(name, { at, products }, Math.min(untilNewSpecials(at), products.length > 0 ? Infinity : KEEP.nothing));
       return dated(products, at);
@@ -183,11 +192,12 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   };
 
   /** One page of what's in a category: { products, pages }. */
-  const shelf = ({ id }, page = 1, day = 0) => {
+  const shelf = ({ id }, page = 1, day = 0, isNeeded = false) => {
     const name = `shelf2:${id}:${page}`;
     return once(name, async () => {
       const saved = await recall(name, day);
       if (saved) return { products: dated(saved.products, saved.at), pages: saved.pages };
+      orSpare(isNeeded);
       const { products, pages } = await ask(() => openCategory(store, id, page), day), at = Date.now();
       keep(name, { at, products, pages }, Math.min(untilNewSpecials(at), products.length > 0 ? Infinity : KEEP.nothing));
       return { products: dated(products, at), pages };
@@ -221,6 +231,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   return {
     store, start, categories, search, shelf, label, back, leave,
     get open() { return !closed; },
+    get isSparing() { return isSparing(); },
     get problem() { return closed; },
     get used() { return used; },
     get times() { return times; }, // how long each call took

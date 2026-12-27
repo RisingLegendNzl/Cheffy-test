@@ -3,8 +3,8 @@
  * ======================
  * Finds what to buy for one food: looks for it, keeps the products that really are that food, and picks one.
  *
- * It looks in the food's own part of the shop first (utils/shop-places.js). Without that API, or when it stops answering,
- * it does the searches Cheffy had before. What to search for and what a name has to say come from utils/search-terms.js.
+ * It looks in the food's own part of the shop first (utils/shop-places.js). Without that API, when it stops answering, or when it has few
+ * calls left for the month, it does the searches Cheffy had before. What to search for and what a name has to say come from utils/search-terms.js.
  * Which of the matches to buy is decided in utils/product-checker.js, once it's known how much the plan needs.
  */
 
@@ -129,22 +129,26 @@ async function lookFor(ingredient, { store, log, shop = null, before, isLate = (
     if (top > best) { best = top; via = type; }
   };
 
-  for await (const { type, query, look } of shop ? placesToLook(shop, ingredient) : []) {
-    if (best >= STRONG) break;
-    if (isLate()) { outOfTime = true; break; }
-    const attempt = trace.startAttempt(type, query);
-    try {
-      const found = await look();
-      answers += 1;
-      lookThrough(found, type, query, attempt);
-    } catch (error) {
-      attempt.finalize('fetch_error', 0);
-      if (!shop.open) break; // it wasn't remembered either
-      log(`[${name}] No answer: ${query} (${error.message})`, 'WARN', 'MARKET_RUN');
+  /** isNeeded: worth a call, also when there are few left */
+  const lookInShop = async (isNeeded) => {
+    for await (const { type, query, look } of shop ? placesToLook(shop, ingredient, { isNeeded }) : []) {
+      if (best >= STRONG) break;
+      if (isLate()) { outOfTime = true; break; }
+      const attempt = trace.startAttempt(type, query);
+      try {
+        const found = await look();
+        answers += 1;
+        lookThrough(found, type, query, attempt);
+      } catch (error) {
+        attempt.finalize(error.kind === 'spared' ? 'not_asked' : 'fetch_error', 0);
+        if (!shop.open) break; // it wasn't remembered either
+        if (error.kind !== 'spared') log(`[${name}] No answer: ${query} (${error.message})`, 'WARN', 'MARKET_RUN');
+      }
     }
-  }
+  };
+  await lookInShop(false);
 
-  if (!shop?.open || answers === 0) {
+  if (!shop?.open || answers === 0 || (shop.isSparing && best < STRONG)) {
     /** One search. False if there's no point in going on. A food that was looked for once goes on before others begin. */
     const search = async (type, query, isFirst) => {
       const attempt = trace.startAttempt(type, query);
@@ -173,6 +177,7 @@ async function lookFor(ingredient, { store, log, shop = null, before, isLate = (
       if (best >= STRONG || !(await search(type, query, query === searches[0][1]))) break;
     }
   }
+  if (shop?.open && shop.isSparing && products.length === 0) await lookInShop(true);
   return { products, via, trace, record: trace.build(), answers, outOfTime }; // built here, so it says how long looking took
 }
 
