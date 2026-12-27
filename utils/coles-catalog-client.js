@@ -113,6 +113,23 @@ function kvSetAsync(key, value, options, log) {
     .catch(() => recordKvFailure(log, 'SET'));
 }
 
+// --- Turned away ---
+// Without a subscription, or with the month used up, every plan spent a second on finding that out again. So it's remembered for a day (or an
+// hour, when it only says it's asked too much), here and in storage for the other servers.
+const REFUSED_KEY = `${CACHE_PREFIX}:refused`, REFUSED_FOR_MS = { 401: 24 * 60 * 60 * 1000, 403: 24 * 60 * 60 * 1000, 429: 60 * 60 * 1000 };
+let refusedUntil = 0, looked = null;
+
+async function isRefused(log) {
+  looked = looked || kvGetSafe(REFUSED_KEY, log).then((saved) => { refusedUntil = Math.max(refusedUntil, saved?.until || 0); });
+  await looked;
+  return Date.now() < refusedUntil;
+}
+function rememberRefusal(status, log) {
+  if (!REFUSED_FOR_MS[status] || Date.now() < refusedUntil) return;
+  refusedUntil = Date.now() + REFUSED_FOR_MS[status];
+  kvSetAsync(REFUSED_KEY, { until: refusedUntil, status }, { px: REFUSED_FOR_MS[status] }, log);
+}
+
 // --- In-memory token bucket (per-instance) ---
 const BUCKET_CAPACITY = 12;
 const BUCKET_REFILL_PER_SEC = 12;
@@ -276,6 +293,7 @@ async function _getOnce(path, params, log) {
         continue;
       }
       // Non-retryable (4xx other than 429) or retries exhausted.
+      rememberRefusal(status, log);
       const e = new Error(`Catalog request to ${path} failed (status ${status || 'network'}).`);
       e.statusCode = status || 504;
       throw e;
@@ -424,11 +442,15 @@ async function fetchColesCatalogData(store, query, page = 1, log = console.log, 
     return { data: { error: { message: 'Missing required parameter: query.', status: 400 }, results: [], total_pages: 0, current_page: page }, waitMs: 0 };
   }
 
+  if (await isRefused(log)) {
+    return { data: { error: { message: 'It turned Cheffy away earlier today.', status: 403 }, results: [], total_pages: 0, current_page: page }, waitMs: 0 };
+  }
+
   const { results, total, error } = await colesSearch(query, { page, limit: 30, inTurn }, log);
 
   if (error) {
     // Preserve the old-API error envelope shape (loop checks `priceData.error`).
-    return { data: { error: { message: error.message, status: error.status }, results: [], total_pages: 0, current_page: page }, waitMs: 0 };
+    return { data: { error: { message: error.message, status: Date.now() < refusedUntil ? 403 : error.status }, results: [], total_pages: 0, current_page: page }, waitMs: 0 };
   }
 
   const totalPages = Math.max(1, Math.ceil((total || results.length) / 30));
