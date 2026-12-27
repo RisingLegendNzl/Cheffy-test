@@ -22,7 +22,7 @@ const OTHER_WATER = new RegExp([
   '\\b(?:wash|rins)[a-z]*\\b[^.;]*?\\bwater', '\\bunder (?:the )?(?:(?:cold|cool|running|warm|hot|tap) )*water', '\\bdrain[a-z]* (?:off |away )?(?:(?:the|any|excess|all|remaining) )*(?:[a-z]+ )?water',
   '\\b(?:pasta|cooking|starchy|soaking|reserved) water', '\\buntil (?:(?:all|most|of|the) )*water', '\\b(?:spring|coconut|iced?|ice[- ]cold) water', '\\b(?:in|from) (?:its|their) (?:own )?water',
 ].join('|'), 'gi');
-const UNMEASURED = /\b(?:some|enough|more|extra|(?:a|the) (?:large |small |big |little )?(?:splash|little|bit|dash|pot|pan|saucepan) of|a little) (?:(?!the\b)[a-z]+ ){0,2}water\b/i;
+const UNMEASURED = /\b(?:some|enough|more|extra|(?:a|the|another) (?:large |small |big |little |good )?(?:splash|little|bit|dash|pot|pan|saucepan) of|a little) (?:(?!the\b)[a-z]+ ){0,2}water\b/i;
 const LIQUID = /\b(?:stock|broth|milk|passata|soup|tomato(?:es)?)\b/i;
 const PER_PACKET = /\b(?:packet|package|pack|packaging|label) (?:instructions|directions)\b|\b(?:instructions|directions) on the (?:packet|package|pack)\b/i;
 
@@ -49,6 +49,45 @@ function waterProblems(steps, items) {
   const all = steps.join(' '), dry = items.find((item) => weighedAs(item) === 'dry' && !/\boats?\b/i.test(item.key));
   if (dry && !isKnown && (PER_PACKET.test(all) || !items.some(({ key }) => LIQUID.test(key)))) return [`the steps don't say how much water the ${dry.key} takes`];
   return [];
+}
+
+const A_SPLASH = 30, SPLASHES = [15, 120], A_POT = 1000, A_GRAM_OF_PASTA = 10; // ml
+const blank = (text) => text.replace(/./gs, '\u0000'), said = (ml) => (ml >= 1000 ? `${Math.round(ml / 100) / 10}L` : `${5 * Math.round(ml / 5)}ml`);
+/** A pot of water, for what's boiled in it. */
+const potFor = (items) => Math.max(A_POT, 500 * Math.floor(items.reduce((sum, item) => sum + (/pasta|spaghetti|penne|macaroni|fettuccine|linguine|noodle/i.test(item.key) && weighedAs(item) === 'dry' ? item.qty_value : 0), 0) * A_GRAM_OF_PASTA / 500));
+
+/**
+ * The steps with an amount for the water that has none: "a splash of water (30ml)". What the recipe takes in all says how much, or else what a
+ * splash or a pot usually is. That's no reason to wait for another recipe. When nobody can know, it stays the way it is.
+ * @param {{ instructions: string[], water?: number|string }} recipe - water: all of it, in ml, as the AI added it up
+ */
+function withWaterMeasured({ instructions, water }, items) {
+  if (waterProblems(instructions, items).length === 0) return instructions;
+  const found = [];
+  let isKnown = false;
+  instructions.forEach((step, s) => {
+    let from = 0;
+    for (const sentence of step.split(/(?<=[.!?])\s+/)) {
+      const start = step.indexOf(sentence, from), text = sentence.replace(OTHER_WATER, blank), isTold = amountsIn([text]).length > 0, open = text.replace(MEASURED, blank), before = found.length;
+      from = start + sentence.length;
+      for (const match of open.matchAll(new RegExp(UNMEASURED.source, 'gi'))) found.push({ s, at: start + match.index + match[0].length, kind: /\b(?:enough|pot|pan|saucepan)\b/i.test(match[0]) ? 'pot' : 'splash' });
+      const plain = found.length === before && !isTold && !isKnown && /\bwater\b/i.exec(open);
+      if (plain) found.push({ s, at: start + plain.index + plain[0].length, kind: 'all' });
+      isKnown = isKnown || isTold || found.length > before;
+    }
+  });
+  const splashes = found.filter(({ kind }) => kind === 'splash').length, left = Math.max(0, (parseFloat(water) || 0) - amountsIn(instructions).reduce((sum, one) => sum + one, 0));
+  const splash = left > 0 && splashes === found.length ? Math.min(SPLASHES[1], Math.max(SPLASHES[0], left / splashes)) : A_SPLASH;
+  let rest = left - splashes * splash;
+  const steps = [...instructions], put = [];
+  for (const one of found) {
+    let ml = splash;
+    if (one.kind !== 'splash') { ml = rest >= (one.kind === 'pot' ? 200 : 20) ? rest : one.kind === 'pot' ? potFor(items) : 0; rest = 0; }
+    if (ml === 0) return instructions;
+    put.push({ ...one, ml });
+  }
+  for (const { s, at, ml } of put.reverse()) steps[s] = `${steps[s].slice(0, at)} (${said(ml)})${steps[s].slice(at)}`;
+  return steps;
 }
 
 /** All the water a recipe takes, in ml. The AI adds it up, since a step can mention the same water again. */
@@ -104,4 +143,4 @@ function withoutNeedlessWashing(steps, foods) {
   }).trim()).filter(Boolean);
 }
 
-module.exports = { waterProblems, waterIn, washedMeat, withoutWashedMeat, withoutNeedlessWashing };
+module.exports = { waterProblems, waterIn, withWaterMeasured, washedMeat, withoutWashedMeat, withoutNeedlessWashing };

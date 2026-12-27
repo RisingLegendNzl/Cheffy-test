@@ -123,7 +123,7 @@ THE RULES
 - "water": all the water the steps use together, in ml. 0 when there is none.
 - The amounts of rice, pasta and other grains are dry, unless the list says cooked. Say so in the step: "80g dry rice".
 - Meat, poultry, fish or eggs: say how to tell they're cooked through, with the safe internal temperature for meat and poultry. Leave this out when there are none.
-- Fresh fruit or vegetables: say to wash them.
+- Fresh fruit, vegetables and herbs: say to wash them, but not what's peeled anyway, such as bananas, oranges, onions and garlic.
 - Never tell anyone to wash or rinse raw meat, poultry, fish or eggs: that spreads bacteria. Say to pat meat dry with paper towel if it needs it, and once, right after it's cut or seasoned raw, to wash hands, knife and board. That's for raw meat, poultry and fish only, not for garlic, beans or anything else.
 
 Answer with one line of JSON and nothing else:
@@ -182,13 +182,14 @@ function menuParts(repeats) {
  * @param {object} ask.formData
  * @param {{ main: object, snack: object, dinner?: object }} ask.perMeal - What one main meal and one snack come to, and a lighter dinner
  * @param {object} [ask.ideas] - From ideasFor(): what makes this plan another one than the last
+ * @param {{ advice: string, isTight: boolean }} [ask.spend] - From adviceFor() in utils/budget.js: how to shop for the money there is
  * @param {string[]} [ask.wishes] - What they ask for that belongs in these meals, in their words
  * @param {boolean} [ask.isElsewhere] - What they ask for is all for the other meals
  */
-function menuPrompt({ types, days, formData, perMeal, ideas = ideasFor({ days, formData }), wishes = [], isElsewhere = false, now = new Date() }) {
-  const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), levels = levelsIn(formData), limits = needsIn(formData), isEarly = types.some((type) => EARLY_MEALS.includes(type)), isSmall = costPriority === 'Extreme Budget';
+function menuPrompt({ types, days, formData, perMeal, spend = null, ideas = ideasFor({ days, formData }), wishes = [], isElsewhere = false, now = new Date() }) {
+  const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), levels = levelsIn(formData), limits = needsIn(formData), isEarly = types.some((type) => EARLY_MEALS.includes(type)), advice = spend?.advice || costPriority, isTight = Boolean(spend?.isTight), isSmall = isTight || advice === 'Extreme Budget';
   const { repeats } = menuSizeFor(costPriority, { variety: mealVariety, days, meals: mealsFor(parseInt(formData.eatingOccasions, 10)) }), { from, to } = budgetFor(costPriority, days), main = types.filter((type) => type !== 'Snack');
-  const basics = said(BASICS, costPriority, 'Best Value').filter((food) => !notAllowed(food, limits)), sizeOf = (type) => (type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main), size = (type) => amounts(sizeOf(type));
+  const basics = said(BASICS, advice, 'Best Value').filter((food) => !notAllowed(food, limits)), sizeOf = (type) => (type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main), size = (type) => amounts(sizeOf(type));
   return payload(`${COOK}${isEarly ? EARLY : MAINS}${ANSWER}`, [
     `Write ${types.map((type) => countOf(type, repeats[type].ask)).join(' and ')} to choose from, your best ideas first. Each is another dish.`,
     ...types.map((type) => `One ${NAMES[type][0]}: about ${size(type)}.`),
@@ -203,9 +204,9 @@ function menuPrompt({ types, days, formData, perMeal, ideas = ideasFor({ days, f
     types.includes('Snack') && 'Snacks are always simple.',
     isEarly ? types.includes('Breakfast') && describeBreakfasts(ideas.breakfasts) : describeStyles(ideas.styles, { days, formData }),
     describeRecent(ideas.recent),
-    describeFocus(focusIn(formData), { limits, formData, days }),
+    describeFocus(focusIn(formData), { limits, formData: { ...formData, costPriority: isSmall ? 'Extreme Budget' : advice }, days }),
     pantry?.trim() && `Already at home: ${pantry.trim()}. It costs nothing, so use what fits.`,
-    `Budget: ${said(SHOPPING, costPriority, 'Best Value')}. All food for ${days === 1 ? 'the day' : `the ${days} days`} comes to $${from} to $${to}, and only whole packs are sold. So the dishes share what they're made of, with these other meals too: ${basics.join(', ')}. ${isSmall ? 'Nearly everything comes from that list, with one or two other foods in a dish at most.' : 'Add what makes each dish good.'}`,
+    `Budget: ${said(SHOPPING, advice, 'Best Value')}. All food for ${days === 1 ? 'the day' : `the ${days} days`} comes to $${from} to $${to}, and only whole packs are sold. ${isTight ? 'That\'s little money for this much food: each dish is built on what gives a lot for its price, and gets its taste from how it\'s cooked. ' : ''}So the dishes share what they're made of, with these other meals too: ${basics.join(', ')}. ${isSmall ? 'Nearly everything comes from that list, with one or two other foods in a dish at most.' : 'Add what makes each dish good.'}`,
     isSmall && `Every jar costs about $2 as well. So all of these dishes together take no more than ${FEW_JARS[isEarly ? 'early' : 'mains'][days >= LONG ? 1 : 0]} different seasonings, and nothing's bought for a few grams of it: ${isEarly ? 'a ripe banana sweetens a porridge as well as honey does' : 'olive oil does what butter does'}.`,
     !isSmall && days < LONG && `It's only a few days, and every jar and every bunch of herbs is paid in full, at $2 to $4 each. So all of these dishes together take no more than ${FEW_DAYS_JARS[isEarly ? 'early' : 'mains']} different seasonings and fresh herbs: one that's in a dish is in another one too, and nothing's bought for a few grams of it.`,
     `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,

@@ -4,7 +4,7 @@
 require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { budgetFor, menuSizeFor, CHOICES, WEEK } = require('../utils/budget');
+const { budgetFor, menuSizeFor, adviceFor, CHOICES, WEEK } = require('../utils/budget');
 
 const web = import('../web/src/helpers/budget.js');
 
@@ -44,6 +44,14 @@ test('how many different dishes there are goes by the variety and the days, and 
 test('two snacks a day take more of them', () => {
   const { Snack } = menuSizeFor('Best Value', { variety: 'Low Repetition', days: 7, meals: [...MEALS, 'Snack'] }).repeats;
   assert.ok(Snack.kinds * Snack.most >= 14);
+});
+test('how far the money goes depends on how much somebody eats, and on how many days the packs are for', () => {
+  const [low, mid, high] = CHOICES, ask = (choice, days, calories) => { const { advice, isTight } = adviceFor(choice, { days, calories }); return [advice, isTight]; };
+  assert.deepEqual([ask(high, 7, 2100), ask(mid, 7, 2100), ask(low, 7, 2100)[0]], [[high, false], [mid, false], low]);
+  assert.deepEqual(ask(high, 7, 3600), [mid, false]); // $180 for 25,000 kcal
+  assert.deepEqual(ask(high, 3, 3600), [mid, true]); // the real plan of 27 December 2026: $60 to $77, and the least there is comes to about $70
+  assert.deepEqual([ask(mid, 3, 2100), ask(high, 1, 2100)], [[low, true], [mid, true]]); // never more than one step down: it's still what they chose
+  assert.deepEqual(ask(high, 7, undefined), [high, false]);
 });
 test('low goes for the cheapest menu, and the others stay inside their range', () => {
   const [low, mid, high] = sizes();

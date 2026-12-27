@@ -4,7 +4,7 @@
 const { answer } = require('./stand-ins');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { waterProblems, waterIn, washedMeat, withoutWashedMeat, withoutNeedlessWashing } = require('../utils/recipe-steps');
+const { waterProblems, waterIn, withWaterMeasured, washedMeat, withoutWashedMeat, withoutNeedlessWashing } = require('../utils/recipe-steps');
 const { recipeProblems } = require('../utils/dish-check');
 const { recipePrompt, menuPrompt } = require('../utils/plan-prompts');
 const { matcherFor } = require('../utils/food-names');
@@ -39,6 +39,30 @@ test('the water of a recipe is added up', () => {
   assert.equal(waterIn({ water: 9000, instructions: ['Boil 1L water.'] }), 1000);
   assert.equal(waterIn({ water: 0, instructions: ['Slice the banana.'] }), 0);
   assert.equal(waterIn({ water: '250ml', instructions: ['Slice the banana.'] }), 250);
+});
+
+test('water without an amount gets one: what the recipe takes in all says how much, or else what a splash is', () => {
+  const RICE = 'Simmer the rice in 110ml water for 12 minutes.', pasta = [{ key: 'spaghetti', qty_value: 165, qty_unit: 'g', stateHint: 'dry' }];
+  for (const [step, wanted, { water = 0, before = [RICE], foods = [] } = {}] of [
+    ['Add a splash of water and scrape up the browned bits.', 'Add a splash of water (30ml) and scrape up the browned bits.'],
+    ['If it gets dry, stir in a little more water, then taste it.', 'If it gets dry, stir in a little more water (30ml), then taste it.'],
+    ['Add some water. Cover and simmer for 5 minutes.', 'Add some water (60ml). Cover and simmer for 5 minutes.', { water: 170 }],
+    ['Add another splash of hot water.', 'Add another splash of hot water (30ml).'],
+    ['Loosen it with a splash of water, and later with a little water again.', 'Loosen it with a splash of water (20ml), and later with a little water (20ml) again.', { water: 150 }],
+    ['Bring a large pot of salted water to the boil and cook the spaghetti for 10 minutes.', 'Bring a large pot of salted water (1.2L) to the boil and cook the spaghetti for 10 minutes.', { water: 1200, before: [], foods: pasta }],
+    ['Bring a pot of water to the boil and cook the spaghetti for 10 minutes.', 'Bring a pot of water (1.5L) to the boil and cook the spaghetti for 10 minutes.', { before: [], foods: pasta }],
+    ['Put the potatoes in a saucepan with enough water to cover, and boil them for 15 minutes.', 'Put the potatoes in a saucepan with enough water (1L) to cover, and boil them for 15 minutes.', { before: [] }],
+    ['Add the water and simmer until the rice is tender.', 'Add the water (400ml) and simmer until the rice is tender.', { water: 400, before: [] }],
+  ]) {
+    const steps = withWaterMeasured({ instructions: [...before, step], water }, foods);
+    assert.deepEqual(steps, [...before, wanted]);
+    assert.deepEqual(waterProblems(steps, foods), [], wanted);
+  }
+});
+test('water that needs no amount is left alone, and so is what nobody can know', () => {
+  for (const steps of [['Rinse the rice under cold water.', 'Simmer it in 110ml water.', 'Drain off the water.'], ['Boil 1L water.', 'Loosen the sauce with a splash of the pasta water.'], ['Boil the rice in water until tender.'], ['Slice the banana.']]) {
+    assert.deepEqual(withWaterMeasured({ instructions: steps, water: 0 }, []), steps);
+  }
 });
 
 // ── Raw meat ──

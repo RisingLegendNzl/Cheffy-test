@@ -35,7 +35,7 @@ const SAID = [
   ['wrap', 'wraps?|tortillas?|flatbreads?|lettuce|rice paper'], ['pita', 'pitas?|pit+a|flatbreads?|wraps?|lebanese bread|naan'], ['cracker', 'crackers?|crispbreads?|rice cakes?'], ['beef', 'beef|mince|steaks?|sirloin|rump'], ['steak', 'beef|steaks?|sirloin|rump|scotch|cauliflower|tuna|salmon|tofu'],
   ['shrimp', 'prawns?|shrimps?'], ['fish', FISH], ['yoghurt', 'yog(?:h)?urt|skyr', 'yogh?urts?'], ['cottage cheese'],
   ['cheese', 'cheese|cheddar|feta|parmesan|mozzarella|ricotta|halloumi|haloumi|tasty|gouda|brie|camembert|bocconcini', 'chees[ey]|cheesy'],
-  ['spicy', HOT, 'spicy|spiced'], ['chilli', HOT, 'chill?i|chilies|chillies|sriracha|tabasco|hot sauce'],
+  ['spicy', HOT, 'spicy'], ['spiced', `${HOT}|cinnamon|nutmeg|cardamom|cloves|ginger|turmeric|coriander`, 'spiced'], ['chilli', HOT, 'chill?i|chilies|chillies|sriracha|tabasco|hot sauce'],
   // What dishes are seasoned with. It has to be on the shopping list too.
   ['salt', SALT, `${SALT}|salted (?:boiling )?water`], ['pepper', `${PEPPER}(?:corns?)?`, PEPPER], ['oil', '\\w*oil(?: spray)?|cooking spray', 'oil'], ['butter', `${BUTTER}|margarine|ghee`, BUTTER],
   ['soy sauce', 'soy sauce|tamari|kecap manis'], ['oyster sauce'], ['hoisin', 'hoisin(?: sauce)?'], ['worcestershire'], ['ketchup', 'ketchup|tomato sauce'], ['mustard'], ['mayonnaise', 'mayo(?:nnaise)?|aioli', 'mayo(?:nnaise)?'],
@@ -93,11 +93,22 @@ const saidIn = (text, words) => { const said = new Set(stems(String(text || ''))
 
 const NOT_NAMED = /^(?:(?:sea|black|white|ground|cracked) )*(?:salt|pepper)$|\boil$/i;
 
+/** The first foods of a dish, without its oil, salt and pepper. */
+function mainOnes(items) {
+  const main = items.filter(({ key }) => !NOT_NAMED.test(key.replace(/_/g, ' ')));
+  return [...new Set((main.length > 0 ? main : items).map(({ key }) => key.replace(/_/g, ' ').trim()))].slice(0, 3);
+}
 /** "Rolled Oats, Yoghurt and Bananas": for when nobody has a better name. */
 function plainName(items) {
-  const main = items.filter(({ key }) => !NOT_NAMED.test(key.replace(/_/g, ' ')));
-  const names = [...new Set((main.length > 0 ? main : items).map(({ key }) => key.replace(/_/g, ' ').trim().replace(/(^|\s)([a-z])/g, (_, space, letter) => space + letter.toUpperCase())))].slice(0, 3);
+  const names = mainOnes(items).map((name) => name.replace(/(^|\s)([a-z])/g, (_, space, letter) => space + letter.toUpperCase()));
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/** A description without what it says that isn't in the dish: the rest of it, or else what the dish is made of. */
+function trueDescription(description, items) {
+  if (notInIt(description, items).length === 0) return description;
+  const left = String(description).split(/(?<=[.!?])\s+/).filter((sentence) => notInIt(sentence, items).length === 0).join(' ');
+  return left || `Made with ${mainOnes(items).map((name) => name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`;
 }
 
 /** What's wrong with a recipe for a meal, in words for the log. */
@@ -111,4 +122,4 @@ function recipeProblems({ name, description, instructions }, meal) {
   ];
 }
 
-module.exports = { notInIt, notUsed, plainName, recipeProblems, wordsLeftOf, saidIn, DISH_WORDS: SAID };
+module.exports = { notInIt, notUsed, plainName, trueDescription, recipeProblems, wordsLeftOf, saidIn, DISH_WORDS: SAID };

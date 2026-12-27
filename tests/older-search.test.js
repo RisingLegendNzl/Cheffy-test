@@ -33,6 +33,12 @@ test('what a search found is right until the shop has new prices, and says from 
   await fetchPriceData('Woolworths', 'Woolworths salsify', 1, quiet); // it may be there again tomorrow
   assert.ok([...answer.keptFor.values()].every((ms) => ms <= 3 * HOUR));
 });
+test('a search gets as many products as the shop gives for one', async () => {
+  let params = null;
+  const ask = answer.axios; answer.axios = (url, config) => { params = config.params; return ask(url, config); };
+  await fetchPriceData('Woolworths', 'Woolworths rolled oats', 1, quiet);
+  assert.deepEqual({ ...params, size: Number(params.size) }, { query: 'Woolworths rolled oats', page: '1', size: 20 }); // 20 is the most. By another name it's left out, and then there are 10.
+});
 test('only what has to be asked at the shop waits for its turn', async () => {
   await find('rolled oats', inTurns(5));
   const { products } = await find('rolled oats', () => new Promise(() => {})); // a line that never moves

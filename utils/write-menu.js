@@ -21,15 +21,15 @@ const MOST_MARKED = 2; // dishes it says they asked for, when Cheffy can't find 
 
 /**
  * @param {object} ask
- * @param {object} ask.repeats - From menuSizeFor() in utils/budget.js
+ * @param {object} ask.repeats - From menuSizeFor() in utils/budget.js, and spend: from adviceFor()
  * @param {{ said: string, isEarly: boolean, isMet: function }[]} ask.wishes - From wishesIn() in utils/wishes.js
  * @param {(dish: object) => void} [ask.onDish] - Hears of every dish that can be used, as soon as it's there
  * @returns {Promise<object[]>} The dishes, like tidyDish() in utils/dishes.js has them, with place: where each was among those of its meal
  */
-async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, wishes, models, log, onDish }) {
-  const dishes = new Map(), placeOf = {};
+async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, spend = { advice: formData.costPriority, isTight: false }, wishes, models, log, onDish }) {
+  const dishes = new Map(), placeOf = {}, isSmall = spend.isTight || spend.advice === 'Extreme Budget';
   const add = (raw, types) => {
-    const dish = tidyDish(raw, { types, limits, isSmall: formData.costPriority === 'Extreme Budget' });
+    const dish = tidyDish(raw, { types, limits, isSmall });
     if (dish.why) return dish;
     if (!dishes.has(dish.id)) {
       placeOf[dish.type] = (placeOf[dish.type] ?? -1) + 1;
@@ -46,7 +46,7 @@ async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, wish
     let leader = null, turnedDown = [];
     await askAI({
       models, label, log, ...MENU_AI,
-      payload: menuPrompt({ types, days, formData, perMeal, ideas, wishes: own.map(({ said }) => said), isElsewhere: own.length === 0 && wishes.length > 0 }),
+      payload: menuPrompt({ types, days, formData, perMeal, spend, ideas, wishes: own.map(({ said }) => said), isElsewhere: own.length === 0 && wishes.length > 0 }),
       onText: (text, model) => { leader = leader || model; if (model === leader) dishesSoFar(text).forEach((raw) => add(raw, types)); }, // one at a time: every food takes a call to the store
       check: (reply) => {
         const read = (Array.isArray(reply?.dishes) ? reply.dishes : []).map((raw) => ({ raw, dish: add(raw, types) })), good = read.filter(({ dish }) => !dish.why).map(({ dish }) => dish);

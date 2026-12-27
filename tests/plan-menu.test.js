@@ -222,5 +222,13 @@ test('when money is tight olive oil does for a little butter in a main dish', as
   const extra = [['Coles Butter', '250g', 4.5, [730, 1, 81, 1]], ['Coles Macaroni', '500g', 1, [355, 12, 2, 71]], ['Coles Plain Flour', '1kg', 1.4, [350, 11, 1, 71]]], mac = ['Lunch', 'Creamy Mac and Cheese with Broccoli', { macaroni: 100, 'tasty cheese': 60, 'low fat milk': 200, broccoli: 100, butter: 10, 'plain flour': 10, garlic: 5, 'smoked paprika': 1 }];
   const rest = COOKBOOK.map(({ meal, name, foods }) => [meal, name, foods]), fats = ({ dishes }) => dishes.find(({ name }) => /Mac/.test(name)).parts.map(({ key }) => key).filter((key) => /butter$|oil/.test(key) && !/peanut/.test(key));
   assert.deepEqual(fats(await plan({ costPriority: 'Extreme Budget', cuisine: 'mac and cheese' }, { ...NOTHING_BUT(mac, ...rest), extra })), ['olive_oil']);
-  assert.deepEqual(fats(await plan({ cuisine: 'mac and cheese' }, { ...NOTHING_BUT(mac, ...rest), extra })), ['butter']);
+  assert.deepEqual(fats(await plan({ costPriority: 'Quality Focus', days: '7', cuisine: 'mac and cheese' }, { ...NOTHING_BUT(mac, ...rest), extra })), ['butter']);
+});
+test('for a few days of big meals it\'s tight on High too: the dishes come from cheap foods, and get by without a jar or two', async () => {
+  const { asked, dishes, foodNames } = await plan({ costPriority: 'Quality Focus', focus: 'mix', days: '3' });
+  assert.ok(asked.every((text) => /little money for this much food/i.test(text)));
+  assert.ok(dishes.some(({ id }) => /leaner/.test(id)) || foodNames.length < 30, foodNames.join(', '));
+  assert.ok(!foodNames.some((name) => /salmon fillets/.test(name)), foodNames.join(', ')); // sardines do for the oily fish
+  const week = await plan({ costPriority: 'Quality Focus', focus: 'mix', days: '7' });
+  assert.ok(week.asked.every((text) => !/little money/i.test(text)));
 });

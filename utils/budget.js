@@ -30,6 +30,22 @@ function budgetFor(choice, days = WEEK) {
   return { choice: known, tier, philosophy, from, to, headroom: Math.round(from * HEADROOM * 100) / 100, days };
 }
 
+// What a plan takes whatever is in it, such as olive oil and packs that aren't finished, and what a thousand kcal of the cheapest foods come
+// to on top of that. From real plans at both shops in December 2026.
+const WHOLE_PACKS = 45, A_THOUSAND_KCAL = 2.3;
+const ROOMY = 1.8, TIGHT = 1.3; // times that: from there on High is what it says, and below it there's little to choose from
+/**
+ * How far the money goes. For someone who eats 3,600 kcal a day, High is as tight for three days as Low is for others in a week. The AI that
+ * hears "High" comes up with salmon and berries then, and there's no menu for the money.
+ * @param {string} choice - The budget
+ * @param {{ days: number, calories: number }} plan - calories: a day's
+ * @returns {{ advice: string, isTight: boolean }} advice: the budget whose way of shopping suits it, one below theirs at most
+ */
+function adviceFor(choice, { days = WEEK, calories }) {
+  const { choice: known, to } = budgetFor(choice, days), room = to / (WHOLE_PACKS + A_THOUSAND_KCAL * days * (calories || 2000) / 1000), isTight = room < TIGHT, at = CHOICES.indexOf(known);
+  return { advice: CHOICES[Math.max(0, at - (isTight || (at === 2 && room < ROOMY) ? 1 : 0))], isTight };
+}
+
 // How a budget is spent.
 //   aim    where in the range the shop should come to. Low has none: that's as cheap as it can be.
 //   top    where in the range it may get to with better products
@@ -68,4 +84,4 @@ function menuSizeFor(choice, { variety, days, meals }) {
   return { aim: dollars(aim), top: dollars(top), from, to, ...rest, often, repeats };
 }
 
-module.exports = { budgetFor, menuSizeFor, CHOICES, WEEK };
+module.exports = { budgetFor, menuSizeFor, adviceFor, CHOICES, WEEK };

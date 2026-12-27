@@ -109,7 +109,7 @@ function createMatchTrace(ingredientKey, ingredientData) {
                 rawResults: [],
                 scoredResults: [],
                 rejections: [],
-                status: 'pending', // 'success' | 'no_match' | 'no_match_post_filter' | 'fetch_error'
+                status: 'pending', // 'success' | 'no_match' | 'no_match_post_filter' | 'fetch_error' | 'not_asked'
                 rawCount: 0,
                 passCount: 0,
                 bestScore: 0,

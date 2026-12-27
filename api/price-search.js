@@ -26,6 +26,7 @@ const RAPID_API_KEY = process.env.RAPIDAPI_KEY;
 // again up to twice, which made the shop slower still.
 const TIMEOUT_MS = 12000;
 const MAX_RETRIES = 2;
+const MOST_PRODUCTS = 20; // for one search: more is refused. The store calls it "size", and with any other name there are only 10.
 const DELAY_MS = 800;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -150,7 +151,7 @@ async function _fetchPriceDataFromApi(store, query, page = 1, log = console.log)
     }
 
     const endpointUrl = `https://${host}/${store.toLowerCase()}/product-search/`;
-    const apiParams = { query, page: page.toString(), page_size: '20' };
+    const apiParams = { query, page: page.toString(), size: String(MOST_PRODUCTS) };
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
         const attemptStartTime = Date.now();
