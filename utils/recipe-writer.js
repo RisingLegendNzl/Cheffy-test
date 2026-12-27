@@ -92,6 +92,7 @@ function recipeWriter(total, { formData, limits, models, log, sendEvent, giveUpA
                     const quick = tooQuick(meal.name, keys, minutesIn(answer)), wrong = [...recipeProblems(missing.length > 0 ? answer : { ...answer, name: meal.name }, meal), ...(quick ? [quick] : [])], off = levelProblems(answer, meal.level, { isSlow: isSlow(meal.name, keys) }), problems = [...wrong, ...off];
                     if (wrong.length === 0) { if (off.length > 0) log(`The recipe for "${meal.name}" isn't quite as asked: ${off.join('; ')}`, 'INFO', 'LLM_CHEF'); return; }
                     if (!best || wrong.length < best.bad) best = { answer, problems, bad: wrong.length };
+                    if (globalThis.rejected) globalThis.rejected.push({ name: meal.name, wrong, water: answer.water, description: answer.description, instructions: answer.instructions, items: keys }); // only on the test branch
                     throw new Error(problems.join('; '));
                 },
             }).catch((error) => {

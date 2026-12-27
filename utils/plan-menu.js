@@ -159,7 +159,9 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
   let chosen = null;
   const choose = ({ to = A_LITTLE_LESS * size.to, over = size.over, ...more } = {}) => {
     const dishes = weighed(there);
-    return chooseDishes({ slots, dishes: isSmall ? andLeaner(dishes) : dishes, foods: there.foods, targets, kcalFor, budget: { ...size, to, over }, often: size.often, repeats: size.repeats, wishes: wanted.length, focus: groups, always, ...more });
+    const asked = { slots, dishes: isSmall ? andLeaner(dishes) : dishes, foods: there.foods, targets, kcalFor, budget: { ...size, to, over }, often: size.often, repeats: size.repeats, wishes: wanted.length, focus: groups, always, ...more }, answer = chooseDishes(asked);
+    if (globalThis.tried) globalThis.tried.push({ asked, answer }); // only on the test branch
+    return answer;
   };
   const idsOf = ({ menu }) => menu.map(({ id }) => id);
   /** The best menu. When even the cheapest one with what they asked for is over the budget, that's what it's measured by. */
