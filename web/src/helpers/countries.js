@@ -11,7 +11,7 @@ export const COUNTRIES = [
     // hadn't answered since the 8th, and its weekly mailer was all there was.
     stores: [
       { value: 'PAK\'nSAVE', label: 'PAK\'nSAVE', usual: 'PAK\'nSAVE Albany' }, { value: 'New World', label: 'New World', usual: 'New World Remuera' },
-      { value: 'Woolworths NZ', label: 'Woolworths NZ', note: 'For now, Cheffy only gets the weekly mailer from Woolworths NZ, so most of its prices would be estimates. PAK\'nSAVE and New World have their whole range.' },
+      { value: 'Woolworths NZ', label: 'Woolworths NZ', note: 'For now, Cheffy only gets the weekly mailer from Woolworths NZ, so most of its prices would be estimates.' },
     ],
   },
 ];

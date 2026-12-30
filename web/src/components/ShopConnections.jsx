@@ -16,7 +16,7 @@ const STORES = {
   // One for all three stores. It has no categories, no labels and no older search next to it.
   'New Zealand': { key: 'NZ_STORES_API_KEY', page: 'https://rapidapi.com/highbrowfame/api/new-zealand-supermarket-prices-api-woolworths-countdown/pricing', isSearchOnly: true },
 };
-const A_PLAN = 50; // calls: what a plan takes in New Zealand when nothing was looked up yet that week
+const A_PLAN = 30; // calls: about what a plan takes in New Zealand when nothing was looked up yet that week
 
 const ask = async (query, method = 'GET') => {
   const response = await fetch(`${ENDPOINT}?${query}`, { method });
@@ -37,14 +37,15 @@ const listed = (names) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 /** The same for New Zealand, where a price that can't be asked for is what the food usually costs. */
 const AboutThere = ({ store, state, calls, problem }) => {
   const names = listed(storesIn('NZ').map(({ label }) => label)), without = `prices in New Zealand are what foods usually cost.`;
-  if (state === 'ready') return <p className="ps-field-hint">One connection for {names}. Nutrition comes from Cheffy's own food table there, since these stores have no labels to read.{calls?.limit && calls.left < A_PLAN ? ` A new plan can take ${A_PLAN} calls, so some prices may be estimates.` : ''}</p>;
+  if (state === 'ready') return <p className="ps-field-hint">One connection for {names}. Nutrition comes from Cheffy's own food table there, since these stores have no labels to read.{calls?.limit && calls.left < A_PLAN ? ` A new plan can take about ${A_PLAN} calls, so some prices may be estimates.` : ''}</p>;
   if (state === 'used-up') return <p className="ps-field-hint">There are new calls {calls?.resetAt ? `on ${shortDay(calls.resetAt)}` : 'next month'}. Until then, {without}</p>;
+  if (state === 'down' && problem?.isOffline) return <p className="ps-field-hint">The connection works, but {problem.store}'s own online shop is offline. Until it's back, {without} Cheffy tries again by itself.</p>;
   if (state === 'down') return <p className="ps-field-hint">{problem?.store || 'The API'} didn't answer. While it doesn't, {without}</p>;
   if (state === 'unknown') return <p className="ps-field-hint">One connection for {names}. Checking takes one call.</p>;
   return (
     <>
       <p className="ps-field-hint">
-        One connection for {names}. Subscribe on RapidAPI, then check again. A plan takes up to {A_PLAN} calls, and the free plan there has 50 a month. If that's another
+        One connection for {names}. Subscribe on RapidAPI, then check again. A plan takes about {A_PLAN} calls, and the free plan there has 50 a month. If that's another
         RapidAPI account than Cheffy uses now, also add its key in Vercel as <code className="ps-code">{STORES[store].key}</code> and redeploy. Until then, {without}
       </p>
       {problem?.message && <p className="ps-field-hint">RapidAPI said: {problem.message}</p>}
@@ -72,7 +73,7 @@ const About = ({ store, state, calls, problem }) => {
 };
 
 const Store = ({ connection, busy, failed, onCheck }) => {
-  const { store, state, calls } = connection, [word, style] = STATES[state] || STATES.unknown;
+  const { store, state, calls } = connection, [word, style] = connection.problem?.isOffline && STORES[store]?.isSearchOnly ? ['Store offline'] : STATES[state] || STATES.unknown;
   const isOff = state === 'refused' || state === 'none';
   return (
     <div className="ps-card ps-shop">

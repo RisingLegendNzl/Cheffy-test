@@ -37,9 +37,9 @@ function untilNewSpecials(now, store) {
   return WEEK - ((((now - change) % WEEK) + WEEK) % WEEK);
 }
 const DOWN_AFTER = 4;            // failures in a row
-const TRY_AGAIN_MS = 15 * MINUTE; // how long a shop that was down isn't asked again
+const TRY_AGAIN_MS = 15 * MINUTE, OFFLINE_MS = 3 * 60 * MINUTE; // how long a shop that was down isn't asked again, and one in New Zealand whose website is offline: that costs a call each time
 const WAITS_MS = [3000, 6000];   // before asking a shop that stopped answering whether it's back. Everybody who's waiting for their plan waits along.
-const IS_OFFLINE = /\b(?:offline|maintenance|temporarily unavailable)\b/i; // the shop's own website: that takes hours, not seconds
+const IS_OFFLINE = /\b(?:offline|maintenance|temporarily unavailable|not available right now)\b/i; // the shop's own website: that takes hours, not seconds
 const STORAGE_MS = 1500, NO_STORAGE = 'no answer from storage';
 const QUICK_MS = 5000;
 const SPARING = 0.3;             // of the month's calls
@@ -70,6 +70,7 @@ function callsNow(record) {
 function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_MS, apart = APART_MS, postcode: said = '' } = {}) {
   if (!hasApi(store)) return null;
   const hasLabels = !isSearchOnly(store), postcode = isLocal(store) && /^\d{4}$/.test(String(said || '').trim()) ? String(said).trim() : '';
+  let doubt = null, trial = null; // what was wrong with it last time, and then the first question, which goes ahead of the others
   let closed = null, failures = 0, used = 0, calls = null, storageFails = 0, returning = null;
   const times = [], writing = new Set(), asked = new Map(), readInTurn = inTurns(READS_AT_ONCE);
   const callInTurn = inTurns(Math.min(CALLS_AT_ONCE, mostAtOnce(store)), () => (closed ? 0 : apart)); // nobody lines up for a shop that's closed
@@ -127,6 +128,12 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
       }
     }
   }, day);
+  /** The same for a shop that was down last time: only one question goes out until there's an answer. */
+  const askCarefully = (job, day) => {
+    if (!doubt) return ask(job, day);
+    if (!trial) { trial = ask(job, day); return trial; }
+    return trial.catch(() => {}).then(() => ask(job, day));
+  };
   /**
    * For a shop that stopped answering: waits a little and then asks for something small, to see if it's back. That takes one
    * call, and the visit goes on if there's an answer. Everyone who asks gets the same one, so it's only waited for once.
@@ -191,7 +198,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
       const saved = await recall(name, day);
       if (saved) return dated(saved.products, saved.at);
       orSpare(isNeeded);
-      const { products } = await ask(() => searchShop(store, query, department?.id, { postcode }), day), at = Date.now();
+      const { products } = await askCarefully(() => searchShop(store, query, department?.id, { postcode }), day), at = Date.now();
       keep(name, { at, products }, Math.min(untilNewSpecials(at, store), products.length > 0 ? Infinity : KEEP.nothing));
       return dated(products, at);
     });
@@ -220,20 +227,26 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   }));
 
   /** For Settings: one call to see if a shop without categories answers. */
-  const greet = () => ask(() => knock(store)).catch((error) => close('down', error.message));
+  const greet = async () => {
+    const record = await recall('calls');
+    if (record?.problem?.kind === 'down') doubt = { ...record.problem, at: 0 }; // the API answers for a store that's offline. The next plan will see
+    await ask(() => knock(store)).catch((error) => close('down', error.message));
+  };
 
   /** Before anything else: is there any point? */
   const start = () => once('start', async () => {
     const ahead = isSearchOnly(store) ? null : recall('categories'), record = await recall('calls'); // at the same time
     calls = record && callsNow(record) ? { ...callsNow(record), at: record.at } : null;
-    if (record?.problem?.kind === 'down' && (record.problem.store || store) === store && Date.now() - record.problem.at < TRY_AGAIN_MS) close('down', record.problem.message);
+    const last = record?.problem?.kind === 'down' && (record.problem.store || store) === store ? record.problem : null;
+    if (last && isSearchOnly(store)) doubt = last; // the others start with their categories
+    if (last && Date.now() - last.at < (isSearchOnly(store) && IS_OFFLINE.test(last.message) ? OFFLINE_MS : TRY_AGAIN_MS)) close('down', last.message);
     else if (calls?.left === 0) close('used-up', "this month's calls are used up");
     return closed ? null : categories({ ahead });
   });
 
   /** After the last question. Waits until what was found is saved, though not for long. */
   async function leave() {
-    if (used > 0 || closed) keep('calls', { ...calls, at: calls?.at || Date.now(), problem: closed }, KEEP.calls);
+    if (used > 0 || closed) keep('calls', { ...calls, at: calls?.at || Date.now(), problem: closed || (trial ? null : doubt) }, KEEP.calls);
     await within(4000, Promise.allSettled([...writing])).catch(() => {});
   }
 
@@ -242,6 +255,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
     get open() { return !closed; },
     get isSparing() { return isSparing(); },
     get problem() { return closed; },
+    get isOffline() { return closed?.kind === 'down' && IS_OFFLINE.test(closed.message); }, // its own website
     get used() { return used; },
     get times() { return times; }, // how long each call took
     get calls() { return callsNow(calls); },
@@ -270,7 +284,7 @@ async function connectionOf(account) {
     store: account, state,
     calls: left?.limit ? left : null,
     categories: categories ? { count: countIn(categories.departments), at: categories.at } : null,
-    ...(state === problem?.kind && { problem: { message: problem.message, at: problem.at, ...(problem.store && { store: problem.store }) } }),
+    ...(state === problem?.kind && { problem: { message: problem.message, at: problem.at, ...(problem.store && { store: problem.store }), ...(IS_OFFLINE.test(problem.message) && { isOffline: true }) } }),
   };
 }
 
@@ -283,6 +297,7 @@ async function checkConnection(account, log) {
   const connection = await connectionOf(account).catch(() => ({ store: account }));
   // Without storage there's no record of it, so what was just found counts
   if (shop.problem) return { ...connection, state: shop.problem.kind, problem: shop.problem };
+  if (isSearchOnly(store) && connection.problem?.isOffline) return { ...connection, calls: shop.calls?.limit ? shop.calls : null }; // the API works, and the store's own shop doesn't
   return { ...connection, state: 'ready', calls: shop.calls?.limit ? shop.calls : null, categories: isSearchOnly(store) ? null : connection.categories || { count: countIn(departments), at: Date.now() }, problem: undefined };
 }
 

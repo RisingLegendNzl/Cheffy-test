@@ -261,7 +261,7 @@ const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 const IS_LIQUOR = /\b(?:beers?|wines?|cider|liquor|spirits)\b/i;
 
 function fromNewZealand(store, raw) {
-  const { name, brand, packageSize: size, barcode, department, unitPrice, multiBuy } = raw || {}, isMailer = raw?.source === 'woolworths-nz-catalogue';
+  const { name, brand, packageSize: size, barcode, department, unitPrice, multiBuy } = raw || {}, isMailer = /catalogue|mailer/i.test(raw?.source || '');
   if (!name || !(Number(raw.price) > 0) || IS_LIQUOR.test(department || '')) return null;
   const said = String(size || '').trim(), [, amount = 1, unit] = /^(\d+)?\s*(kg|g|ml|l)$/i.exec(String(raw.unitMeasure || '').replace(/\s/g, '')) || [];
   const per = unit ? Number(amount) * GRAMS[unit.toLowerCase()] : 0, one = parseSize(said);

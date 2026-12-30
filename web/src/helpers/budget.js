@@ -68,7 +68,7 @@ function staplesIn(results, { lines }) {
 
 /**
  * Why some prices are only what a food usually costs: the store never answered about it. Null when it answered about everything.
- * @param {{ results: object, budget: object|null }} plan - budget.shopProblem: 'used-up', 'refused' or 'down'
+ * @param {{ results: object, budget: object|null }} plan - budget.shopProblem: 'used-up', 'refused', 'offline' or 'down'
  */
 export function noPriceNote({ results, budget }, store) {
   const foods = Object.values(results || {}).filter(({ atHome }) => !atHome), count = foods.filter(({ noAnswer }) => noAnswer).length;
@@ -76,6 +76,7 @@ export function noPriceNote({ results, budget }, store) {
   const are = `${count} of ${foods.length} ${foods.length === 1 ? 'price' : 'prices'} ${count === 1 ? 'is what that food usually costs' : 'are what those foods usually cost'}.`;
   if (budget?.shopProblem === 'used-up') return `Cheffy has no calls to ${store} left this month, so ${are}`;
   if (budget?.shopProblem === 'refused') return `Cheffy isn't connected to ${store} yet, so ${are} You can connect it in Settings, under Store connections.`;
+  if (budget?.shopProblem === 'offline') return `${store}'s online shop is offline right now, so ${are}`;
   return `${store} didn't answer about everything, so ${are}`;
 }
 

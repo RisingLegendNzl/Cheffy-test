@@ -211,6 +211,42 @@ test('new specials are there on Monday, and in Australia on Wednesday', () => {
   assert.ok(untilNewSpecials(wednesday, 'Coles') <= DAY / 12 && untilNewSpecials(wednesday) <= DAY / 12);
 });
 
+// ── When a store's own online shop is offline ──
+// PAK'nSAVE and New World took theirs down on 24 December 2026. The API takes ten to twenty seconds to say so, and every answer costs a call
+const OFFLINE = { problems: [{ input: 'oats', status: 'FAILED', error: 'The PAK\'nSAVE online shop is not available right now. The problem is on the store\'s side, not in this service: please try again later.' }] };
+const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], askAll = (shop) => Promise.allSettled(eight.map((query) => shop.search(query)));
+/** As if it was that long ago. */
+const later = async (hours, run) => { const key = 'cheffy:shop:v1:new-zealand:calls', record = JSON.parse(answer.stored.get(key)); if (record.problem) record.problem.at = Date.now() - hours * 60 * 60 * 1000; answer.stored.set(key, JSON.stringify(record)); return run(); };
+test('a store that\'s offline isn\'t asked again for hours, and then with one call', async () => {
+  says(() => answers([], OFFLINE));
+  const first = openShop('PAK\'nSAVE', { apart: 0 });
+  await first.start(); await askAll(first); await first.leave();
+  assert.deepEqual([first.open, first.isOffline, asked.length <= 3], [false, true, true], `${asked.length} calls`);
+  asked = [];
+  await later(1, async () => { const soon = openShop('PAK\'nSAVE'); await soon.start(); await askAll(soon); assert.deepEqual([soon.isOffline, asked.length], [true, 0]); });
+  await later(4, async () => { const again = openShop('PAK\'nSAVE', { apart: 0 }); await again.start(); await askAll(again); await again.leave(); assert.equal(asked.length, 1); });
+  says(() => answers([raw('Pams Oats')])); asked = [];
+  await later(8, async () => { const back = openShop('PAK\'nSAVE', { apart: 0 }); await back.start(); const found = await askAll(back); assert.ok(back.open && found.every(({ status }) => status === 'fulfilled')); });
+});
+test('Settings says that the connection works and the store is offline, and the next plan tries again', async () => {
+  says((params, url) => (url.endsWith('/sites') ? { data: { sites: [] }, headers: { 'x-ratelimit-requests-limit': '50', 'x-ratelimit-requests-remaining': '20' } } : answers([], OFFLINE)));
+  const plan = openShop('PAK\'nSAVE', { apart: 0 });
+  await plan.start(); await askAll(plan); await plan.leave();
+  const { state, problem, calls } = await checkConnection('New Zealand', quiet);
+  assert.deepEqual([state, problem.isOffline, problem.store, calls.left], ['down', true, 'PAK\'nSAVE', 20]);
+  assert.deepEqual((await connectionOf('New Zealand')).problem.isOffline, true);
+  asked = [];
+  const next = openShop('PAK\'nSAVE', { apart: 0 });
+  await next.start(); await askAll(next);
+  assert.equal(asked.length, 1);
+});
+test('the shopping list says that the store is offline', async () => {
+  openNzKitchen(); answer.axios = async (url, { params }) => { asked.push({ url, params }); return answers([], OFFLINE); };
+  const { results, budget } = await makePlan({ ...NZ_FORM, days: '1' }), { noPriceNote } = await import('../web/src/helpers/budget.js');
+  assert.ok(asked.length <= 3 && budget.shopProblem === 'offline', `${asked.length} calls, ${budget.shopProblem}`);
+  assert.match(noPriceNote({ results, budget }, 'PAK\'nSAVE'), /^PAK'nSAVE's online shop is offline right now, so \d+ of \d+ prices are what those foods usually cost\./);
+});
+
 // ── Settings ──
 test('Settings has one connection for New Zealand, and checking it takes one call', async () => {
   says((params, url) => { assert.ok(url.endsWith('/grocery-nz/sites')); return { data: { sites: [] }, headers: { 'x-ratelimit-requests-limit': '50', 'x-ratelimit-requests-remaining': '49' } }; });
