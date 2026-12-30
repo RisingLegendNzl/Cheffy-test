@@ -40,7 +40,16 @@ module.exports = async function tryPlan(serve, request, response) {
   globalThis.tried = []; globalThis.rejected = [];
   let sent = '';
   const inside = { setHeader() {}, on() {}, write(text) { sent += text; return true; }, end() { this.writableEnded = true; }, status() { return this; }, json() { return this; }, writableEnded: false };
-  await serve({ method: 'POST', body: { formData: { ...NOBODY, ...form }, nutritionalTargets: { calories: +kcal, protein: +protein, fat: +fat, carbs: +carbs }, ...(model && { preferredModel: model }), ...(thinking && { thinking }) } }, inside);
+  const body = { formData: { ...NOBODY, ...form }, nutritionalTargets: { calories: +kcal, protein: +protein, fat: +fat, carbs: +carbs }, ...(model && { preferredModel: model }), ...(thinking && { thinking }) };
+  // ?live=1: the live app makes it, since only that one has the key for New Zealand
+  if (request.query.live) {
+    const answer = await fetch('https://www.cheffy.site/api/plan/generate-full-plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    sent = await answer.text();
+    const done = sent.split('\n\n').map((event) => /^event: plan:complete\ndata: (.*)$/s.exec(event)?.[1]).find(Boolean), plan = done && JSON.parse(done);
+    if (request.query.list) return response.status(200).json({ ms: Date.now() - began, menu: plan?.mealPlan.map(({ meals, totals }) => ({ totals, meals: meals.map(({ type, name, items, subtotal_kcal: kcal }) => ({ type, name, kcal, items: items.map(({ key, amount }) => `${key} ${Math.round(amount)}`) })) })), budget: plan?.budget,
+      foods: Object.values(plan?.results || {}).map(({ originalIngredient: food, source, productName, price, packSize, totalGramsRequired: needed, url, noAnswer, allProducts, currentSelectionURL }) => { const one = allProducts.find((product) => product.url === currentSelectionURL); return { food, source, productName, price, packSize, needed: Math.round(needed), url, noAnswer, sold: one?.sold_at, by_weight: one?.by_weight, was: one?.was, deal: one?.deal, card: one?.card, others: allProducts.length }; }),
+      said: sent.split('\n\n').map((event) => /^event: log_message\ndata: (.*)$/s.exec(event)?.[1]).filter(Boolean).map((text) => JSON.parse(text)).filter(({ level, tag, message }) => /WARN|ERROR|CRIT/.test(level) || /SHOP|MARKET_RUN|SYSTEM|BUDGET/.test(tag)).map(({ tag, message, data }) => `${tag}: ${message.slice(0, 220)}${/Telemetry/.test(message) ? JSON.stringify(data) : ''}`) });
+  } else await serve({ method: 'POST', body }, inside);
   const events = sent.split('\n\n').filter(Boolean).map((event) => { const [, name, data] = /^event: (.*)\ndata: (.*)$/s.exec(event) || []; return { name, data: data && JSON.parse(data) }; });
   const said = events.filter(({ name, data }) => name === 'log_message' && (/WARN|ERROR|CRIT/.test(data.level) || new RegExp(tags || 'BUDGET|MENU|LLM|SHOP|FLAVOUR|SYSTEM').test(data.tag)));
   const missing = events.filter(({ name }) => name === 'ingredient:match_trace').map(({ data }) => data).filter(({ trace }) => trace && !trace.selection).slice(0, 30);
