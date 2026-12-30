@@ -12,13 +12,35 @@ async function probe({ query: { probe: store, ...params } }, response) {
   } catch (error) { response.status(200).json({ ms: Date.now() - began, status: error.response?.status, says: error.response?.data || error.message }); }
 }
 
+// How the New Zealand API takes several questions: ?nz=beef mince|bananas&gap=0&store=paknsave&limit=5&postcode=3204&timeout=60000
+async function askNz({ query: { nz, gap = 0, timeout = 60000, show = 2, ...params } }, response) {
+  const axios = require('axios'), host = 'new-zealand-supermarket-prices-api-woolworths-countdown.p.rapidapi.com', began = Date.now();
+  const keys = ['NZ_STORES_API_KEY', 'RAPIDAPI_KEY', 'OMKAR_WOOLWORTHS_API_KEY', 'OMKAR_COLES_API_KEY', 'COLES_CATALOG_API_KEY'].filter((name) => (process.env[name] || '').trim());
+  const one = async (query, i) => {
+    await new Promise((resolve) => setTimeout(resolve, i * gap));
+    const started = Date.now() - began;
+    for (const name of keys) {
+      try {
+        const { data, headers, status } = await axios.get(`https://${host}/grocery-nz/search`, { params: { store: 'paknsave', limit: 5, ...params, query }, headers: { 'x-rapidapi-key': process.env[name].trim(), 'x-rapidapi-host': host }, timeout: +timeout });
+        return { query, key: name, started, ms: Date.now() - began - started, status, headers, count: data.count, took: data.tookMs, problems: data.problems, notes: data.notes, shop: data.store, products: (data.results || []).slice(0, +show) };
+      } catch (error) {
+        if ([401, 403].includes(error.response?.status)) continue; // another account's key
+        return { query, key: name, started, ms: Date.now() - began - started, status: error.response?.status, headers: error.response?.headers, says: error.response?.data || error.message };
+      }
+    }
+    return { query, says: 'no key works' };
+  };
+  response.status(200).json({ ms: Date.now() - began, answers: await Promise.all(String(nz).split('|').map(one)) });
+}
+
 module.exports = async function tryPlan(serve, request, response) {
+  if (request.query?.nz) return askNz(request, response);
   if (request.query?.probe) return probe(request, response);
-  const { kcal = 3600, protein = 160, fat = 100, carbs = 515, tags = '', all = '', ...form } = request.query || {}, began = Date.now(), upFor = process.uptime();
+  const { kcal = 3600, protein = 160, fat = 100, carbs = 515, tags = '', all = '', model, thinking, ...form } = request.query || {}, began = Date.now(), upFor = process.uptime();
   globalThis.tried = []; globalThis.rejected = [];
   let sent = '';
   const inside = { setHeader() {}, on() {}, write(text) { sent += text; return true; }, end() { this.writableEnded = true; }, status() { return this; }, json() { return this; }, writableEnded: false };
-  await serve({ method: 'POST', body: { formData: { ...NOBODY, ...form }, nutritionalTargets: { calories: +kcal, protein: +protein, fat: +fat, carbs: +carbs } } }, inside);
+  await serve({ method: 'POST', body: { formData: { ...NOBODY, ...form }, nutritionalTargets: { calories: +kcal, protein: +protein, fat: +fat, carbs: +carbs }, ...(model && { preferredModel: model }), ...(thinking && { thinking }) } }, inside);
   const events = sent.split('\n\n').filter(Boolean).map((event) => { const [, name, data] = /^event: (.*)\ndata: (.*)$/s.exec(event) || []; return { name, data: data && JSON.parse(data) }; });
   const said = events.filter(({ name, data }) => name === 'log_message' && (/WARN|ERROR|CRIT/.test(data.level) || new RegExp(tags || 'BUDGET|MENU|LLM|SHOP|FLAVOUR|SYSTEM').test(data.tag)));
   const missing = events.filter(({ name }) => name === 'ingredient:match_trace').map(({ data }) => data).filter(({ trace }) => trace && !trace.selection).slice(0, 30);
