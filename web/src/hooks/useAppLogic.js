@@ -9,7 +9,7 @@ import { withoutActions } from '../helpers/messages';
 import { STANDARD, formFrom, profileOf } from '../helpers/setupForm';
 import { needsOf } from '../helpers/needs';
 import { EMPTY_PREP, PREP_EVENTS, applyPrepEvent } from '../helpers/prepProgress';
-import { knownModel } from '../helpers/aiModels';
+import { accountAi, aiFromAccount, levelOf, savedAi, withLevel, withModel } from '../helpers/aiModels';
 import { withLabelRead, withNewNutrition } from '../helpers/nutrition';
 import { placesOf, putBack, swapMade, swapQuestion, withSwap } from '../helpers/swap';
 import { withPlan } from '../helpers/recentDishes';
@@ -100,10 +100,11 @@ function processSseChunk(value, buffer, decoder) {
     return { events, newBuffer };
 }
 
-const SETTINGS = ['showLogs', 'showMatchTraceLogs', 'showMacroDebugLog', 'showProductMatchTrace', 'selectedModel', 'look', 'measurementUnits'];
+const SETTINGS = ['showLogs', 'showMatchTraceLogs', 'showMacroDebugLog', 'showProductMatchTrace', 'selectedModel', 'aiLevels', 'look', 'measurementUnits'];
 // The log panel used to be on for everyone, chosen or not, and was saved that way. So the choice has a name of its own now.
 const LOGS_KEY = 'cheffy_show_logs', OLD_LOGS_KEY = 'cheffy_show_orchestrator_logs';
-const settingsText = (settings) => JSON.stringify(SETTINGS.map((name) => settings[name] ?? null));
+const AI_KEY = 'cheffy_ai', OLD_AI_KEY = 'cheffy_selected_model';
+const settingsText = (settings) => JSON.stringify(SETTINGS.map((name) => (name === 'aiLevels' && settings[name] ? Object.entries(settings[name]).sort() : settings[name] ?? null)));
 
 /**
  * Custom hook that encapsulates all business logic from App.jsx
@@ -187,10 +188,10 @@ const useAppLogic = ({
     const [selectedMeal, setSelectedMeal] = useState(null);
     // useBatchedMode REMOVED — batched generation is now always enabled.
 
-    // --- AI Model Selection (persisted to localStorage) ---
-    const [selectedModel, setSelectedModel] = useState(
-      () => knownModel(localStorage.getItem('cheffy_selected_model'))
-    );
+    // --- The AI model and how hard it thinks, kept on this device and in the account: see helpers/aiModels.js ---
+    const [ai, setAi] = useState(() => savedAi({ now: localStorage.getItem(AI_KEY), before: localStorage.getItem(OLD_AI_KEY) }));
+    const selectedModel = ai.model, thinking = levelOf(ai);
+    const setSelectedModel = useCallback((model) => setAi((prev) => withModel(prev, model)), []), setThinking = useCallback((level) => setAi((prev) => withLevel(prev, level)), []);
 
     const [toasts, setToasts] = useState([]);
     const [showSuccessModal, setShowSuccessModal] = useState(false);
@@ -369,10 +370,7 @@ const useAppLogic = ({
         return () => window.removeEventListener('pagehide', writeNow);
     }, []);
 
-    // Persist selected AI model
-    useEffect(() => {
-      localStorage.setItem('cheffy_selected_model', selectedModel);
-    }, [selectedModel]);
+    useEffect(() => { localStorage.setItem(AI_KEY, JSON.stringify(ai)); localStorage.removeItem(OLD_AI_KEY); }, [ai]);
 
     /** @param {{ label: string, run: Function }} [action] - A button in the message. That one stays until it's closed, or until
      *  something else is said. No message at all takes it away. */
@@ -491,7 +489,7 @@ const useAppLogic = ({
             showMatchTraceLogs: showMatchTraceLogs, // Legacy
             showMacroDebugLog: showMacroDebugLog,
             showProductMatchTrace: showProductMatchTrace,
-            selectedModel: selectedModel,
+            ...accountAi(ai),
             look: localStorage.getItem('cheffy-look') || 'light', // light or dark, see ThemeContext
             measurementUnits: formData.measurementUnits || 'metric',
         };
@@ -505,7 +503,7 @@ const useAppLogic = ({
         } catch (error) {
             console.error("[SETTINGS] Error saving settings:", error);
         }
-    }, [showOrchestratorLogs, showMatchTraceLogs, showMacroDebugLog, showProductMatchTrace, selectedModel, userId, db, isAuthReady, formData.measurementUnits]);
+    }, [showOrchestratorLogs, showMatchTraceLogs, showMacroDebugLog, showProductMatchTrace, ai, userId, db, isAuthReady, formData.measurementUnits]);
     const saveSettingsRef = useRef(handleSaveSettings);
     saveSettingsRef.current = handleSaveSettings;
 
@@ -535,7 +533,7 @@ const useAppLogic = ({
             setShowMacroDebugLog(data.showMacroDebugLog ?? false);
             setShowProductMatchTrace(data.showProductMatchTrace ?? false);
 
-            if (data.selectedModel) setSelectedModel(knownModel(data.selectedModel));
+            setAi(aiFromAccount(data));
 
             // Load measurement units from settings if available
             if (data.measurementUnits) {
@@ -576,7 +574,7 @@ const useAppLogic = ({
     }, [formData, nutritionalTargets, userId, db, isAuthReady, showToast]);
 
     // --- Auto-Save/Load Effects ---
-    useEffect(() => { if (userId) keepNeeds(formData); }, [userId, formData.diet, formData.allergies, formData.avoid]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { if (userId) keepNeeds(formData); }, [userId, formData.diet, formData.allergies, formData.avoid, formData.country, formData.postcode, formData.store]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if (!userId || userId.startsWith('local_') || !isAuthReady) return;
@@ -804,7 +802,7 @@ const useAppLogic = ({
                     body: JSON.stringify({
                         formData,
                         nutritionalTargets: targets,
-                        preferredModel: selectedModel,
+                        preferredModel: selectedModel, thinking,
                         recent
                     }),
                     signal: signal,
@@ -1034,7 +1032,7 @@ const useAppLogic = ({
                  setTimeout(() => setLoading(false), 2000);
             }
         
-    }, [formData, isLogOpen, mealPlan, about, recalculateTotalCost, selectedModel, showToast, nutritionalTargets, error, pollForCompletedPlan, getResponseErrorDetails]);
+    }, [formData, isLogOpen, mealPlan, about, recalculateTotalCost, selectedModel, thinking, showToast, nutritionalTargets, error, pollForCompletedPlan, getResponseErrorDetails]);
 
     planRef.current = { mealPlan, results, uniqueIngredients, budget, about };
     const { planChanged } = planPersistence;
@@ -1163,7 +1161,7 @@ const useAppLogic = ({
         if (!response.ok || !answer) throw new Error(answer?.message || "That didn't work. Please try again.");
         return answer;
     }, []);
-    const aboutSwaps = useMemo(() => ({ store: formData.store, pantry: formData.pantry, needs, preferredModel: selectedModel }), [formData.store, formData.pantry, needs, selectedModel]);
+    const aboutSwaps = useMemo(() => ({ store: formData.store, postcode: formData.postcode, pantry: formData.pantry, needs, preferredModel: selectedModel, thinking }), [formData.store, formData.postcode, formData.pantry, needs, selectedModel, thinking]);
 
     /** What can take a food's place in some of its meals. at: from placesOf(). wish: a food they'd like instead */
     const loadSwaps = useCallback((key, at, signal, wish) => askSwap('options', swapQuestion(planRef.current, key, at, { ...aboutSwaps, wish }), signal), [askSwap, aboutSwaps]);
@@ -1465,6 +1463,7 @@ const useAppLogic = ({
         prep,
         selectedMeal,
         selectedModel,
+        thinking,
         toasts,
         showSuccessModal,
         planStats,
@@ -1486,6 +1485,7 @@ const useAppLogic = ({
         setShowMacroDebugLog,
         setSelectedMeal,
         setSelectedModel,
+        setThinking,
         setShowSuccessModal,
 
         // Handlers

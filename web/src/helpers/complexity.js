@@ -41,14 +41,14 @@ export function levelsText(form) {
 }
 
 /** How long a recipe takes, the way anyone would say it: "About 35 min", "About 1 hr 15 min". Empty when it isn't known. */
-function timeText(minutes) {
+function timeText(minutes, before = 'About ') {
   if (!(minutes > 0)) return '';
   const near = minutes < 10 ? Math.max(1, Math.round(minutes)) : Math.round(minutes / 5) * 5, hours = Math.floor(near / 60), rest = near % 60;
-  return `About ${[hours > 0 && `${hours} hr`, rest > 0 && `${rest} min`].filter(Boolean).join(' ')}`;
+  return `${before}${[hours > 0 && `${hours} hr`, rest > 0 && `${rest} min`].filter(Boolean).join(' ')}`;
 }
 
-/** What a meal asks of the cook: "About 35 min, intermediate". Empty for a plan from before there were levels. */
-export function effortText({ minutes, level }) {
-  const time = timeText(minutes), name = levelName(level);
-  return time && name ? `${time}, ${name.toLowerCase()}` : time || name;
+/** What a meal asks of the cook: "About 1 hr, 20 min of it hands-on, advanced". Empty for a plan from before there were levels. */
+export function effortText({ minutes, active, level }) {
+  const time = timeText(minutes), busy = time && active > 0 && active < minutes ? `, ${timeText(active, '')} of it hands-on` : '', name = levelName(level);
+  return time && name ? `${time}${busy}, ${name.toLowerCase()}` : `${time}${busy}` || name;
 }

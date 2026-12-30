@@ -13,9 +13,10 @@
 const { askAI } = require('./ask-ai');
 const { menuParts, menuPrompt } = require('./plan-prompts');
 const { dishesSoFar, tidyDish } = require('./dishes');
+const { waitsFor } = require('./thinking');
 
 const SECOND = 1000;
-const MENU_AI = { task: 'menu', timeoutMs: 45 * SECOND, backupAfterMs: 8 * SECOND };
+const FOR_THE_BACKUP = 25 * SECOND; // that it still has when the first model took too long
 const ENOUGH = 0.6; // of the dishes that were asked for
 const MOST_MARKED = 2; // dishes it says they asked for, when Cheffy can't find that in their words
 
@@ -23,11 +24,12 @@ const MOST_MARKED = 2; // dishes it says they asked for, when Cheffy can't find 
  * @param {object} ask
  * @param {object} ask.repeats - From menuSizeFor() in utils/budget.js, and spend: from adviceFor()
  * @param {{ said: string, isEarly: boolean, isMet: function }[]} ask.wishes - From wishesIn() in utils/wishes.js
+ * @param {string} [ask.thinking] - How hard the first model thinks, from utils/thinking.js
  * @param {(dish: object) => void} [ask.onDish] - Hears of every dish that can be used, as soon as it's there
  * @returns {Promise<object[]>} The dishes, like tidyDish() in utils/dishes.js has them, with place: where each was among those of its meal
  */
-async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, spend = { advice: formData.costPriority, isTight: false }, wishes, models, log, onDish }) {
-  const dishes = new Map(), placeOf = {}, isSmall = spend.isTight || spend.advice === 'Extreme Budget';
+async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, spend = { advice: formData.costPriority, isTight: false }, wishes, models, thinking = 'instant', log, onDish }) {
+  const dishes = new Map(), placeOf = {}, waits = waitsFor('menu', thinking), endsAt = Date.now() + waits.timeoutMs + FOR_THE_BACKUP, isSmall = spend.isTight || spend.advice === 'Extreme Budget';
   const add = (raw, types) => {
     const dish = tidyDish(raw, { types, limits, isSmall });
     if (dish.why) return dish;
@@ -45,8 +47,8 @@ async function writeMenu({ days, formData, limits, perMeal, ideas, repeats, spen
     const label = `Ideas for ${types.map((type) => type.toLowerCase()).join(' and ')}`;
     let leader = null, turnedDown = [];
     await askAI({
-      models, label, log, ...MENU_AI,
-      payload: menuPrompt({ types, days, formData, perMeal, spend, ideas, wishes: own.map(({ said }) => said), isElsewhere: own.length === 0 && wishes.length > 0 }),
+      models, thinking, label, log, task: 'menu', ...waits, endsAt,
+      payload: menuPrompt({ types, days, thinking, formData, perMeal, spend, ideas, wishes: own.map(({ said }) => said), isElsewhere: own.length === 0 && wishes.length > 0 }),
       onText: (text, model) => { leader = leader || model; if (model === leader) dishesSoFar(text).forEach((raw) => add(raw, types)); }, // one at a time: every food takes a call to the store
       check: (reply) => {
         const read = (Array.isArray(reply?.dishes) ? reply.dishes : []).map((raw) => ({ raw, dish: add(raw, types) })), good = read.filter(({ dish }) => !dish.why).map(({ dish }) => dish);

@@ -2,7 +2,7 @@
 // Step definitions for the Plan Setup Wizard.
 
 export const WIZARD_STEPS = [
-  { id: 'personal', title: 'About You', subtitle: 'Used to work out how much you should eat.' },
+  { id: 'personal', title: 'About You', subtitle: 'Used to work out where you shop and how much you should eat.' },
   { id: 'goals', title: 'Your Goals', subtitle: 'How active you are, and what you want to change.' },
   { id: 'needs', title: 'Diet & Allergies', subtitle: 'What stays out of your plan. Skip this if you eat everything.' },
   { id: 'preferences', title: 'Preferences', subtitle: 'How you eat, where you shop and how many days to plan.' },

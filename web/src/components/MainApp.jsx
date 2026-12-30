@@ -20,6 +20,7 @@ import ProductMatchLogViewer from './ProductMatchLogViewer';
 import MacroDebugLogViewer from './MacroDebugLogViewer';
 import RecipeModal from './RecipeModal';
 import SwapSheet from './SwapSheet';
+import TimerDock from './TimerDock';
 import EmojiIcon from './EmojiIcon';
 import ProfileTab from './ProfileTab';
 import SavedPlansModal from './SavedPlansModal';
@@ -156,6 +157,8 @@ const MainApp = ({
     // AI Model
     selectedModel,
     setSelectedModel,
+    thinking,
+    setThinking,
     
     // Toasts
     toasts,
@@ -412,6 +415,7 @@ const handleEditProfileClean = useCallback(() => {
                                 formData={formData}
                                 nutritionalTargets={nutritionalTargets}
                                 prep={prep}
+                                thinking={thinking}
                             />
                         ) : hasInvalidMeals ? (
                             <PlanCalculationErrorPanel />
@@ -502,6 +506,9 @@ const handleEditProfileClean = useCallback(() => {
 
                 selectedModel={selectedModel}
                 onModelChange={setSelectedModel}
+                thinking={thinking}
+                onThinkingChange={setThinking}
+                country={formData.country}
                 measurementUnits={formData.measurementUnits || 'metric'}
                 onMeasurementUnitsChange={(units) => {
                     handleChange({ target: { name: 'measurementUnits', value: units } });
@@ -561,6 +568,8 @@ const handleEditProfileClean = useCallback(() => {
                     {showMacroDebugLog && <MacroDebugLogViewer macroDebug={macroDebug} onDownload={handleDownloadMacroDebugLogs} />}
                 </div>
             )}
+
+            <TimerDock mealPlan={mealPlan} onOpenMeal={setSelectedMeal} />
 
             {selectedMeal && (
                 <RecipeModal 

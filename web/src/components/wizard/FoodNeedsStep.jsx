@@ -3,6 +3,7 @@
 import React from 'react';
 import { Field, Select } from '../../prep/form';
 import { ALLERGIES, DIETS } from '../../helpers/needs';
+import { hasLabels } from '../../helpers/countries';
 
 const FoodNeedsStep = ({ formData, onChange }) => {
   const chosen = formData.allergies || [];
@@ -19,7 +20,7 @@ const FoodNeedsStep = ({ formData, onChange }) => {
           ))}
         </div>
         <p className="ps-field-hint" id="needs-allergies-note">{chosen.length > 0
-          ? 'Cheffy keeps these out, also when you ask for a dish that has them. It checks each label it can read, but products change, so always read the pack too.'
+          ? `Cheffy keeps these out, also when you ask for a dish that has them. ${hasLabels(formData.store) ? 'It checks each label it can read, but products change, so always read the pack too.' : "It can't read labels in New Zealand and goes by what a food usually has in it, so always read the pack."}`
           : 'Tap all that apply.'}</p>
       </div>
 

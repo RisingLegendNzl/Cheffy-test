@@ -1,4 +1,5 @@
 // web/src/utils/mealPlanExporter.js
+import { notesOf } from '../helpers/chefNotes.js';
 import { addUp, describeAmount } from '../helpers/nutrition.js';
 import { describeItem, describeWater } from '../helpers/amounts.js';
 
@@ -129,6 +130,13 @@ export const formatMealPlanAsText = (mealPlan, results) => {
                 instructions.forEach((step, index) => {
                     lines.push(`  ${index + 1}. ${step}`);
                 });
+                lines.push('');
+            }
+
+            const notes = notesOf(meal);
+            if (notes.length > 0) {
+                lines.push("Chef's notes:");
+                notes.forEach(({ label, text }) => lines.push(`  • ${label}: ${text}`));
                 lines.push('');
             }
 

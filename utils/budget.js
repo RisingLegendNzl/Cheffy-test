@@ -7,6 +7,8 @@
 
 'use strict';
 
+const { countryOf } = require('./countries');
+
 const WEEK = 7;
 const HEADROOM = 0.15; // of the low end. Only for calories and macros that can't be reached without it.
 
@@ -38,11 +40,11 @@ const ROOMY = 1.8, TIGHT = 1.3; // times that: from there on High is what it say
  * How far the money goes. For someone who eats 3,600 kcal a day, High is as tight for three days as Low is for others in a week. The AI that
  * hears "High" comes up with salmon and berries then, and there's no menu for the money.
  * @param {string} choice - The budget
- * @param {{ days: number, calories: number }} plan - calories: a day's
+ * @param {{ days: number, calories: number, store?: string }} plan - calories: a day's. store: the same dollars buy less in New Zealand
  * @returns {{ advice: string, isTight: boolean }} advice: the budget whose way of shopping suits it, one below theirs at most
  */
-function adviceFor(choice, { days = WEEK, calories }) {
-  const { choice: known, to } = budgetFor(choice, days), room = to / (WHOLE_PACKS + A_THOUSAND_KCAL * days * (calories || 2000) / 1000), isTight = room < TIGHT, at = CHOICES.indexOf(known);
+function adviceFor(choice, { days = WEEK, calories, store }) {
+  const { choice: known, to } = budgetFor(choice, days), room = to / (WHOLE_PACKS + A_THOUSAND_KCAL * days * (calories || 2000) / 1000) / countryOf(store).costs, isTight = room < TIGHT, at = CHOICES.indexOf(known);
   return { advice: CHOICES[Math.max(0, at - (isTight || (at === 2 && room < ROOMY) ? 1 : 0))], isTight };
 }
 

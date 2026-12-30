@@ -11,6 +11,7 @@
 'use strict';
 
 const { isFlesh } = require('./food-needs');
+const { isCourses } = require('./chef');
 
 const any = (text) => new RegExp(`(?<![a-z])(?:${text.replace(/\s*\n\s*/g, '')})(?![a-z])`, 'i');
 
@@ -65,6 +66,7 @@ const FRUIT_ASIDE = any('(?:with|and|plus) (?:an? |some |fresh |sliced )*(?:side
  */
 function clashIn(dish) {
   const { name, foods } = dish, find = (test) => foods.find(test);
+  if (isCourses(name)) return null; // the berries are in the dessert, and the garlic isn't
   if (SMOOTHIE.test(name)) { const odd = find((food) => !suitsSmoothie(food)); if (odd) return `${odd} in a smoothie`; }
   if (isBowl(dish) || PANCAKES.test(name)) {
     const isBatter = PANCAKES.test(name), odd = find((food) => isHardCheese(food) || (isSavouryFood(food) && !/\brice\b/i.test(food)) || (VEG.test(food) && !IN_BAKING.test(food)) || (!isBatter && (OIL.test(food) && !NUT_BUTTER.test(food))) || (!isBatter && EGGS.test(food)));

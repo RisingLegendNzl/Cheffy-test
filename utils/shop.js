@@ -1,7 +1,7 @@
 /**
  * utils/shop.js
  * ==============
- * A visit to Coles or Woolworths through utils/shop-api.js, with a memory: a food that was found this week, or a label that
+ * A visit to a supermarket through utils/shop-api.js, with a memory: a food that was found this week, or a label that
  * was read this season, doesn't take another call. Kept in Redis, all under cheffy:shop:
  *   categories   two weeks
  *   searches     until the shop's next specials, prices and deals included. The app shows which day they're from.
@@ -13,12 +13,15 @@
  *
  * When the API can't be used (no subscription, no calls left, no answer), the visit is over: `open` turns false, and
  * utils/find-product.js goes on with the searches Cheffy had before.
+ *
+ * In New Zealand there's only a search. No labels means no calls to keep for them, and there's no older search to go on with.
  */
 
 'use strict';
 
 const { createClient } = require('@vercel/kv');
-const { hasApi, categoriesOf, searchShop, openCategory, labelOf, ShopError, APART_MS } = require('./shop-api');
+const { hasApi, isSearchOnly, isLocal, accountOf, ACCOUNTS, knock, categoriesOf, searchShop, openCategory, labelOf, ShopError, APART_MS } = require('./shop-api');
+const { countryOf } = require('./countries');
 const { withUnitsRight } = require('./nutrition-label');
 const { inTurns } = require('./in-turns');
 const { within } = require('./within');
@@ -28,9 +31,9 @@ const hasStorage = () => Boolean(process.env.UPSTASH_REDIS_REST_URL && process.e
 
 const MINUTE = 60 * 1000, DAY = 24 * 60 * MINUTE;
 const KEEP = { categories: 14 * DAY, nothing: DAY, label: 90 * DAY, noLabel: 30 * DAY, calls: 400 * DAY };
-/** How long a price is right. Both shops have new specials every Wednesday morning: at 7 or 8 in Sydney it's Tuesday 21:00 UTC. */
-function untilNewSpecials(now) {
-  const WEEK = 7 * DAY, change = Date.UTC(2026, 11, 22, 21); // a Tuesday
+/** How long a price is right: until the stores in that country have new specials, every week. */
+function untilNewSpecials(now, store) {
+  const WEEK = 7 * DAY, { newSpecials: change } = countryOf(store);
   return WEEK - ((((now - change) % WEEK) + WEEK) % WEEK);
 }
 const DOWN_AFTER = 4;            // failures in a row
@@ -44,7 +47,7 @@ const CALLS_AT_ONCE = 12;        // enough to go on at the pace the API allows w
 const AFTER_SEARCHES = 10;       // added to the day for labels: what isn't found yet needs one too, so searches go first
 const READS_AT_ONCE = 8;         // reads that start together come back together, and a week's worth takes longer than STORAGE_MS
 
-const keyFor = (store, name) => `cheffy:shop:v1:${store.toLowerCase()}:${name}`;
+const keyFor = (store, name) => `cheffy:shop:v1:${(name === 'calls' ? accountOf(store) : store).toLowerCase().replace(/[^a-z0-9]+/g, '-')}:${name}`;
 const parsed = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 
 /** What's left, by the time that's worth knowing: after the month is over there are calls again. */
@@ -59,12 +62,14 @@ function callsNow(record) {
  * for the first day of the plan before the others (day, 0 when it doesn't matter).
  *
  * @param {string} store
- * @param {{ log?: function, isOver?: () => boolean, waits?: number[], apart?: number }} [options] - isOver: true once there's no time left
- *   for new calls. waits: how long back() waits before each try, in ms. apart: how long after a call the next one may start, in ms.
+ * @param {{ log?: function, isOver?: () => boolean, waits?: number[], apart?: number, postcode?: string }} [options] - isOver: true once there's
+ *   no time left for new calls. waits: how long back() waits before each try, in ms. apart: how long after a call the next one may start, in
+ *   ms. postcode: for a store with other prices in every place
  * @returns {object|null} Null for a shop without such an API
  */
-function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_MS, apart = APART_MS } = {}) {
+function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_MS, apart = APART_MS, postcode: said = '' } = {}) {
   if (!hasApi(store)) return null;
+  const hasLabels = !isSearchOnly(store), postcode = isLocal(store) && /^\d{4}$/.test(String(said || '').trim()) ? String(said).trim() : '';
   let closed = null, failures = 0, used = 0, calls = null, storageFails = 0, returning = null;
   const times = [], writing = new Set(), asked = new Map(), readInTurn = inTurns(READS_AT_ONCE);
   const callInTurn = inTurns(CALLS_AT_ONCE, () => (closed ? 0 : apart)); // nobody lines up for a shop that's closed
@@ -96,7 +101,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   // ── Calls ──
   function close(kind, message) {
     if (closed) return;
-    closed = { kind, message, at: Date.now() };
+    closed = { kind, message, at: Date.now(), ...(accountOf(store) !== store && { store }) }; // the others in that account may be fine
     log(`${store}'s API can't be used: ${message}`, 'WARN', 'SHOP');
   }
   const count = (quota) => { if (quota) calls = { limit: quota.limit ?? calls?.limit ?? null, left: quota.left, resetAt: quota.resetAt ?? calls?.resetAt ?? null, at: Date.now() }; };
@@ -123,7 +128,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
     }
   }, day);
   /**
-   * For a shop that stopped answering: waits a little and then asks for its categories, to see if it's back. That takes one
+   * For a shop that stopped answering: waits a little and then asks for something small, to see if it's back. That takes one
    * call, and the visit goes on if there's an answer. Everyone who asks gets the same one, so it's only waited for once.
    * @returns {Promise<boolean>} True when the shop can be asked
    */
@@ -138,7 +143,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
         const began = Date.now();
         used += 1;
         try {
-          count((await categoriesOf(store)).quota);
+          count((await knock(store)).quota);
           closed = null; failures = 0;
           log(`${store}'s API answers again`, 'INFO', 'SHOP');
           return true;
@@ -157,7 +162,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
     return asked.get(name);
   }
 
-  const isSparing = () => { const now = callsNow(calls); return Boolean(now?.limit) && now.left < SPARING * now.limit; };
+  const isSparing = () => { if (!hasLabels) return false; const now = callsNow(calls); return Boolean(now?.limit) && now.left < SPARING * now.limit; };
   /** isNeeded: the older search hasn't got it */
   const orSpare = (isNeeded) => { if (isSparing() && !isNeeded) throw new ShopError('spared', 'there are few calls left, and those are for the labels'); };
 
@@ -167,6 +172,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
 
   /** The shop's categories, or null. They're the first thing asked for, so they also show whether the API works. */
   const categories = ({ fresh = false, ahead = null } = {}) => once('categories', async () => {
+    if (isSearchOnly(store)) return null;
     const saved = fresh ? null : await (ahead || recall('categories'));
     if (saved?.departments?.length) return saved.departments;
     try {
@@ -180,13 +186,13 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   });
 
   const search = (query, department = null, day = 0, isNeeded = false) => {
-    const name = `search2:${department?.id || 'all'}:${wordsIn(query)}`; // 2: from before that, there are no deals in it
+    const name = `search2:${department?.id || 'all'}${postcode && `@${postcode}`}:${wordsIn(query)}`; // 2: from before that, there are no deals in it
     return once(name, async () => {
       const saved = await recall(name, day);
       if (saved) return dated(saved.products, saved.at);
       orSpare(isNeeded);
-      const { products } = await ask(() => searchShop(store, query, department?.id), day), at = Date.now();
-      keep(name, { at, products }, Math.min(untilNewSpecials(at), products.length > 0 ? Infinity : KEEP.nothing));
+      const { products } = await ask(() => searchShop(store, query, department?.id, { postcode }), day), at = Date.now();
+      keep(name, { at, products }, Math.min(untilNewSpecials(at, store), products.length > 0 ? Infinity : KEEP.nothing));
       return dated(products, at);
     });
   };
@@ -199,25 +205,28 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
       if (saved) return { products: dated(saved.products, saved.at), pages: saved.pages };
       orSpare(isNeeded);
       const { products, pages } = await ask(() => openCategory(store, id, page), day), at = Date.now();
-      keep(name, { at, products, pages }, Math.min(untilNewSpecials(at), products.length > 0 ? Infinity : KEEP.nothing));
+      keep(name, { at, products, pages }, Math.min(untilNewSpecials(at, store), products.length > 0 ? Infinity : KEEP.nothing));
       return { products: dated(products, at), pages };
     });
   };
 
   /** A product's label, or null when it has none. */
-  const label = ({ id, size }, day = 0) => once(`label:${id}`, async () => {
+  const label = ({ id, size }, day = 0) => (!hasLabels ? Promise.resolve(null) : once(`label:${id}`, async () => {
     const saved = await recall(`label:${id}`, day + AFTER_SEARCHES);
     if (saved) return withUnitsRight(saved.label); // it may be from before that was looked at
     const found = await ask(() => labelOf(store, id, size), day + AFTER_SEARCHES).catch((error) => { if (error.kind === 'missing') return { label: null }; throw error; });
     keep(`label:${id}`, { at: Date.now(), label: found.label }, found.label ? KEEP.label : KEEP.noLabel);
     return found.label;
-  });
+  }));
+
+  /** For Settings: one call to see if a shop without categories answers. */
+  const greet = () => ask(() => knock(store)).catch((error) => close('down', error.message));
 
   /** Before anything else: is there any point? */
   const start = () => once('start', async () => {
-    const ahead = recall('categories'), record = await recall('calls'); // at the same time
+    const ahead = isSearchOnly(store) ? null : recall('categories'), record = await recall('calls'); // at the same time
     calls = record && callsNow(record) ? { ...callsNow(record), at: record.at } : null;
-    if (record?.problem?.kind === 'down' && Date.now() - record.problem.at < TRY_AGAIN_MS) close('down', record.problem.message);
+    if (record?.problem?.kind === 'down' && (record.problem.store || store) === store && Date.now() - record.problem.at < TRY_AGAIN_MS) close('down', record.problem.message);
     else if (calls?.left === 0) close('used-up', "this month's calls are used up");
     return closed ? null : categories({ ahead });
   });
@@ -229,7 +238,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   }
 
   return {
-    store, start, categories, search, shelf, label, back, leave,
+    store, hasLabels, start, categories, search, shelf, label, back, greet, leave,
     get open() { return !closed; },
     get isSparing() { return isSparing(); },
     get problem() { return closed; },
@@ -246,33 +255,35 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
 const countIn = (nodes) => (nodes || []).reduce((sum, node) => sum + 1 + countIn(node.nodes), 0);
 
 /**
- * How a shop's connection is doing. state: 'ready', 'refused', 'used-up', 'down', or 'unknown' when it was never tried.
+ * How an account's connection is doing. state: 'ready', 'refused', 'used-up', 'down', or 'unknown' when it was never tried.
+ * @param {string} account - 'Coles', 'Woolworths' or 'New Zealand', which has three stores
  */
-async function connectionOf(store) {
-  if (!hasApi(store)) return { store, state: 'none' };
-  if (!hasStorage()) return { store, state: 'unknown' };
+async function connectionOf(account) {
+  const store = ACCOUNTS[account];
+  if (!store) return { store: account, state: 'none' };
+  if (!hasStorage()) return { store: account, state: 'unknown' };
   const [calls, categories] = (await Promise.all(['calls', 'categories'].map((name) => kv.get(keyFor(store, name))))).map(parsed);
   const problem = calls?.problem || null, left = callsNow(calls);
   const stillUsedUp = problem?.kind === 'used-up' && left?.left === 0;
-  const state = problem && (problem.kind !== 'used-up' || stillUsedUp) ? problem.kind : categories ? 'ready' : 'unknown';
+  const state = problem && (problem.kind !== 'used-up' || stillUsedUp) ? problem.kind : categories || (calls && isSearchOnly(store)) ? 'ready' : 'unknown';
   return {
-    store, state,
+    store: account, state,
     calls: left?.limit ? left : null,
     categories: categories ? { count: countIn(categories.departments), at: categories.at } : null,
-    ...(state === problem?.kind && { problem: { message: problem.message, at: problem.at } }),
+    ...(state === problem?.kind && { problem: { message: problem.message, at: problem.at, ...(problem.store && { store: problem.store }) } }),
   };
 }
 
-/** Tries a shop's connection, with one call: its categories, which the next plan needs anyway. */
-async function checkConnection(store, log) {
-  const shop = openShop(store, { log });
-  if (!shop) return { store, state: 'none' };
-  const departments = await shop.categories({ fresh: true }).catch(() => null);
+/** Tries an account's connection, with one call: the shop's categories, which the next plan needs anyway. */
+async function checkConnection(account, log) {
+  const store = ACCOUNTS[account], shop = store && openShop(store, { log });
+  if (!shop) return { store: account, state: 'none' };
+  const departments = await (isSearchOnly(store) ? shop.greet() : shop.categories({ fresh: true }).catch(() => null));
   await shop.leave();
-  const connection = await connectionOf(store).catch(() => ({ store }));
+  const connection = await connectionOf(account).catch(() => ({ store: account }));
   // Without storage there's no record of it, so what was just found counts
   if (shop.problem) return { ...connection, state: shop.problem.kind, problem: shop.problem };
-  return { ...connection, state: 'ready', calls: shop.calls?.limit ? shop.calls : null, categories: connection.categories || { count: countIn(departments), at: Date.now() }, problem: undefined };
+  return { ...connection, state: 'ready', calls: shop.calls?.limit ? shop.calls : null, categories: isSearchOnly(store) ? null : connection.categories || { count: countIn(departments), at: Date.now() }, problem: undefined };
 }
 
 module.exports = { openShop, connectionOf, checkConnection, untilNewSpecials };

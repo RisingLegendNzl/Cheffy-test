@@ -25,6 +25,14 @@ test('water with an amount is fine, and so is water that is not in the dish', ()
     ['Rinse the rice under cold water.'], ['Wash the spinach in cold water.'], ['Wash your hands with soap and water.'], ['Drain the tuna in springwater.'], ['Drain off the water.'], ['Slice the watermelon.'], ['Mix the oats with 120ml each of milk and water.'], ['Cool the eggs in iced water.'], ['Fry the egg.'],
   ]) assert.deepEqual(waterProblems(steps, []), [], steps.join(' '));
 });
+test('an amount counts wherever it is in the sentence', () => { // two good recipes that were written again on 27 December 2026
+  const RICE = 'Wash the fresh ginger. Rinse 165g dry rice, then simmer it in 330ml water in a covered pan over low heat for 12–15 minutes, until tender and the water is absorbed.';
+  assert.deepEqual(waterProblems([RICE], items('rice')), []);
+  assert.equal(waterIn({ water: 330, instructions: [RICE] }), 330);
+  assert.deepEqual(waterProblems(['Wash the spinach, carrots and potatoes in cold water.', 'Boil 1L water.'], []), []);
+  assert.deepEqual(waterProblems(['Simmer the rice in 300ml water until it\'s soft and the water has evaporated.'], items('rice')), []);
+  assert.equal(waterProblems(['Rinse the rice, then simmer it in water until tender.'], items('rice')).length, 1);
+});
 test('rice and pasta cannot be cooked in nothing', () => {
   assert.equal(waterProblems(['Cook the rice for 12 minutes.'], items('jasmine rice')).length, 1);
   assert.equal(waterProblems(['Cook the pasta according to the packet instructions.'], items('penne pasta')).length, 1);
@@ -84,6 +92,12 @@ test('washing raw meat is found and put right', () => {
     assert.deepEqual(withoutWashedMeat([step]), [wanted]);
     assert.ok(!washedMeat([wanted]), wanted);
   }
+});
+test('to mince garlic isn\'t mince', () => {
+  const steps = ['While the pasta cooks, wash the spinach if its package says it needs washing, and mince the garlic.', 'Wash the parsley and mince 6g garlic.', 'Rinse the ginger, then mince it finely.'];
+  assert.equal(washedMeat(steps), false);
+  assert.deepEqual(withoutWashedMeat(steps), steps);
+  assert.ok(washedMeat(['Rinse the beef mince.']) && washedMeat(['Wash the spinach and mince.']));
 });
 test('washing anything else is left alone', () => {
   for (const step of ['Wash the spinach and pat the chicken dry.', 'Wash your hands after handling the raw chicken.', 'Wash the carrots, then slice the chicken.', "Don't wash the chicken: pat it dry.", 'Never rinse raw chicken.', 'Wash the knife and board after cutting the chicken.',

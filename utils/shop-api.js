@@ -5,9 +5,12 @@
  * product's nutrition label. Both shops come out in the same shape.
  *   https://rapidapi.com/OmkarCloud/api/best-coles-scraper-free-1000-calls
  *   https://rapidapi.com/OmkarCloud/api/best-woolworths-scraper-free-1000-calls
+ * PAK'nSAVE, New World and Woolworths in New Zealand are all in another API. That one has a search and nothing else: no categories, and no
+ * labels, so their foods go by Cheffy's own food table.
+ *   https://rapidapi.com/highbrowfame/api/new-zealand-supermarket-prices-api-woolworths-countdown
  *
- * Every call counts towards the month: 1,000 on the free plan. utils/shop.js remembers the answers, so the rest of Cheffy
- * goes through there.
+ * Every call counts towards the month: 1,000 on the free plan, and 50 in New Zealand. utils/shop.js remembers the answers, so the rest of
+ * Cheffy goes through there.
  */
 
 'use strict';
@@ -15,6 +18,7 @@
 const axios = require('axios');
 const { parseSize } = require('./product-checker');
 const { readColesLabel, readWoolworthsLabel } = require('./nutrition-label');
+const { searchThere, nameHere } = require('./nz-words');
 
 const TIMEOUT_MS = 15000;
 // Most answers are there in 1 to 2 seconds, and some take nearly 4. But about one call in four hangs for ten seconds or more,
@@ -40,6 +44,12 @@ class ShopError extends Error {
 // CALLS
 // ============================================================================
 
+// One account for three stores, so they share the month's calls. An answer takes 3 to 4 seconds, and asking twice costs two of not so many calls.
+const NEW_ZEALAND = {
+  account: 'New Zealand', isSearchOnly: true, timeout: 20000, asks: 1,
+  host: 'new-zealand-supermarket-prices-api-woolworths-countdown.p.rapidapi.com',
+  keys: ['NZ_STORES_API_KEY', 'RAPIDAPI_KEY', 'OMKAR_WOOLWORTHS_API_KEY', 'OMKAR_COLES_API_KEY', 'WOOLWORTHS_CATALOG_API_KEY', 'COLES_CATALOG_API_KEY'],
+};
 const SHOPS = {
   Coles: {
     host: 'best-coles-scraper-free-1000-calls.p.rapidapi.com',
@@ -49,8 +59,19 @@ const SHOPS = {
     host: 'best-woolworths-scraper-free-1000-calls.p.rapidapi.com',
     keys: ['OMKAR_WOOLWORTHS_API_KEY', 'WOOLWORTHS_CATALOG_API_KEY', 'RAPIDAPI_KEY', 'COLES_CATALOG_API_KEY'],
   },
+  // site: what the API calls it. isLocal: each of its stores has its own prices, and the API finds one by postcode
+  'PAK\'nSAVE': { ...NEW_ZEALAND, site: 'paknsave', home: 'https://www.paknsave.co.nz/', isLocal: true },
+  'New World': { ...NEW_ZEALAND, site: 'new-world', home: 'https://www.newworld.co.nz/', isLocal: true },
+  'Woolworths NZ': { ...NEW_ZEALAND, site: 'woolworths-nz', home: 'https://www.woolworths.co.nz/' },
 };
 const hasApi = (store) => Object.hasOwn(SHOPS, store);
+/** A store that only has a search: nothing to browse, no labels, and no older API to go on with. */
+const isSearchOnly = (store) => Boolean(SHOPS[store]?.isSearchOnly);
+const isLocal = (store) => Boolean(SHOPS[store]?.isLocal);
+/** Whose calls a store takes: its own, or those of all stores in the same API. */
+const accountOf = (store) => SHOPS[store]?.account || store;
+/** Each account with a store that shows how it's doing. */
+const ACCOUNTS = Object.fromEntries(Object.keys(SHOPS).reverse().map((store) => [accountOf(store), store]));
 
 // An account on RapidAPI has one key for everything it's subscribed to, so a key that Cheffy already had may do. The
 // shop's own goes first, then the others. An account without a subscription is turned away, which costs nothing.
@@ -60,8 +81,8 @@ const accepted = {}; // which of a shop's keys works
 const nextTurn = {};
 /** Waits until there's room for another call this second. */
 async function takeTurn(store) {
-  const now = Date.now(), turn = Math.max(now, nextTurn[store] || 0);
-  nextTurn[store] = turn + APART_MS;
+  const account = accountOf(store), now = Date.now(), turn = Math.max(now, nextTurn[account] || 0);
+  nextTurn[account] = turn + APART_MS;
   if (turn > now) await wait(turn - now);
 }
 
@@ -83,13 +104,14 @@ function errorFrom(error) {
 
 /** Asks, and asks again when there's no answer after LATE_MS, up to MOST_ASKS times. The first answer counts. */
 function keepAsking(store, ask) {
+  const { timeout = TIMEOUT_MS, asks: most = MOST_ASKS } = SHOPS[store];
   return new Promise((resolve, reject) => {
-    const stop = new AbortController(), until = Date.now() + TIMEOUT_MS;
+    const stop = new AbortController(), until = Date.now() + timeout;
     let asks = 0, going = 0, timer = null;
     const over = (settle, value) => { clearTimeout(timer); stop.abort(); settle(value); };
     const go = () => {
       asks += 1; going += 1;
-      if (asks < MOST_ASKS) timer = setTimeout(async () => { await takeTurn(store); if (!stop.signal.aborted) go(); }, LATE_MS);
+      if (asks < most) timer = setTimeout(async () => { await takeTurn(store); if (!stop.signal.aborted) go(); }, LATE_MS);
       ask(Math.max(1, until - Date.now()), stop.signal)
         .then((answer) => over(resolve, answer), (error) => { going -= 1; if (going === 0) over(reject, error); });
     };
@@ -99,14 +121,14 @@ function keepAsking(store, ask) {
 
 /** One call. When it's refused or fails, it's only made again with another key, or if there were too many in one second. */
 async function call(store, path, params = {}) {
-  const { host } = SHOPS[store], keys = keysFor(store);
+  const { host } = SHOPS[store], keys = keysFor(store), account = accountOf(store);
   if (keys.length === 0) throw new ShopError('refused', 'There is no RapidAPI key.');
-  let at = Math.min(accepted[store] || 0, keys.length - 1), first = null;
+  let at = Math.min(accepted[account] || 0, keys.length - 1), first = null;
   for (let busy = 0; ;) {
     await takeTurn(store);
     try {
       const { data, headers } = await keepAsking(store, (timeout, signal) => axios.get(`https://${host}${path}`, { params, timeout, signal, headers: { 'x-rapidapi-host': host, 'x-rapidapi-key': keys[at] } }));
-      accepted[store] = at;
+      accepted[account] = at;
       return { data: data || {}, quota: quotaFrom(headers) };
     } catch (error) {
       const why = errorFrom(error);
@@ -209,18 +231,55 @@ function fromWoolworths(raw) {
   };
 }
 
+// What an egg weighs at least, with its shell: the grades of the Egg Producers Federation of New Zealand
+const EGGS = { 5: 44, 6: 53, 7: 62, 8: 68 }, MIXED_EGGS = 48.5;
+/** What a carton of eggs weighs. The pack only says "Size 7" and how many there are. 0 for anything else. */
+function eggsWeigh(name, size) {
+  if (!/\beggs?\b/i.test(name) || /\b(?:noodles?|whites?|mayo\w*|chocolate|custard|pasta)\b/i.test(name)) return 0;
+  const text = `${size} ${name.replace(/\bsize\s*\d\b/i, ' ')}`, count = /\bdozen\b/i.test(text) ? 12 : Number(/\b(\d+)\s*(?:pack|pk|eggs?)\b/i.exec(text)?.[1] || 0);
+  return count * (EGGS[/\bsize\s*(\d)\b/i.exec(name)?.[1]] || MIXED_EGGS);
+}
+
+const NZ_SITES = /^https:\/\/(?:[\w-]+\.)*(?:paknsave|newworld|woolworths|countdown)\.co\.nz\//;
+const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const IS_LIQUOR = /\b(?:beers?|wines?|cider|liquor|spirits)\b/i;
+
+function fromNewZealand(store, raw) {
+  const { name, brand, packageSize: size, barcode, department, unitPrice, multiBuy } = raw || {}, isMailer = raw?.source === 'woolworths-nz-catalogue';
+  if (!name || !(Number(raw.price) > 0) || IS_LIQUOR.test(department || '')) return null;
+  const said = String(size || '').trim(), [, amount = 1, unit] = /^(\d+)?\s*(kg|g|ml|l)$/i.exec(String(raw.unitMeasure || '').replace(/\s/g, '')) || [];
+  const per = unit ? Number(amount) * GRAMS[unit.toLowerCase()] : 0, one = parseSize(said);
+  const byWeight = /^(?:per\s*)?kg$/i.test(said) || (raw.soldByWeight === true && (!one || one.value === 1000)); // then the price is for a kilo
+  // Some prices are only for members. When there's another one, that's everybody's
+  const isForMembers = raw.isClubPrice === true, usual = Number(raw.wasPrice) || 0, price = isForMembers && usual > 0 ? usual : Number(raw.price);
+  const link = NZ_SITES.test(raw.url || '') ? raw.url : SHOPS[store].home, isOwn = link === raw.url && !isMailer;
+  return {
+    id: productIdIn(store, link), name: withoutSize(fullName(brand, name), said), brand, size: byWeight ? 'per 100g' : said, barcode,
+    price: byWeight && per && unitPrice > 0 && !isForMembers ? unitPrice / per * 1000 : price,
+    grams: byWeight || one ? 0 : eggsWeigh(name, said) || (per && unitPrice > 0 ? price / unitPrice * per : 0),
+    url: isOwn ? link : `${link}#${slug(raw.catalogueItemId || `${name} ${said}`)}`, // everything in the mailer has the same link
+    departments: [department],
+    sold: raw.isAvailable !== false && raw.isInStock !== false,
+    was: isForMembers ? null : raw.wasPrice,
+    deal: byWeight || isForMembers ? null : dealOf({ buy: raw.multiBuyQuantity ?? multiBuy?.quantity, total: raw.multiBuyPrice ?? multiBuy?.price, price }),
+    soldAt: isMailer ? 'the weekly mailer' : raw.storeName, card: isForMembers && !(usual > 0),
+  };
+}
+
 /**
  * A product the way utils/find-product.js checks them, or null for what has no price or isn't food.
  * pack_grams: what a pack weighs when its size doesn't say ("8 pack"). behind: 1 when the shop is out of it.
- * was: the price before, when it's on special. deal: see dealOf().
+ * was: the price before, when it's on special. deal: see dealOf(). In New Zealand also known_as: what it would be called in Australia, if
+ * that's something else, sold_at: whose price it is, and card: true when it takes a membership card.
  */
 function toProduct(store, raw) {
-  const product = (store === 'Coles' ? fromColes : fromWoolworths)(raw);
+  const product = isSearchOnly(store) ? fromNewZealand(store, raw) : (store === 'Coles' ? fromColes : fromWoolworths)(raw);
   if (!product) return null;
-  const { id, name, brand, size, price, grams, url, barcode, departments, sold, was, deal } = product, said = String(size || '').trim();
+  const { id, name, brand, size, price, grams, url, barcode, departments, sold, was, deal, soldAt, card } = product, said = String(size || '').trim();
+  const shown = String(name).replace(/\s+/g, ' ').trim(), here = isSearchOnly(store) ? nameHere(shown) : shown;
   return {
-    id: Number(id),
-    product_name: String(name).replace(/\s+/g, ' ').trim(),
+    id: id === null ? null : Number(id),
+    product_name: shown,
     product_brand: brand || '',
     product_size: !said || /^(?:1\s*)?(?:each|ea)$/i.test(said) ? 'each' : said,
     current_price: Math.round(price * 100) / 100,
@@ -231,16 +290,33 @@ function toProduct(store, raw) {
     ...(!sold && { behind: 1 }),
     ...(was > price && { was: Math.round(was * 100) / 100 }),
     ...(deal && { deal }),
+    ...(here !== shown && { known_as: here }),
+    ...(soldAt && { sold_at: String(soldAt) }),
+    ...(card && { card }),
   };
 }
 
 const productsIn = (store, data, quota) => listIn(data, 'products', quota).map((raw) => toProduct(store, raw)).filter(Boolean);
 
-/** The first page of a search. Only Woolworths can search inside a department. */
-async function searchShop(store, query, department = null) {
+const MOST_FOUND = 50; // for one search in New Zealand. It's one call however many there are.
+
+/** A search in New Zealand. The API says it went well when the store didn't answer, and has that in a list of problems. */
+async function searchNewZealand(store, query, postcode) {
+  const { data, quota } = await call(store, '/grocery-nz/search', { store: SHOPS[store].site, query: searchThere(query), limit: MOST_FOUND, ...(postcode && isLocal(store) && { postcode }) });
+  const results = listIn(data, 'results', quota), problem = (Array.isArray(data.problems) ? data.problems : []).find((one) => /fail/i.test(one?.status || ''));
+  if (results.length === 0 && problem) throw new ShopError('failed', String(problem.error || 'the store did not answer').slice(0, 200), quota);
+  return { products: results.map((raw) => toProduct(store, raw)).filter(Boolean), quota };
+}
+
+/** The first page of a search. Only Woolworths can search inside a department. postcode: for a store with other prices in every place */
+async function searchShop(store, query, department = null, { postcode = '' } = {}) {
+  if (isSearchOnly(store)) return searchNewZealand(store, query, postcode);
   const { data, quota } = await call(store, '/products/search', { query, ...(department && { category: department }) });
   return { products: productsIn(store, data, quota), quota };
 }
+
+/** The smallest question there is, to see if a shop answers. */
+const knock = async (store) => ({ quota: (await (isSearchOnly(store) ? call(store, '/grocery-nz/sites') : categoriesOf(store))).quota });
 
 /** One page of what's in a category, most popular first. */
 async function openCategory(store, id, page = 1) {
@@ -260,8 +336,8 @@ async function labelOf(store, id, size) {
 
 /** The product number in a link to the shop, or null. */
 function productIdIn(store, url) {
-  const found = (store === 'Coles' ? /coles\.com\.au\/product\/(?:[^/?#]*-)?(\d+)(?:[/?#]|$)/ : /woolworths\.com\.au\/shop\/productdetails\/(\d+)/).exec(url || '');
-  return found ? Number(found[1]) : null;
+  const found = (isSearchOnly(store) ? /\.co\.nz\/shop\/product\/(\d+)|[?&]stockcode=(\d+)/i : store === 'Coles' ? /coles\.com\.au\/product\/(?:[^/?#]*-)?(\d+)(?:[/?#]|$)/ : /woolworths\.com\.au\/shop\/productdetails\/(\d+)/).exec(url || '');
+  return found ? Number(found[1] || found[2]) : null;
 }
 
-module.exports = { hasApi, categoriesOf, searchShop, openCategory, labelOf, productIdIn, fullName, toProduct, tidyCategories, ShopError, NOT_FOOD, APART_MS };
+module.exports = { hasApi, isSearchOnly, isLocal, accountOf, ACCOUNTS, knock, categoriesOf, searchShop, openCategory, labelOf, productIdIn, fullName, toProduct, tidyCategories, ShopError, NOT_FOOD, APART_MS };

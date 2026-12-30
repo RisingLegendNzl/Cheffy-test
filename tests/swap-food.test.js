@@ -264,3 +264,15 @@ test('what a swap does is said per meal, and what it costs for the whole shop', 
   assert.equal(differenceSaid({ ...none, cost: 0.02 }, 1), 'About the same numbers and price');
   assert.equal(differenceSaid(null, 1), 'Its price and numbers are looked up when you pick it');
 });
+test('the recipe after a swap is written with the model and level that were picked, and its old notes are gone', async () => {
+  const { plan } = await planned(), { key, at, question, body } = await offered(plan, /chicken breast/, { preferredModel: 'gpt-6.3-astra', thinking: 'high' }), { swapMade, withSwap } = await swap;
+  const option = body.options.find(({ name }) => name === 'firm tofu'), usual = answer.ai, sent = [];
+  answer.ai = (prompt, request) => { if (/"instructions"/.test(prompt)) sent.push([request.model, request.reasoning_effort]); return usual(prompt, request); };
+  const made = await ask('make', swapMade(question, option));
+  answer.ai = usual;
+  assert.equal(made.status, 200);
+  assert.deepEqual([...new Set(sent.map(String))], ['gpt-6.3-astra,high']);
+  const [{ day, index }] = at, before = { ...plan, mealPlan: plan.mealPlan.map((one, d) => (d === day ? { ...one, meals: one.meals.map((meal, m) => (m === index ? { ...meal, active: 5, notes: { key: 'About the chicken.' } } : meal)) } : one)) };
+  const after = withSwap(before, { key, option, made: made.body, at }).mealPlan[day].meals[index];
+  assert.deepEqual([after.notes, after.active], [undefined, undefined]);
+});

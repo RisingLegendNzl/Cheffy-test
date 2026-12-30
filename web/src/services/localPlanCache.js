@@ -27,6 +27,7 @@ const KEYS = {
     TARGETS:      'cheffy:cache:targets',
     NEEDS:        'cheffy:cache:needs',          // diet, allergies and foods to leave out, for before the profile is there
     RECENT:       'cheffy:cache:recent',         // the dishes and flavours of the last plans, see helpers/recentDishes.js
+    COOKING:      'cheffy:cache:cooking',        // where they are in a recipe, and its timers, see helpers/cooking.js
 };
 
 const MAX_LOG_ENTRIES = 500;
@@ -237,10 +238,10 @@ export function getCachedMeta() {
 }
 
 /**
- * What this person doesn't eat. The profile takes a moment to come from the account, and a plan that's made before that has to
+ * What this person doesn't eat, and where they shop. The profile takes a moment to come from the account, and a plan that's made before that has to
  * know it too.
  */
-export const keepNeeds = ({ diet, allergies, avoid }) => writeStorage(localStorage, KEYS.NEEDS, { diet, allergies, avoid });
+export const keepNeeds = ({ diet, allergies, avoid, country, postcode, store }) => writeStorage(localStorage, KEYS.NEEDS, { diet, allergies, avoid, country, postcode, store });
 export const keptNeeds = () => readStorage(localStorage, KEYS.NEEDS, null) || {};
 
 /** The dishes and flavours of the last plans, so the next one has others. */

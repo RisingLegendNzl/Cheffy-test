@@ -32,7 +32,7 @@ const KINDS = {
   },
   fish: {
     say: 'fish', tell: 'fish (so no fish sauce, Worcestershire sauce or anchovies)',
-    has: any(`fish|salmon|tuna|barramundi|basa|bassa|cod|hoki|snapper|sardines?|pilchards?|mackerel|trout|whiting|flathead|hake|ling|tilapia|bream|kingfish|gurnard|tarakihi|trevally|haddock|herrings?|swordfish|sea bass|monkfish|dory|shark
+    has: any(`fish|salmon|tuna|barramundi|basa|bassa|cod|hoki|snapper|sardines?|pilchards?|mackerel|trout|whiting|flathead|hake|ling|tilapia|bream|kingfish|gurnard|tarakihi|trevally|haddock|herrings?|swordfish|sea bass|monkfish|dory|warehou|kahawai|hapuka|groper|lemonfish|whitebait|orange roughy|moki|shark
       |anchov(?:y|ies)|worcestershire|caviar|roe|bonito|dashi|surimi|seafood(?: mix| marinara)?|marinara mix|taramasalata|kippers?`),
     not: any(`${FROM_PLANTS}|fishless`),
     can: any('caesar dressing|kimchi|tapenade|puttanesca|thai (?:\\w+ )?curry paste|tom yum(?: paste)?|laksa(?: paste)?|omega[- ]3 (?:oil|spread|eggs?|milk)'),
@@ -40,14 +40,14 @@ const KINDS = {
   },
   shellfish: {
     say: 'shellfish', tell: 'shellfish (so no prawns, crab, mussels, squid, oyster sauce or shrimp paste)',
-    has: any('prawns?|shrimps?|crabs?|lobsters?|crayfish|marron|yabb(?:y|ies)|scampi|mussels?|oysters?|scallops?|clams?|pipis?|cockles?|squid|calamari|octopus|cuttlefish|abalone|seafood(?: mix| marinara)?|marinara mix|krill|shellfish|xo sauce|belacan'),
+    has: any('prawns?|shrimps?|crabs?|lobsters?|crayfish|marron|yabb(?:y|ies)|scampi|mussels?|oysters?|scallops?|clams?|pipis?|cockles?|squid|calamari|octopus|cuttlefish|abalone|paua|kina|tuatuas?|toheroa|seafood(?: mix| marinara)?|marinara mix|krill|shellfish|xo sauce|belacan'),
     not: any(`${FROM_PLANTS}|oyster mushrooms?|(?:king )?oyster (?:blade|cut)|crab ?apples?`),
     can: any('kimchi|sambal|thai (?:\\w+ )?curry paste|tom yum(?: paste)?|laksa(?: paste)?|nasi goreng(?: paste)?|surimi|seafood sticks?'),
     label: any('shellfish|crustacea(?:ns?)?|molluscs?|prawns?|shrimps?|crabs?|oysters?|squid|mussels?'),
   },
   milk: {
     say: 'milk', tell: 'milk (so no cheese, butter, cream, yoghurt, whey, pesto or milk chocolate)',
-    has: any(`milk|buttermilk|cheeses?|cheddar|tasty|parmesan|pecorino|grana padano|mozzarella|ricotta|feta|fetta|halloumi|haloumi|bocconcini|burrata|brie|camembert|gouda|edam|gruy[eè]re|provolone|swiss|paneer|mascarpone|quark|labneh
+    has: any(`milk|buttermilk|cheeses?|cheddar|colby|tasty|parmesan|pecorino|grana padano|mozzarella|ricotta|feta|fetta|halloumi|haloumi|bocconcini|burrata|brie|camembert|gouda|edam|gruy[eè]re|provolone|swiss|paneer|mascarpone|quark|labneh
       |butter|ghee|cream|cr[eè]me fra[iî]che|yogh?urts?|skyr|kefir|custard|whey|casein|ice ?cream|gelato|tzatziki|pesto|alfredo|b[eé]chamel|raita|dulce de leche|hot chocolate|milo|protein powder|brioche`),
     not: any(`${FROM_PLANTS}|dairy[- ]free|milk[- ]free|coconut|almond|soya?|oat|rice|cashew|macadamia|hazelnut|hemp|pea|pea protein|nut|peanut|sunflower seed|cocoa|cacao|shea|apple|butter ?(?:beans?|lettuce|nut)|cream of tartar|creamed corn|butterfly|ice[- ]?cream cones?`),
     can: any('margarine|spread|dark chocolate|chocolate|cooking chocolate|bread|naan|sausages?|stock|gravy|muesli bars?|granola|crackers?|biscuits?|pastry|crumbed|soup|salami|falafel|dip|seasoning|curry paste|muffins?|wraps?|hummus|protein bars?'),
@@ -125,6 +125,7 @@ const ALSO = [
   [/^pork$/, any('pork|bacon|hams?|prosciutto|pancetta|chorizo|salami|pepperoni|spare ribs?')], [/^red meat$/, any('beef|steaks?|sirloin|rump|veal|lamb|mutton|pork|bacon|hams?|kangaroo|venison|goat|mince')],
   [/^(?:alcohol|wine)$/, any('wine|beer|sherry|brandy|rum|vodka|whisky|mirin|marsala|liqueur|shaoxing')], [/^(?:chill?i(?:es|s)?|spicy(?: food)?)$/, any('chill?i(?:es|s)?|jalape[nñ]os?|sriracha|cayenne|harissa|sambal|gochujang|hot sauce|tabasco')],
   [/^onions?$/, any('onions?|shallots?|leeks?|spring onions?')], [/^(?:coriander|cilantro)$/, any('coriander|cilantro')], [/^capsicums?$/, any('capsicums?|bell peppers?')],
+  [/^(?:kumaras?|sweet potato(?:es)?)$/, any('kumaras?|sweet potato(?:es)?')], [/^(?:courgettes?|zucchinis?)$/, any('courgettes?|zucchinis?')], // the same thing in New Zealand
 ];
 const MOST_AVOIDED = 12;
 

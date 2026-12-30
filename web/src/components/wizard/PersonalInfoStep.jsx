@@ -2,6 +2,7 @@
 // All values are stored as metric (cm, kg) in formData, whichever units are shown.
 import React, { useEffect, useState } from 'react';
 import { Field, Segment } from '../../prep/form';
+import { COUNTRIES } from '../../helpers/countries';
 
 // ── Conversion helpers ──────────────────────────────────────────────────────
 const kgToLb = (kg) => {
@@ -62,6 +63,17 @@ const PersonalInfoStep = ({ formData, onChange, errors = {}, measurementUnits = 
       <Field label="Name" error={errors.name}>
         {(box) => <input {...box} type="text" name="name" value={formData.name || ''} onChange={onChange} placeholder="Enter your name" autoComplete="given-name" required />}
       </Field>
+
+      <div>
+        <p className="ps-legend">Country</p>
+        <Segment
+          label="Country"
+          options={COUNTRIES.map(({ id, name }) => ({ value: id, label: name }))}
+          value={formData.country}
+          onChange={(value) => onChange({ target: { name: 'country', value } })}
+        />
+        <p className="ps-field-hint">Cheffy shops at stores there. You pick yours under Preferences.</p>
+      </div>
 
       <div>
         <p className="ps-legend">Gender</p>

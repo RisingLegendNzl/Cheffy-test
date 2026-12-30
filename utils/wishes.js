@@ -10,11 +10,13 @@
 const { groupsIn, wantedIn } = require('./asked-for');
 const { needsIn, notAllowed } = require('./food-needs');
 const { ASKED, SLOW_DISH } = require('./slow-cooking');
+const { ASKED_COURSES, COURSES } = require('./chef');
 
 const word = (text) => new RegExp(`(?<![a-z])(?:${text})(?![a-z])`, 'i');
 const FOR_THE_MORNING = /pancakes|french toast|porridge|overnight|smoothies|benedict|big breakfast/, FRUIT = /^(?:banana|apple|pear|peach|nectarine|apricot|plum|grape|kiwi|kiwifruit|melon|watermelon|rockmelon|strawberry|blueberry|raspberry|blackberry|berry|cherry|date|fig|oat|yoghurt)$/;
 // Dishes people ask for: how they say it, and what else it's called on a menu. foods: what makes it that dish when the name doesn't say so
 const DISHES = [
+  [ASKED_COURSES, COURSES],
   ['mac(?:aroni)?[ -]*(?:and|&|\'?n\'?)[ -]*cheese', 'mac(?:aroni)?[ -]*(?:and|&|\'?n\'?)[ -]*cheese|cheesy mac(?:aroni)?|macaroni cheese|cheese macaroni'],
   ['(?:shepherd|cottage)[\'’]?s?[\'’]? pies?', '(?:shepherd|cottage)[\'’]?s?[\'’]? pie|pie with (?:potato|mash)|potato[- ]topped pie'],
   ['(?:slow[- ]cooked |hearty |beef |lamb |irish )*(?:stews?|casseroles?|hot ?pots?)', '\\w*stew|casserole|ragout|hot ?pot|brais\\w+|goulash|bourguignon|tagine|slow[- ]cooked|cassoulet|cacciatore|pot roast'],

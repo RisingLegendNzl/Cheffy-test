@@ -37,10 +37,19 @@ export function applyPrepEvent(prep, type, data) {
   }
 }
 
+// What there is to say while nothing happens yet, by how hard the AI thinks
+const THINKING = { high: 'Thinking your dishes through. That can take a minute', xhigh: 'Thinking your menu through. That can take two minutes' };
+
 /** What the scale says while dishes are thought of and the shop is asked for prices: { share, big, unit, small }. */
-export function marketDial({ items, isChosen }, store) {
+export function marketDial({ items, isChosen }, store, thinking) {
   const all = Object.values(items), found = all.filter(({ status }) => status === 'found').length, isPriced = all.every(({ status }) => /found|missing/.test(status));
-  if (all.length === 0) return { share: 0, big: 'Dishes', small: 'Thinking of dishes for you' };
-  const small = isChosen ? `About ${money(all.reduce((sum, { cost }) => sum + (cost || 0), 0))} at ${store}` : isPriced ? 'Choosing what fits you and your budget' : `Checking what the dishes take at ${store}`;
+  if (all.length === 0) return { share: 0, big: 'Dishes', small: THINKING[thinking] || 'Thinking of dishes for you' };
+  const small = isChosen ? `About ${money(all.reduce((sum, { cost }) => sum + (cost || 0), 0))} at ${store}` : isPriced ? THINKING[thinking] || 'Choosing what fits you and your budget' : `Checking what the dishes take at ${store}`;
   return { share: found / all.length, big: `${found} of ${all.length}`, unit: 'found', small };
+}
+
+/** The same for the recipes: { share, big, unit, small }. */
+export function recipesDial({ recipes }, thinking) {
+  const small = THINKING[thinking] ? 'Writing each recipe with care. That can take a minute' : 'Writing the steps for each meal';
+  return recipes ? { share: recipes.done / recipes.total, big: `${recipes.done} of ${recipes.total}`, unit: 'recipes', small } : { share: 1, big: 'Recipes', small };
 }

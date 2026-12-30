@@ -8,7 +8,7 @@ import { Sheet } from '../prep/Sheet';
 import ShopConnections from './ShopConnections';
 import { Button, useAction } from '../prep/Button';
 import { clearQuestion, isEditedHere } from '../services/localPlanCache';
-import { AI_MODELS, USUAL_MODEL } from '../helpers/aiModels';
+import { AI_MODELS, REASONING, USUAL_MODEL, modelOf } from '../helpers/aiModels';
 
 const SettingsPanel = ({
   isOpen,
@@ -16,6 +16,7 @@ const SettingsPanel = ({
   onClearDevice,
   hasUnsavedPlan = false,
   isMakingPlan = false,
+  country, // its stores
   // Measurement units
   measurementUnits = 'metric',
   onMeasurementUnitsChange,
@@ -29,8 +30,11 @@ const SettingsPanel = ({
   // AI Model
   selectedModel = USUAL_MODEL,
   onModelChange = () => {},
+  thinking,
+  onThinkingChange = () => {},
 }) => {
   const { theme, setTheme } = useTheme();
+  const picked = modelOf(selectedModel) || modelOf(USUAL_MODEL), level = thinking || picked.preset;
   const clear = useAction(async () => {
     await onClearDevice?.();
     onClose();
@@ -73,16 +77,30 @@ const SettingsPanel = ({
               <OptionCard
                 key={model.value}
                 label={model.label}
-                badge={model.badge}
+                badge={model.tier}
                 description={model.description}
                 selected={selectedModel === model.value}
                 onClick={() => onModelChange(model.value)}
               />
             ))}
           </div>
+          <h4 className="ps-legend" style={{ margin: '22px 0 8px' }}>Reasoning level for {picked.name}</h4>
+          <div className="ps-options" role="radiogroup" aria-label={`Reasoning level for ${picked.name}`}>
+            {REASONING.map(({ value, label, description }) => (
+              <OptionCard
+                key={value}
+                label={label}
+                badge={value === picked.preset ? `${picked.name}'s default` : null}
+                description={description}
+                selected={level === value}
+                onClick={() => onThinkingChange(value)}
+              />
+            ))}
+          </div>
+          <p className="ps-field-hint">A higher level takes longer and uses more of your OpenAI credit. Extra High can take up to five minutes for a plan.</p>
         </section>
 
-        <ShopConnections />
+        <ShopConnections country={country} />
 
         <section>
           <h3 className="ps-legend">Developer logs</h3>

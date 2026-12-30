@@ -115,7 +115,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
     /** The first one that a dish has stands for all that are as good as the same. */
     const claim = (food) => { if (!isGuess) food.isGuess = false; if (family && !isGuess && !families.has(family)) families.set(family, food); return food; };
     if (known) { known.names.add(name); return claim(known); }
-    const food = { key: ownKey(name), name, names: new Set([name]), role: roleOf(name), forTaste: isForTaste(name), unit: unitOf(name), table, per: perOf(name, table), atHome: isAtHome(name), usual: usualPack(name), family, isGuess, most: 0, want: 0 };
+    const food = { key: ownKey(name), name, names: new Set([name]), role: roleOf(name), forTaste: isForTaste(name), unit: unitOf(name), table, per: perOf(name, table), atHome: isAtHome(name), usual: usualPack(name, store), family, isGuess, most: 0, want: 0 };
     foods.set(food.key, food); byName.set(id, food);
     return claim(food);
   }
@@ -134,6 +134,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
       food.products = food.found.products.filter((product) => !notAllowed(product.name, limits));
       if (food.products.length === 0 && food.found.products.length > 0) food.ruledOut = notAllowed(food.found.products[0].name, limits);
       food.found = { ...food.found, products: food.products };
+      food.isUnknown = food.found.answers === 0; // nobody said whether it's there, such as when the month's calls ran out halfway. It has its usual price
     } catch (error) {
       food.error = error.message;
       log(`Looking for "${name}" failed: ${error.message}`, 'CRITICAL', 'MARKET_RUN', { stack: error.stack?.substring(0, 300) });
@@ -192,7 +193,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
     if (food.atHome) return AT_HOME;
     if (food.ruledOut || (!isCounted(food) && !food.isAsked)) return [];
     if (food.products?.length > 0) return priceSteps(food.products, food.name, food.most);
-    return !food.finding || isShut || food.isStaple ? usualSteps(food.usual, food.name, food.most) : [];
+    return !food.finding || isShut || food.isStaple || food.isUnknown ? usualSteps(food.usual, food.name, food.most) : [];
   }
   const isCounted = ({ forTaste, isKnown, table }) => forTaste || isKnown || table.source !== 'missing';
 
@@ -264,8 +265,9 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
    */
   async function menu() {
     await priced();
-    const looked = needed().filter(({ finding, atHome }) => finding && !atHome), without = looked.filter(({ products, ruledOut }) => !(products?.length > 0) && !ruledOut), isShut = looked.length > 0 && looked.length - without.length < IS_SHUT * looked.length;
-    if (isShut) log(`${store} gave prices for ${looked.length - without.length} of ${looked.length} foods. The rest have their usual price.`, 'WARN', 'MARKET_RUN');
+    const looked = needed().filter(({ finding, atHome }) => finding && !atHome), empty = looked.filter(({ products, ruledOut }) => !(products?.length > 0) && !ruledOut), isShut = looked.length > 0 && looked.length - empty.length < IS_SHUT * looked.length;
+    const without = empty.filter(({ isUnknown }) => !isUnknown);
+    if (isShut) log(`${store} gave prices for ${looked.length - empty.length} of ${looked.length} foods. The rest have their usual price.`, 'WARN', 'MARKET_RUN');
     for (const { name, found, search } of without) if (found && !tried.has(name)) sendEvent('ingredient:match_trace', { key: name, trace: chooseFrom(found, search, { store, log })._matchTrace });
 
     // One after the other: two missing foods can have the same closest one

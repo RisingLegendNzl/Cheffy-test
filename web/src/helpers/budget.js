@@ -66,6 +66,19 @@ function staplesIn(results, { lines }) {
   return bought.length > 0 ? ` ${capital(listed(bought.map(([, { originalIngredient }]) => originalIngredient)))} ${bought.length > 1 ? 'are' : 'is'} ${money(cost)} of the total and will last for months. If you have ${bought.length > 1 ? 'them' : 'it'}, put ${bought.length > 1 ? 'them' : 'it'} under "Already at home".` : '';
 }
 
+/**
+ * Why some prices are only what a food usually costs: the store never answered about it. Null when it answered about everything.
+ * @param {{ results: object, budget: object|null }} plan - budget.shopProblem: 'used-up', 'refused' or 'down'
+ */
+export function noPriceNote({ results, budget }, store) {
+  const foods = Object.values(results || {}).filter(({ atHome }) => !atHome), count = foods.filter(({ noAnswer }) => noAnswer).length;
+  if (count === 0) return null;
+  const are = `${count} of ${foods.length} ${foods.length === 1 ? 'price' : 'prices'} ${count === 1 ? 'is what that food usually costs' : 'are what those foods usually cost'}.`;
+  if (budget?.shopProblem === 'used-up') return `Cheffy has no calls to ${store} left this month, so ${are}`;
+  if (budget?.shopProblem === 'refused') return `Cheffy isn't connected to ${store} yet, so ${are} You can connect it in Settings, under Store connections.`;
+  return `${store} didn't answer about everything, so ${are}`;
+}
+
 /** Why the shopping costs more than the budget goes up to, and what can be done about it. */
 function overRow({ to, needed, days, asked = [] }, { total, eaten }, staples) {
   if (total <= to + 0.005) return { value: 'No', note: `There's ${money(to - total)} left in your range.` };
