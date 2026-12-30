@@ -43,7 +43,7 @@ async function buyFood(food, { store, shop, log, sendEvent, isOver, limits }) {
         ...(atHome && { atHome }),
         ...(insteadOf && { insteadOf }), // a food the shop doesn't have
         ...(!product && !atHome && usual && { estimate: usual }), // what it usually costs, for the app to say so
-        ...(!product && found?.answers === 0 && { noAnswer: true }), // the shop never said whether it has it
+        ...(!product && !atHome && !error && !(found?.answers > 0) && { noAnswer: true }), // the shop never said whether it has it
     };
 }
 

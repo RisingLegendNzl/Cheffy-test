@@ -20,7 +20,7 @@
 'use strict';
 
 const { createClient } = require('@vercel/kv');
-const { hasApi, isSearchOnly, isLocal, accountOf, ACCOUNTS, knock, categoriesOf, searchShop, openCategory, labelOf, ShopError, APART_MS } = require('./shop-api');
+const { hasApi, isSearchOnly, isLocal, mostAtOnce, accountOf, ACCOUNTS, knock, categoriesOf, searchShop, openCategory, labelOf, ShopError, APART_MS } = require('./shop-api');
 const { countryOf } = require('./countries');
 const { withUnitsRight } = require('./nutrition-label');
 const { inTurns } = require('./in-turns');
@@ -72,7 +72,7 @@ function openShop(store, { log = () => {}, isOver = () => false, waits = WAITS_M
   const hasLabels = !isSearchOnly(store), postcode = isLocal(store) && /^\d{4}$/.test(String(said || '').trim()) ? String(said).trim() : '';
   let closed = null, failures = 0, used = 0, calls = null, storageFails = 0, returning = null;
   const times = [], writing = new Set(), asked = new Map(), readInTurn = inTurns(READS_AT_ONCE);
-  const callInTurn = inTurns(CALLS_AT_ONCE, () => (closed ? 0 : apart)); // nobody lines up for a shop that's closed
+  const callInTurn = inTurns(Math.min(CALLS_AT_ONCE, mostAtOnce(store)), () => (closed ? 0 : apart)); // nobody lines up for a shop that's closed
 
   // ── Storage. When it doesn't work, the visit goes on without. ──
   const usable = () => hasStorage() && storageFails < 2, notThere = new Set(); // what isn't in storage doesn't come in by itself

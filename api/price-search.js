@@ -8,7 +8,8 @@
 
 const axios = require('axios');
 const { createClient } = require('@vercel/kv');
-const { connectionOf, checkConnection, untilNewSpecials } = require('../utils/shop');
+const { openShop, connectionOf, checkConnection, untilNewSpecials } = require('../utils/shop');
+const { isSearchOnly } = require('../utils/shop-api');
 const { within } = require('../utils/within');
 
 const kv = createClient({
@@ -255,8 +256,21 @@ async function fetchPriceData(store, query, page = 1, log = console.log, { inTur
 }
 
 
+/** One search at a store that only has the new API. What was looked up this week doesn't take a call. */
+async function searchThere({ store, query, postcode, log }, res) {
+    const shop = openShop(store, { log, postcode });
+    await shop.start();
+    try {
+        return res.status(200).json({ store, results: await shop.search(String(query).slice(0, 80)) });
+    } catch (error) {
+        return res.status(502).json({ store, message: error.message, kind: error.kind });
+    } finally {
+        await shop.leave();
+    }
+}
+
 // --- Vercel Handler ---
-// GET  ?store=&query=&page=  searches a store
+// GET  ?store=&query=&page=  searches a store. In New Zealand also &postcode=
 // GET  ?connections=1        how the stores' new APIs are doing, for Settings (utils/shop.js)
 // POST ?connect=Coles        tries one of them. 'New Zealand' is one for three stores
 // POST ?swap=options         what can take an ingredient's place, and ?swap=make does it (utils/make-swap.js). They're here because
@@ -300,6 +314,7 @@ module.exports = async (req, res) => {
         const { store, query, page } = req.query;
         const log = (message, level = 'INFO', tag = 'HANDLER') => { console.log(`[${level}] [${tag}] ${message}`); };
 
+        if (isSearchOnly(store) && query) return await searchThere({ store, query, postcode: req.query.postcode, log }, res);
         const { data: result, waitMs } = await fetchPriceData(store, query, page ? parseInt(page, 10) : 1, log);
 
         if (result && result.error) {

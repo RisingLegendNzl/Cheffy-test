@@ -44,11 +44,12 @@ class ShopError extends Error {
 // CALLS
 // ============================================================================
 
-// One account for three stores, so they share the month's calls. An answer takes 3 to 4 seconds, and asking twice costs two of not so many calls.
+// One account for three stores, so they share the month's calls. An answer takes 3 to 4 seconds, and more when there are others at the same
+// time. Asking twice costs two of not so many calls.
 const NEW_ZEALAND = {
-  account: 'New Zealand', isSearchOnly: true, timeout: 20000, asks: 1,
+  account: 'New Zealand', isSearchOnly: true, timeout: 30000, asks: 1, atOnce: 3,
   host: 'new-zealand-supermarket-prices-api-woolworths-countdown.p.rapidapi.com',
-  keys: ['NZ_STORES_API_KEY', 'RAPIDAPI_KEY', 'OMKAR_WOOLWORTHS_API_KEY', 'OMKAR_COLES_API_KEY', 'WOOLWORTHS_CATALOG_API_KEY', 'COLES_CATALOG_API_KEY'],
+  keys: ['NZ_STORES_API_KEY', 'OMKAR_WOOLWORTHS_API_KEY', 'OMKAR_COLES_API_KEY', 'RAPIDAPI_KEY', 'WOOLWORTHS_CATALOG_API_KEY', 'COLES_CATALOG_API_KEY'],
 };
 const SHOPS = {
   Coles: {
@@ -68,6 +69,8 @@ const hasApi = (store) => Object.hasOwn(SHOPS, store);
 /** A store that only has a search: nothing to browse, no labels, and no older API to go on with. */
 const isSearchOnly = (store) => Boolean(SHOPS[store]?.isSearchOnly);
 const isLocal = (store) => Boolean(SHOPS[store]?.isLocal);
+/** How many calls a store takes at the same time, if that's few. */
+const mostAtOnce = (store) => SHOPS[store]?.atOnce || Infinity;
 /** Whose calls a store takes: its own, or those of all stores in the same API. */
 const accountOf = (store) => SHOPS[store]?.account || store;
 /** Each account with a store that shows how it's doing. */
@@ -76,7 +79,7 @@ const ACCOUNTS = Object.fromEntries(Object.keys(SHOPS).reverse().map((store) => 
 // An account on RapidAPI has one key for everything it's subscribed to, so a key that Cheffy already had may do. The
 // shop's own goes first, then the others. An account without a subscription is turned away, which costs nothing.
 const keysFor = (store) => [...new Set(SHOPS[store].keys.map((name) => (process.env[name] || '').trim()).filter(Boolean))];
-const accepted = {}; // which of a shop's keys works
+const accepted = {}; // which of an account's keys works
 
 const nextTurn = {};
 /** Waits until there's room for another call this second. */
@@ -119,23 +122,36 @@ function keepAsking(store, ask) {
   });
 }
 
-/** One call. When it's refused or fails, it's only made again with another key, or if there were too many in one second. */
+/**
+ * One call. When it's refused or fails, it's only made again with another key, or if there were too many in one second.
+ *
+ * A key of an account that isn't subscribed is refused once, and after that RapidAPI says "too many requests" to it, just like to somebody who
+ * is subscribed and too fast. Only the second also hears how many calls are left. So with a key that hasn't worked yet, that's no reason to
+ * wait, but to try the next one.
+ */
 async function call(store, path, params = {}) {
   const { host } = SHOPS[store], keys = keysFor(store), account = accountOf(store);
   if (keys.length === 0) throw new ShopError('refused', 'There is no RapidAPI key.');
-  let at = Math.min(accepted[account] || 0, keys.length - 1), first = null;
-  for (let busy = 0; ;) {
-    await takeTurn(store);
-    try {
-      const { data, headers } = await keepAsking(store, (timeout, signal) => axios.get(`https://${host}${path}`, { params, timeout, signal, headers: { 'x-rapidapi-host': host, 'x-rapidapi-key': keys[at] } }));
-      accepted[account] = at;
-      return { data: data || {}, quota: quotaFrom(headers) };
-    } catch (error) {
-      const why = errorFrom(error);
-      if (why.kind === 'refused' && at + 1 < keys.length) { first = first || why; at += 1; continue; }
-      if (why.kind === 'busy' && busy < 2) { busy += 1; await wait(1200 * busy); continue; }
-      throw why.kind === 'refused' && first ? first : why;
+  for (let busy = 0; ; busy += 1) {
+    const works = keys.includes(accepted[account]) ? accepted[account] : null;
+    let refused = null, crowded = null;
+    for (const key of works ? [works, ...keys.filter((other) => other !== works)] : keys) {
+      await takeTurn(store);
+      try {
+        const { data, headers } = await keepAsking(store, (timeout, signal) => axios.get(`https://${host}${path}`, { params, timeout, signal, headers: { 'x-rapidapi-host': host, 'x-rapidapi-key': key } }));
+        accepted[account] = key;
+        return { data: data || {}, quota: quotaFrom(headers) };
+      } catch (error) {
+        const why = errorFrom(error);
+        if (why.kind === 'refused') { refused = refused || why; continue; }
+        if (why.kind !== 'busy') throw why;
+        crowded = why;
+        if (why.quota || key === accepted[account]) break; // it's this one, and it's too fast
+      }
     }
+    if (!crowded) throw refused;
+    if (busy >= 2) throw crowded;
+    await wait(1200 * (busy + 1));
   }
 }
 
@@ -340,4 +356,4 @@ function productIdIn(store, url) {
   return found ? Number(found[1] || found[2]) : null;
 }
 
-module.exports = { hasApi, isSearchOnly, isLocal, accountOf, ACCOUNTS, knock, categoriesOf, searchShop, openCategory, labelOf, productIdIn, fullName, toProduct, tidyCategories, ShopError, NOT_FOOD, APART_MS };
+module.exports = { hasApi, isSearchOnly, isLocal, mostAtOnce, accountOf, ACCOUNTS, knock, categoriesOf, searchShop, openCategory, labelOf, productIdIn, fullName, toProduct, tidyCategories, ShopError, NOT_FOOD, APART_MS };
