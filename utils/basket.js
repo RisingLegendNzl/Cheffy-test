@@ -7,6 +7,7 @@
  *   What nearly every plan takes is looked up before there's any dish, since the AI thinks for a second or two first. Those stand at the
  *   back of the line, and nobody waits for one that no dish needs.
  *   What's as good as the same is bought as one: "tasty cheese" and "grated cheddar" (utils/food-names.js).
+ *   Where every call counts, as in New Zealand, nothing is looked up until it's on the menu. Until then it has its usual price.
  *   Seasonings are looked up last, once it's known which dishes are on the menu. Until then they have their usual price. There are a lot of
  *   them, and they all cost about the same.
  *   A food the shop hasn't got is replaced by the closest one there is, and only when that's hardly noticed. Otherwise the dish does
@@ -22,7 +23,7 @@ const { inTurns } = require('./in-turns');
 const { tableFacts, macrosOf } = require('./nutrition-facts');
 const { priceSteps, usualSteps, stepFor } = require('./price-steps');
 const { factsFor } = require('./product-facts');
-const { productIdIn } = require('./shop-api');
+const { productIdIn, isSearchOnly } = require('./shop-api');
 const { needsIn, notAllowed, checkProduct } = require('./food-needs');
 const { substitutesFor } = require('./substitutes');
 const { familyOf, unitOf, matcherFor } = require('./food-names');
@@ -98,6 +99,7 @@ function shareInstead(old, { by, ratio }, facts) {
  */
 function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needsIn(), isAtHome = () => false, isSmall = false, days = 1 }) {
   const foods = new Map(), byName = new Map(), families = new Map(), all = [], ownKey = ownKeys(), before = { failures: 0, inTurn: inTurns(SEARCHES_AT_ONCE) };
+  const isFrugal = isSearchOnly(store); // only what's on the menu is looked up
   let inLine = 0, adding = Promise.resolve();
 
   const nameOf = async (name) => { const table = await tableFacts(name); return { table, id: `${termsFor(name).same}${table.state === 'dry' ? ' dry' : ''}` }; };
@@ -159,13 +161,14 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
         food.want = Math.max(food.want, amount); food.most = Math.max(food.most, PLENTY * days * amount);
       }
       all.push(Object.assign(dish, { parts: [...parts.values()] })); // the same one: whether it was asked for is only known at the end
-      for (const { key } of parts.values()) if (!foods.get(key).forTaste && !isOil(foods.get(key))) void find(foods.get(key));
+      for (const { key } of parts.values()) if (!isFrugal && !foods.get(key).forTaste && !isOil(foods.get(key))) void find(foods.get(key));
     }).catch((error) => log(`"${dish.name}" can't be used: ${error.message}`, 'WARN', 'MENU'));
     return adding;
   }
   const isOil = ({ name }) => /\bolive oil\b/.test(name);
   /** Looks up foods there's no dish for yet, and most likely will be. */
   const expect = (names) => {
+    if (isFrugal) return adding;
     adding = adding.then(async () => { for (const name of names) if (!isAtHome(name) && !notAllowed(name, limits)) void find(await foodFor(name, '', { isGuess: true })); });
     return adding;
   };
@@ -182,7 +185,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
     for (const { name, forTaste } of dish.foods) {
       if (forTaste || isOil({ name }) || isAtHome(name)) continue;
       const food = knownAs(name, await nameOf(name), dish.name);
-      if (!there.has(food) || !(food.atHome || food.products?.length > 0 || (food.finding && !food.isLooked))) names.push(name);
+      if (!there.has(food) || !(food.atHome || food.products?.length > 0 || (food.finding && !food.isLooked) || (isFrugal && !food.finding))) names.push(name);
     }
     return names;
   }
@@ -324,7 +327,7 @@ function openBasket({ store, shop, ready, isLate, log, sendEvent, limits = needs
     log(`"${product?.name || food.name}" can't be used for ${food.name}: ${why.say}`, 'INFO', 'NEEDS');
   }
 
-  return { add, put, expect, priced, menu, newIn, turnDown, foods, find: async (keys) => { await adding; await Promise.all([...keys].map((key) => foods.get(key)).filter(Boolean).map(find)); }, get size() { return all.length; } };
+  return { isFrugal, add, put, expect, priced, menu, newIn, turnDown, foods, find: async (keys) => { await adding; await Promise.all([...keys].map((key) => foods.get(key)).filter(Boolean).map(find)); }, get size() { return all.length; } };
 }
 
 module.exports = { openBasket, whyNot, idAt };

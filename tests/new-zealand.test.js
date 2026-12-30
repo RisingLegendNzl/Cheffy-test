@@ -138,6 +138,51 @@ test('a slow answer is waited for, since every try costs a call', async () => {
   assert.equal((await searchShop('PAK\'nSAVE', 'oats')).products.length, 1);
   assert.equal(calls, 1);
 });
+test('the key of another account doesn\'t look like a busy store', async () => {
+  // On 31 December 2026: Cheffy had keys of two accounts, and only the second was subscribed. RapidAPI refuses one call with the first, and says
+  // "Too many requests" to the rest, so every plan took PAK'nSAVE to be busy and gave up on it
+  const { NZ_STORES_API_KEY: before } = process.env, refusedAt = [];
+  process.env.NZ_STORES_API_KEY = 'another account'; process.env.OMKAR_COLES_API_KEY = 'subscribed';
+  delete require.cache[require.resolve('../utils/shop-api')]; // it hasn't found out yet which key works
+  const { searchShop: search } = require('../utils/shop-api');
+  try {
+    answer.axios = async (url, { headers, params }) => {
+      asked.push(headers['x-rapidapi-key']);
+      if (headers['x-rapidapi-key'] === 'subscribed') return answers([raw(`Pams ${params.query}`)]);
+      const isFirst = refusedAt.length === 0; refusedAt.push(Date.now());
+      throw Object.assign(new Error('no'), { response: isFirst ? { status: 403, headers: {}, data: { message: 'You are not subscribed to this API.' } } : { status: 429, headers: {}, data: { message: 'Too many requests' } } });
+    };
+    const began = Date.now(), found = await Promise.all(['oats', 'rice', 'milk', 'eggs', 'bread', 'butter'].map((query) => search('PAK\'nSAVE', query)));
+    assert.ok(found.every(({ products }) => products.length === 1) && Date.now() - began < 1000, `${Date.now() - began} ms`);
+    asked = [];
+    await search('PAK\'nSAVE', 'cheese');
+    assert.deepEqual(asked, ['subscribed']); // that's known now
+  } finally {
+    if (before === undefined) delete process.env.NZ_STORES_API_KEY; else process.env.NZ_STORES_API_KEY = before;
+    delete process.env.OMKAR_COLES_API_KEY;
+    delete require.cache[require.resolve('../utils/shop-api')];
+  }
+});
+test('too many calls with the right key are made again a little later', async () => {
+  let calls = 0;
+  says(() => { calls += 1; if (calls === 1) throw Object.assign(new Error('429'), { response: { status: 429, headers: { 'x-ratelimit-requests-limit': '50', 'x-ratelimit-requests-remaining': '40' }, data: { message: 'Too many requests' } } }); return answers([raw('Pams Oats')]); });
+  assert.equal((await searchShop('PAK\'nSAVE', 'oats')).products.length, 1);
+  assert.equal(calls, 2);
+});
+test('there are never more than a few calls at the same time', async () => {
+  let now = 0, most = 0;
+  answer.axios = async () => { now += 1; most = Math.max(most, now); await new Promise((resolve) => setTimeout(resolve, 20)); now -= 1; return answers([raw('Pams Oats')]); };
+  const shop = openShop('PAK\'nSAVE', { apart: 0 });
+  await Promise.all(Array.from({ length: 12 }, (_, i) => shop.search(`food ${i}`)));
+  assert.ok(most <= 3, `${most}`);
+});
+test('the app can look up one food at a store there', async () => {
+  says(() => answers([raw('Pams Butter')]));
+  const { status, body } = await callApi(require('../api/price-search.js'), { query: { store: 'PAK\'nSAVE', query: 'butter', postcode: '3204' } });
+  assert.deepEqual([status, body.results[0].product_name, body.results[0].sold_at, asked[0].params.postcode], [200, 'Pams Butter', 'PAK\'nSAVE Albany', '3204']);
+  says(() => { throw Object.assign(new Error('403'), { response: { status: 403, headers: {}, data: { message: 'You are not subscribed to this API.' } } }); });
+  assert.equal((await callApi(require('../api/price-search.js'), { query: { store: 'New World', query: 'butter' } })).status, 502);
+});
 test('without calls there\'s no older search to go on with, and no other store is asked', async () => {
   says(() => { throw Object.assign(new Error('429'), { response: { status: 429, headers: {}, data: { message: 'You have exceeded the MONTHLY quota for Requests' } } }); });
   const { products, answers: count } = await find('rolled oats', openShop('PAK\'nSAVE'));
@@ -232,12 +277,22 @@ test('a whole plan in New Zealand: its prices, and Cheffy\'s own food table for 
   assert.ok(bought.every(({ allProducts, currentSelectionURL }) => allProducts.find(({ url }) => url === currentSelectionURL).label === null || allProducts.find(({ url }) => url === currentSelectionURL).label === undefined));
   assert.ok(asked.every(({ params }) => params.postcode === '3204' && params.limit === 50));
 });
+test('only what\'s on the menu is looked up there, since every call counts', async () => {
+  for (const days of ['1', '3', '7']) {
+    openNzKitchen(); asked = [];
+    const { results } = await makePlan({ ...NZ_FORM, days }), foods = Object.values(results);
+    assert.ok(asked.length <= 2 * foods.length, `${days} days: ${asked.length} calls for ${foods.length} foods`);
+    assert.ok(foods.every(({ source }) => source === 'discovery'), foods.filter(({ source }) => source !== 'discovery').map(({ originalIngredient }) => originalIngredient).join());
+  }
+});
 test('when the calls run out halfway, the rest has its usual price and stays in the meals', async () => {
   openNzKitchen(14);
   const { results, mealPlan, budget } = await makePlan({ ...NZ_FORM, days: '3' }), foods = Object.values(results), guessed = foods.filter(({ estimate }) => estimate);
   assert.equal(mealPlan.length, 3);
   assert.ok(guessed.length > 0 && foods.some(({ source }) => source === 'discovery'));
-  assert.deepEqual([budget.notThere, budget.standIns, budget.shopProblem], [[], [], 'used-up']); // nobody said they aren't there
+  assert.deepEqual([budget.standIns, budget.shopProblem], [[], 'used-up']);
+  const answered = asked.slice(0, 14).map(({ params }) => params.query).join();
+  for (const food of budget.notThere) assert.ok(answered.includes(food.split(' ').at(-1)), food); // only what the store said it hasn't got
   assert.ok(guessed.every(({ noAnswer }) => noAnswer));
   const { noPriceNote } = await import('../web/src/helpers/budget.js');
   assert.equal(noPriceNote({ results, budget }, 'PAK\'nSAVE'), `Cheffy has no calls to PAK'nSAVE left this month, so ${guessed.length} of ${foods.filter(({ atHome }) => !atHome).length} prices are what those foods usually cost.`);

@@ -131,7 +131,7 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
     if (round === 0 && isSmall) offer(house.filter(isEasy), MOST_HELP);
     if (round > 0 && offered.size === 0) break;
     await addHelp(offered);
-    if (round === 0) void basket.find(jarsOf(written));
+    if (round === 0 && !basket.isFrugal) void basket.find(jarsOf(written));
     there = await basket.menu(); // the shop can be without what's in those too, so it's looked at again
   }
 
