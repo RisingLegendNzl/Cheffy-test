@@ -93,7 +93,7 @@ async function houseFor(meals, { limits, levels, isSmall, random }) {
  */
 async function planMenu({ days, formData, targets, perMeal, limits, focus, levels, ideas, models, thinking, store, shop, ready, isLate, log, sendEvent, random = Math.random }) {
   const meals = mealsFor(parseInt(formData.eatingOccasions, 10)), size = menuSizeFor(formData.costPriority, { variety: formData.mealVariety, days, meals }), slots = Array.from({ length: days }, (_, d) => meals.map((type) => ({ day: d + 1, type }))).flat();
-  const spend = adviceFor(formData.costPriority, { days, calories: targets.calories }), isSmall = spend.isTight || spend.advice === 'Extreme Budget', form = { ...formData, costPriority: isSmall ? 'Extreme Budget' : spend.advice }; // form: how they'd shop with the money there is
+  const spend = adviceFor(formData.costPriority, { days, calories: targets.calories, store }), isSmall = spend.isTight || spend.advice === 'Extreme Budget', form = { ...formData, costPriority: isSmall ? 'Extreme Budget' : spend.advice }; // form: how they'd shop with the money there is
   const wishes = wishesIn(formData.cuisine, limits), groups = daysOf(focus, { limits, formData: form, days });
   const kcalFor = (type) => (type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main).calories;
   const basket = openBasket({ store, shop, ready, isLate, log, sendEvent, limits, isAtHome: atHomeIn(formData.pantry), isSmall, days }), always = [];
@@ -183,7 +183,7 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
     // The labels are for later, but there's time for them now. On a larger budget it can still be another product.
     if (shop && !shop.isSparing && !size.top) for (const { food, product } of used) if (product && !food.forTaste) shop.label({ id: idAt(store, product), size: product.size }, 1).catch(() => {});
     await basket.find(jars.map(({ key }) => key));
-    let isFine = jars.every(({ products, isStaple, ruledOut }) => products?.length > 0 || (isStaple && !ruledOut) || there.isShut);
+    let isFine = jars.every(({ products, isStaple, isUnknown, ruledOut }) => products?.length > 0 || ((isStaple || isUnknown) && !ruledOut) || there.isShut);
     if (limits.any) {
       const picked = used.filter(({ food }) => !food.atHome && !food.ruledOut).map(({ food, product }) => ({ food, product: product || stepFor(priceSteps(food.products || [], food.name, food.want), food.want)?.product || { name: '', url: '#' } })).filter(({ food, product }) => !checked.has(`${food.key} ${product.url}`));
       const answers = await Promise.all(picked.map(({ food, product }) => whyNot(product, food, { limits, store, shop, isLate, log })));

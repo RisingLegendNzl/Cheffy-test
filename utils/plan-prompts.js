@@ -23,6 +23,7 @@ const { asksForIt, isSlow, slowDishLine, SLOW_RECIPE } = require('./slow-cooking
 const { chefBrain, chefMind, asksForCourses, isCourses, coursesLine, COURSES_RECIPE } = require('./chef');
 const { askForNotes } = require('./chef-notes');
 const { equipmentIn } = require('./equipment');
+const { countryOf } = require('./countries');
 
 const MEALS = {
   3: ['Breakfast', 'Lunch', 'Dinner'],
@@ -182,7 +183,7 @@ const aboutThem = ({ age, gender, weight, height, goal }) => `${gender}, ${age} 
 const mealsFor = (occasions) => MEALS[occasions] || MEALS[3];
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-/** "December, summer": in Australia, where the shops are. */
+/** "December, summer": in Australia and New Zealand, where the shops are. */
 const seasonOn = (date) => { const month = date.getUTCMonth(); return `${MONTHS[month]}, ${['summer', 'autumn', 'winter', 'spring'][Math.floor(((month + 1) % 12) / 3)]}`; };
 
 /** What makes this plan another one than the last: the kitchens it cooks from, and its kinds of breakfast. recent: from recentIn() */
@@ -238,7 +239,7 @@ function menuPrompt({ types, days, formData, perMeal, spend = null, ideas = idea
     `Budget: ${said(SHOPPING, advice, 'Best Value')}. All food for ${days === 1 ? 'the day' : `the ${days} days`} comes to $${from} to $${to}, and only whole packs are sold. ${isTight ? 'That\'s little money for this much food: each dish is built on what gives a lot for its price, and gets its taste from how it\'s cooked. ' : ''}So the dishes share what they're made of, with these other meals too: ${basics.join(', ')}. ${isSmall ? 'Nearly everything comes from that list, with one or two other foods in a dish at most.' : 'Add what makes each dish good.'}`,
     isSmall && `Every jar costs about $2 as well. So all of these dishes together take no more than ${FEW_JARS[isEarly ? 'early' : 'mains'][days >= LONG ? 1 : 0]} different seasonings, and nothing's bought for a few grams of it: ${isEarly ? 'a ripe banana sweetens a porridge as well as honey does' : 'olive oil does what butter does'}.`,
     !isSmall && days < LONG && `It's only a few days, and every jar and every bunch of herbs is paid in full, at $2 to $4 each. So all of these dishes together take no more than ${FEW_DAYS_JARS[isEarly ? 'early' : 'mains']} different seasonings and fresh herbs: one that's in a dish is in another one too, and nothing's bought for a few grams of it.`,
-    `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in Australia.`,
+    `For: ${aboutThem(formData)}. Shops at ${store}, in ${seasonOn(now)} in ${countryOf(store).name}.`,
   ].filter(Boolean).join('\n'), 0.7);
 }
 

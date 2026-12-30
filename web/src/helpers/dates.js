@@ -1,11 +1,13 @@
 // web/src/helpers/dates.js
 // Short dates, for how old a price is.
 
+import { countryOf } from './countries.js';
+
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
-/** When Coles and Woolworths last changed their specials. That's every Wednesday morning: see untilNewSpecials in utils/shop.js. */
-export function lastSpecials(now = Date.now()) {
-  const change = Date.UTC(2026, 11, 22, 21); // a Tuesday evening in UTC
+/** When a store last changed its specials. That's every week, on a day that depends on the country: see untilNewSpecials in utils/shop.js. */
+export function lastSpecials(store, now = Date.now()) {
+  const { newSpecials: change } = countryOf(store);
   return change + Math.floor((now - change) / WEEK) * WEEK;
 }
 

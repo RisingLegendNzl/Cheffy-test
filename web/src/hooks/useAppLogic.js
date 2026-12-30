@@ -574,7 +574,7 @@ const useAppLogic = ({
     }, [formData, nutritionalTargets, userId, db, isAuthReady, showToast]);
 
     // --- Auto-Save/Load Effects ---
-    useEffect(() => { if (userId) keepNeeds(formData); }, [userId, formData.diet, formData.allergies, formData.avoid]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { if (userId) keepNeeds(formData); }, [userId, formData.diet, formData.allergies, formData.avoid, formData.country, formData.postcode, formData.store]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if (!userId || userId.startsWith('local_') || !isAuthReady) return;
@@ -1161,7 +1161,7 @@ const useAppLogic = ({
         if (!response.ok || !answer) throw new Error(answer?.message || "That didn't work. Please try again.");
         return answer;
     }, []);
-    const aboutSwaps = useMemo(() => ({ store: formData.store, pantry: formData.pantry, needs, preferredModel: selectedModel, thinking }), [formData.store, formData.pantry, needs, selectedModel, thinking]);
+    const aboutSwaps = useMemo(() => ({ store: formData.store, postcode: formData.postcode, pantry: formData.pantry, needs, preferredModel: selectedModel, thinking }), [formData.store, formData.postcode, formData.pantry, needs, selectedModel, thinking]);
 
     /** What can take a food's place in some of its meals. at: from placesOf(). wish: a food they'd like instead */
     const loadSwaps = useCallback((key, at, signal, wish) => askSwap('options', swapQuestion(planRef.current, key, at, { ...aboutSwaps, wish }), signal), [askSwap, aboutSwaps]);

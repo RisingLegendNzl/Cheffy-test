@@ -9,6 +9,7 @@
 
 const { termsFor } = require('./search-terms');
 const { unitOf } = require('./food-names');
+const { countryOf } = require('./countries');
 
 // [which food, dollars, how much is in the pack in grams or ml]. The first that fits
 const PRICES = [
@@ -38,12 +39,13 @@ const BY_PART = { meat: [9, 500], seafood: [11, 400], deli: [5, 200], dairy: [4.
 /**
  * What a food usually costs.
  * @param {string} food
+ * @param {string} [store] - In another country it costs more: see utils/countries.js
  * @returns {{ price: number, size: string, pack_grams: number }} size: '500g' or '1000ml'
  */
-function usualPack(food) {
+function usualPack(food, store) {
   const name = String(food || '').toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim(), known = PRICES.find(([pattern]) => pattern.test(name));
   const [price, grams] = known ? known.slice(1) : BY_PART[termsFor(name).kind] || ANYTHING;
-  return { price, size: `${grams}${unitOf(name)}`, pack_grams: grams };
+  return { price: Math.round(price * countryOf(store).costs * 100) / 100, size: `${grams}${unitOf(name)}`, pack_grams: grams };
 }
 
 module.exports = { usualPack };

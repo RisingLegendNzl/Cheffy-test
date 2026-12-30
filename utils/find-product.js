@@ -4,7 +4,7 @@
  * Finds what to buy for one food: looks for it, keeps the products that really are that food, and picks one.
  *
  * It looks in the food's own part of the shop first (utils/shop-places.js). Without that API, when it stops answering, or when it has few
- * calls left for the month, it does the searches Cheffy had before. What to search for and what a name has to say come from utils/search-terms.js.
+ * calls left for the month, it does the searches Cheffy had before. Stores in New Zealand don't have those. What to search for and what a name has to say come from utils/search-terms.js.
  * Which of the matches to buy is decided in utils/product-checker.js, once it's known how much the plan needs.
  */
 
@@ -13,7 +13,7 @@
 const { fetchPriceData } = require('../api/price-search.js');
 const { fetchColesCatalogData } = require('./coles-catalog-client.js');
 const { placesToLook } = require('./shop-places');
-const { fullName } = require('./shop-api');
+const { fullName, isSearchOnly } = require('./shop-api');
 const { runEnhancedChecklist, chooseProduct, unitPrice } = require('./product-checker');
 const { looseTerms } = require('./loose-produce');
 const { createMatchTrace } = require('./product-match-logger');
@@ -55,7 +55,7 @@ function checkProduct(raw, ...rest) {
 /** The products that are this food, each as the app shows it, with how well it matches in _matchScore. */
 function matchesIn(rawProducts, ingredient, attempt) {
   return rawProducts.filter((raw) => raw?.product_name).map((raw) => {
-    const { pass, score, plain } = tracedScoring(checkProduct, raw, ingredient, quiet, attempt);
+    const { pass, score, plain } = tracedScoring(checkProduct, raw.known_as ? { ...raw, product_name: raw.known_as } : raw, ingredient, quiet, attempt);
     if (!pass) return null;
     const loose = looseTerms(raw, ingredient.originalIngredient, plain); // by the piece or by weight
     return {
@@ -70,6 +70,7 @@ function matchesIn(rawProducts, ingredient, attempt) {
       ...loose,
       // Both are for a whole pack, so they say nothing about 100 g of it
       ...((loose?.price ?? raw.current_price) === raw.current_price && { ...(raw.was && { was: raw.was }), ...(raw.deal && { deal: raw.deal }) }),
+      ...(raw.sold_at && { sold_at: raw.sold_at }), ...(raw.card && { card: true }), // whose price it is, and that it takes a membership card
       ...(raw.checked_at && { product_id: raw.id, checked_at: raw.checked_at }), // when that was its price: see utils/shop.js
       _matchScore: score,
     };
@@ -148,7 +149,7 @@ async function lookFor(ingredient, { store, log, shop = null, before, isLate = (
   };
   await lookInShop(false);
 
-  if (!shop?.open || answers === 0 || (shop.isSparing && best < STRONG)) {
+  if (!isSearchOnly(store) && (!shop?.open || answers === 0 || (shop.isSparing && best < STRONG))) {
     /** One search. False if there's no point in going on. A food that was looked for once goes on before others begin. */
     const search = async (type, query, isFirst) => {
       const attempt = trace.startAttempt(type, query);

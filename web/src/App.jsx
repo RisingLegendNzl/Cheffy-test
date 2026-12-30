@@ -17,6 +17,7 @@ import { useResponsive } from './hooks/useResponsive';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { Cheffy } from './prep/brand';
 import { STANDARD } from './helpers/setupForm';
+import { withCountry } from './helpers/countries';
 
 // --- What this device keeps, for signing out ---
 import { clearAll as clearLocalPlanCache, keptNeeds } from './services/localPlanCache';
@@ -190,7 +191,7 @@ const App = () => {
     // --- Form Handlers ---
     const handleChange = (e) => {
         const { name, value } = e.target;
-        setFormData(prev => ({ ...prev, [name]: value }));
+        setFormData(prev => (name === 'country' ? withCountry(prev, value) : { ...prev, [name]: value })); // the stores are other ones there
         if (name === 'days') {
             const newDays = parseInt(value, 10);
             if (!isNaN(newDays) && newDays < logic.selectedDay) {

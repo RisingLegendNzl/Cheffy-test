@@ -25,6 +25,7 @@ const MOST_TRIES = 3; // the shop can stop answering in the middle of the second
  *   none, undefined when that isn't known. missed: it couldn't be read, though the shop may well have one.
  */
 async function factsFor(product, { food, id, table, shop, day = 0, isOver, log }) {
+  if (product && shop?.hasLabels === false) return { facts: table, label: null, missed: false }; // there's none to read in New Zealand
   if (!product || !id || !shop) return { facts: table, label: undefined, missed: false };
   for (let tries = 1; ; tries += 1) {
     try {

@@ -43,6 +43,7 @@ async function buyFood(food, { store, shop, log, sendEvent, isOver, limits }) {
         ...(atHome && { atHome }),
         ...(insteadOf && { insteadOf }), // a food the shop doesn't have
         ...(!product && !atHome && usual && { estimate: usual }), // what it usually costs, for the app to say so
+        ...(!product && found?.answers === 0 && { noAnswer: true }), // the shop never said whether it has it
     };
 }
 
@@ -51,7 +52,7 @@ async function buyFood(food, { store, shop, log, sendEvent, isOver, limits }) {
  * @param {object} food - From listFoods, with the final amount
  * @param {object} table - Cheffy's own numbers for it, for products without a label
  */
-function forApp({ result, product, missed, eggGrams, atHome, insteadOf, estimate }, food, table, store) {
+function forApp({ result, product, missed, eggGrams, atHome, insteadOf, estimate, noAnswer }, food, table, store) {
     const { originalIngredient, normalizedKey, stateHint, category, allProducts, currentSelectionURL, source, error } = result;
     return {
         originalIngredient, normalizedKey, dayRefs: food.dayRefs, stateHint, category,
@@ -69,6 +70,7 @@ function forApp({ result, product, missed, eggGrams, atHome, insteadOf, estimate
         ...(missed && { labelMissed: true }), // the app says so, and can still read it: see web/src/components/MissingLabels.jsx
         ...(atHome && { atHome }), // nothing to buy
         ...(insteadOf && { insteadOf }), // the food it takes the place of, for the app to say so
+        ...(noAnswer && { noAnswer }),
         ...(estimate && { estimate }), // { price, size, pack_grams }: what it usually costs, when the shop didn't say
     };
 }

@@ -7,6 +7,8 @@ import ProductDetailModal from './ProductDetailModal';
 import { BudgetSummary } from './BudgetSummary';
 import { NotChecked, PlanNeeds, productNeeds } from './PlanNeeds';
 import { dayRange, lastSpecials, shortDay } from '../helpers/dates';
+import { storeAt } from '../helpers/countries';
+import { noPriceNote } from '../helpers/budget';
 import { formatIngredientName } from '../helpers/humanize';
 import { weighedAs } from '../helpers/amounts';
 import { canSwap } from '../helpers/swap';
@@ -95,11 +97,7 @@ const ShoppingListWithDetails = ({
       for (const product of result.allProducts || result.products || []) {
         if (!product) continue;
         if (product.store) return product.store;
-        if (product.url) {
-          if (product.url.includes('woolworths')) return 'Woolworths';
-          if (product.url.includes('coles')) return 'Coles';
-          if (product.url.includes('aldi')) return 'ALDI';
-        }
+        if (storeAt(product.url)) return storeAt(product.url);
       }
     }
     return storeName || 'Woolworths';
@@ -135,6 +133,7 @@ const ShoppingListWithDetails = ({
       needs: productNeeds(selectedProduct),
       insteadOf: result.insteadOf,
       aisle: aisleOf(item.category, item.originalIngredient),
+      soldAt: selectedProduct?.sold_at,
       priceFrom: selectedProduct?.checked_at, // foods found earlier this week have the price from then
     };
   }), [ingredients, results, lines]);
@@ -145,7 +144,9 @@ const ShoppingListWithDetails = ({
 
   const packs = products.reduce((sum, p) => sum + (p.loose ? 0 : p.units), 0);
   const pieces = products.reduce((sum, p) => sum + (p.loose ? p.units : 0), 0);
-  const priceDays = products.map((p) => p.priceFrom).filter(Boolean), newSpecials = lastSpecials();
+  const priceDays = products.map((p) => p.priceFrom).filter(Boolean), newSpecials = lastSpecials(actualStoreName);
+  // One of the chain's stores, in New Zealand: "New World Remuera"
+  const pricedAt = products.find(({ soldAt }) => soldAt?.startsWith(actualStoreName))?.soldAt || actualStoreName, noPrices = noPriceNote({ results, budget }, actualStoreName);
 
   const modalProductData = useMemo(() => {
     if (!openKey) return null;
@@ -207,7 +208,9 @@ const ShoppingListWithDetails = ({
           <Snap icon="share" size={20} label="Share list" onClick={handleShare} />
         </div>
       </section>
-      {priceDays.length > 0 && <p className="ps-price-days">{actualStoreName} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}{Math.min(...priceDays) < newSpecials && `. New specials started on ${shortDay(newSpecials)}, so prices and deals may have changed.`}</p>}
+      {priceDays.length > 0 && <p className="ps-price-days">{pricedAt} prices from {dayRange(Math.min(...priceDays), Math.max(...priceDays))}{Math.min(...priceDays) < newSpecials && `. New specials started on ${shortDay(newSpecials)}, so prices and deals may have changed.`}</p>}
+
+      {noPrices && <p className="ps-note ps-noprint" role="status">{noPrices}</p>}
 
       <NotChecked about={about} formData={formData} />
       <BudgetSummary budget={budget} about={about} results={results} mealPlan={mealPlan} />

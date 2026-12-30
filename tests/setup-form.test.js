@@ -9,7 +9,7 @@ const { needsIn, ALLERGIES } = require('../utils/food-needs');
 
 test('every answer in the form goes to the account and comes back', async () => {
   const { STANDARD, formFrom, profileOf } = await form;
-  const filled = Object.fromEntries(Object.entries(STANDARD).map(([name, value]) => [name, Array.isArray(value) ? ['milk', 'egg'] : typeof value === 'number' ? 5 : `my ${name}`]));
+  const filled = Object.fromEntries(Object.entries(STANDARD).map(([name, value]) => [name, Array.isArray(value) ? ['milk', 'egg'] : typeof value === 'number' ? 5 : `my ${name}`]).concat([['country', 'NZ'], ['store', 'New World']])); // those have to go together
   const kept = JSON.parse(JSON.stringify(profileOf(filled, { calories: 2000, protein: 100, fat: 60, carbs: 200 })));
   assert.deepEqual(formFrom(kept), filled);
   assert.deepEqual(kept.nutritionalTargets, { calories: 2000, protein: 100, fat: 60, carbs: 200 });

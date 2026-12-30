@@ -5,6 +5,7 @@ import { budgetFor } from '../../helpers/budget';
 import { ALLERGIES, DIETS } from '../../helpers/needs';
 import { focusName, isAdult } from '../../helpers/focus';
 import { levelsText } from '../../helpers/complexity';
+import { countryById, takesPostcode } from '../../helpers/countries';
 
 // Human-readable label maps
 const ACTIVITY_LABELS = {
@@ -61,6 +62,7 @@ const ReviewStep = ({ formData, measurementUnits = 'metric' }) => (
       title="You"
       rows={[
         ['Name', formData.name],
+        ['Country', countryById(formData.country).name],
         ['Height', formatHeight(formData.height, measurementUnits)],
         ['Weight', formatWeight(formData.weight, measurementUnits)],
         ['Age', formData.age],
@@ -89,7 +91,7 @@ const ReviewStep = ({ formData, measurementUnits = 'metric' }) => (
         ['Length', `${formData.days} day${formData.days > 1 ? 's' : ''}`],
         ['Meals per day', formData.eatingOccasions],
         ['Complexity', levelsText(formData)],
-        ['Store', formData.store],
+        ['Store', takesPostcode(formData.store) && formData.postcode ? `${formData.store}, near ${formData.postcode}` : formData.store],
         ['Budget', budgetText(formData)],
         ...(formData.pantry?.trim() ? [['At home', formData.pantry.trim()]] : []),
         ['Variety', formData.mealVariety],

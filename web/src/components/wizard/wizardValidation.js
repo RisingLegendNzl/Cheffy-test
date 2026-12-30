@@ -5,6 +5,8 @@
 //
 // UPDATED: Added mandatory name validation to the 'personal' step.
 
+import { isPostcode, takesPostcode } from '../../helpers/countries.js';
+
 const VALID_ACTIVITY_LEVELS = ['sedentary', 'light', 'moderate', 'active', 'veryActive'];
 const VALID_GOALS = ['maintain', 'cut_moderate', 'cut_aggressive', 'bulk_lean', 'bulk_aggressive'];
 
@@ -56,7 +58,7 @@ export const STEP_VALIDATORS = {
   // Nobody has to have a diet or an allergy
   needs: () => ({}),
 
-  preferences: () => ({}),
+  preferences: ({ store, postcode }) => (takesPostcode(store) && postcode && !isPostcode(postcode) ? { postcode: 'A postcode has 4 digits' } : {}),
 
   // Inspiration step is always valid — users can skip it
   inspiration: () => ({}),

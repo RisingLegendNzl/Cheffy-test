@@ -238,10 +238,10 @@ export function getCachedMeta() {
 }
 
 /**
- * What this person doesn't eat. The profile takes a moment to come from the account, and a plan that's made before that has to
+ * What this person doesn't eat, and where they shop. The profile takes a moment to come from the account, and a plan that's made before that has to
  * know it too.
  */
-export const keepNeeds = ({ diet, allergies, avoid }) => writeStorage(localStorage, KEYS.NEEDS, { diet, allergies, avoid });
+export const keepNeeds = ({ diet, allergies, avoid, country, postcode, store }) => writeStorage(localStorage, KEYS.NEEDS, { diet, allergies, avoid, country, postcode, store });
 export const keptNeeds = () => readStorage(localStorage, KEYS.NEEDS, null) || {};
 
 /** The dishes and flavours of the last plans, so the next one has others. */

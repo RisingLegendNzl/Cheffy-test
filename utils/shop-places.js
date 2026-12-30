@@ -10,8 +10,8 @@
 const { NOT_FOOD } = require('./shop-api');
 const { foodName, IMPLIED_FOODS } = require('./product-checker');
 
-const FRUIT = /^fruit/i, MEAT = /\b(?:meat|seafood)\b/i, DELI = /^deli\b/i, DAIRY = /^dairy/i, BAKERY = /^bakery/i, FROZEN = /^(?:frozen|freezer)/i;
-const PANTRY = /^pantry/i, WORLD = /\b(?:international|world|dietary)\b/i, SNACKS = /\bsnacks?\b/i, HEALTH = /\bhealth\b/i, DRINKS = /^drinks?\b/i;
+const FRUIT = /^fruit/i, MEAT = /\b(?:meat|seafood)\b/i, DELI = /^(?:deli|fridge)\b/i, DAIRY = /^(?:dairy|fridge)\b/i, BAKERY = /^bakery/i, FROZEN = /^(?:frozen|freezer)/i;
+const PANTRY = /^pantry/i, WORLD = /\b(?:international|world|dietary)\b/i, SNACKS = /\bsnacks?\b/i, HEALTH = /\bhealth\b/i, DRINKS = /^(?:hot & cold )?drinks?\b/i; // in New Zealand there's "Fridge, Deli & Eggs"
 
 /**
  * For each kind of food: the departments it can be in, the likeliest first, and what the shelf for it is called when that

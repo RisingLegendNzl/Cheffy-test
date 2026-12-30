@@ -508,6 +508,7 @@ const handleEditProfileClean = useCallback(() => {
                 onModelChange={setSelectedModel}
                 thinking={thinking}
                 onThinkingChange={setThinking}
+                country={formData.country}
                 measurementUnits={formData.measurementUnits || 'metric'}
                 onMeasurementUnitsChange={(units) => {
                     handleChange({ target: { name: 'measurementUnits', value: units } });

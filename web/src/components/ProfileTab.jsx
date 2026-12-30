@@ -7,6 +7,7 @@ import { GOAL_LABELS, ACTIVITY_LABELS } from '../constants';
 import { CheffyScale } from '../prep/scale';
 import { Shelves, Tape, Ticket, Tub } from '../prep/pieces';
 import { PlanNutrition } from './Nutrition';
+import { countryById } from '../helpers/countries';
 import { MissingLabels } from './MissingLabels';
 import { PlanFocus } from './PlanFocus';
 
@@ -35,6 +36,7 @@ const ProfileTab = ({ formData, nutritionalTargets, mealPlan, results, about, on
     ['Body fat', formData.bodyFat ? `${formData.bodyFat}%` : 'Not set'],
     ['Goal', goalName],
     ['Activity', activity?.label || formData.activityLevel],
+    ['Country', countryById(formData.country).name],
   ];
 
   return (

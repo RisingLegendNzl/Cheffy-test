@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
 import { addUp, amountIn, countedRows, describeAmount, inKcal, inKj, isLess, rowKey, tableRows } from '../helpers/nutrition';
+import { hasLabels } from '../helpers/countries';
 import { describeSmall, mostOf, vitaminsIn, vitaminsOf, worthListing } from '../helpers/vitamins';
 import { Icon } from '../prep/pieces';
 
@@ -146,7 +147,7 @@ export const ProductNutrition = ({ product, picked, facts, food, store, state, o
 
   if (facts?.source === 'missing') return <p className="ps-note">There are no nutrition numbers for {name} yet, so your meals don't count it.</p>;
   if (!facts) return <p className="ps-note" role="alert">The nutrition for this product couldn't be looked up. Open it again to retry.</p>;
-  const reason = !product || state === 'off' ? '' : label !== undefined ? `${store} has no nutrition numbers for this product.` : "The label couldn't be read just now.";
+  const reason = !product || state === 'off' ? '' : !hasLabels(store) ? `Cheffy can't read labels at ${store}.` : label !== undefined ? `${store} has no nutrition numbers for this product.` : "The label couldn't be read just now.";
   const { of: listedAs, near } = facts.nutrients || {};
   const from = facts.source === 'estimate' ? `Cheffy doesn't know ${name} yet, so these numbers are a rough estimate.`
     : listedAs && !near ? `These are the numbers of Food Standards Australia New Zealand for “${listedAs}”.` : `These are Cheffy's own numbers for ${name}.`;

@@ -4,6 +4,7 @@ import { Field, Segment, Select } from '../../prep/form';
 import { budgetHint, budgetOptions } from '../../helpers/budget';
 import { LEVEL_OPTIONS, levelHints, levelsOf } from '../../helpers/complexity';
 import { FOCUS_OPTIONS, FOCUS_PARTS, MOST_PARTS, flipPart, focusHint, isAdult } from '../../helpers/focus';
+import { aboutStore, countryById, storesIn, takesPostcode } from '../../helpers/countries';
 import DayPicker from './DayPicker';
 
 /** How involved breakfast, lunch and dinner are, each by itself. */
@@ -38,7 +39,19 @@ const Focus = ({ formData: { focus = '', focusParts = [] }, onChange }) => (
   </>
 );
 
-const MealPreferencesStep = ({ formData, onChange }) => (
+/** Where they shop. In New Zealand every store of a chain has its own prices, so there's a postcode too. */
+const Store = ({ formData: { country, store, postcode = '' }, onChange, error }) => (
+  <>
+    <Select label={`Grocery store in ${countryById(country).name}`} name="store" value={store} onChange={onChange} options={storesIn(country)} hint={aboutStore(store).note} />
+    {takesPostcode(store) && (
+      <Field label="Your postcode" optional error={postcode && error} hint={`Every ${store} has its own prices. Cheffy uses the one closest to this postcode, or ${aboutStore(store).usual} without one.`}>
+        {(box) => <input {...box} type="text" inputMode="numeric" name="postcode" value={postcode} onChange={({ target }) => onChange({ target: { name: 'postcode', value: target.value.replace(/\D/g, '').slice(0, 4) } })} placeholder="1010" autoComplete="postal-code" />}
+      </Field>
+    )}
+  </>
+);
+
+const MealPreferencesStep = ({ formData, onChange, errors = {} }) => (
   <div className="ps-form">
     <DayPicker value={formData.days} onChange={onChange} />
 
@@ -56,16 +69,7 @@ const MealPreferencesStep = ({ formData, onChange }) => (
 
     <Complexity formData={formData} onChange={onChange} />
 
-    <Select
-      label="Grocery store"
-      name="store"
-      value={formData.store}
-      onChange={onChange}
-      options={[
-        { value: 'Woolworths', label: 'Woolworths' },
-        { value: 'Coles', label: 'Coles' },
-      ]}
-    />
+    <Store formData={formData} onChange={onChange} error={errors.postcode} />
 
     <Select
       label="Budget"

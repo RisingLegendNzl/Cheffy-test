@@ -421,7 +421,7 @@ module.exports = async (request, response) => {
         log(`Breakfast ${levels.Breakfast}, lunch ${levels.Lunch}, dinner ${levels.Dinner}. Flavours: ${ideas.styles.map(({ name }) => name).join(', ')}`, 'INFO', 'FLAVOUR');
 
         const isOver = () => Date.now() > startedAt + labelMs;
-        shop = openShop(store, { log, isOver });
+        shop = openShop(store, { log, isOver, postcode: formData.postcode });
         const ready = shop?.start().catch(() => {}); // its categories
 
         // 1. A dish for every meal, and the foods for those
@@ -495,6 +495,7 @@ module.exports = async (request, response) => {
                 needed: filled.needed && Math.round(100 * Math.min(filled.needed, cost)) / 100, // the least the calories and macros take, in dollars. Null when these foods can't reach them.
                 better: better.filter(({ key }) => used.has(key)).map(({ name, product, instead, extra, why }) => ({ food: name, product: product.name, instead: instead.name, extra, why })),
                 asked: filled.wished, noNumbers: filled.noNumbers, standIns: filled.standIns.filter(inMeals), notThere: filled.notThere,
+                ...(ingredients.some(({ noAnswer }) => noAnswer) && { shopProblem: shop?.problem?.kind || 'down' }), // why some prices are only the usual ones
             },
             // What the plan kept to besides the numbers. notUsed: foods they asked for and can't have. unsure: foods without a product
             // that's sure to be fine.

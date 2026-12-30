@@ -16,6 +16,7 @@ const SettingsPanel = ({
   onClearDevice,
   hasUnsavedPlan = false,
   isMakingPlan = false,
+  country, // its stores
   // Measurement units
   measurementUnits = 'metric',
   onMeasurementUnitsChange,
@@ -99,7 +100,7 @@ const SettingsPanel = ({
           <p className="ps-field-hint">A higher level takes longer and uses more of your OpenAI credit. Extra High can take up to five minutes for a plan.</p>
         </section>
 
-        <ShopConnections />
+        <ShopConnections country={country} />
 
         <section>
           <h3 className="ps-legend">Developer logs</h3>

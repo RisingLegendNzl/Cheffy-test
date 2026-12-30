@@ -54,11 +54,11 @@ const tidied = ({ level, ...meal }) => ({
 });
 
 /** What the app asks, with anything it shouldn't have left out. */
-function asked({ store, food, meals, list, pantry, needs, preferredModel, thinking, wish }) {
+function asked({ store, postcode, food, meals, list, pantry, needs, preferredModel, thinking, wish }) {
   if (typeof food?.name !== 'string' || food.name.length > LONGEST_FOOD || typeof food.key !== 'string' || !Array.isArray(meals) || meals.length === 0 || typeof store !== 'string') throw refusal('Something is missing in the question.', 400);
   const fine = meals.slice(0, MOST_MEALS).filter((meal) => typeof meal?.id === 'string' && typeof meal.name === 'string' && Array.isArray(meal.items) && meal.items.some((item) => item?.food === food.key) && meal.old?.amount > 0).map(tidied);
   if (fine.length === 0) throw refusal('Something is missing in the question.', 400);
-  return { store, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && one.name.length <= LONGEST_FOOD && typeof one.key === 'string'), pantry: String(pantry || '').slice(0, 1000), needs: needs || null, preferredModel, thinking, wish: typeof wish === 'string' ? wish : null };
+  return { store, postcode, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && one.name.length <= LONGEST_FOOD && typeof one.key === 'string'), pantry: String(pantry || '').slice(0, 1000), needs: needs || null, preferredModel, thinking, wish: typeof wish === 'string' ? wish : null };
 }
 
 /** Looks for a food at the store and picks the product, like a plan does. Null when it isn't there, or nothing says it's fine. */
@@ -104,7 +104,7 @@ const text = (value, usual = '') => { const said = typeof value === 'string' ? v
  *   already, or whose price wasn't looked up. items: by meal, the food with its amount. check: what may be in it, to look for on the pack
  */
 async function swapOptions(question, { log }) {
-  const { store, food, meals, list, pantry, needs, preferredModel, wish } = asked(question), startedAt = Date.now(), isLate = () => Date.now() - startedAt > LOOKING_MS;
+  const { store, postcode, food, meals, list, pantry, needs, preferredModel, wish } = asked(question), startedAt = Date.now(), isLate = () => Date.now() - startedAt > LOOKING_MS;
   const limits = needsIn(needs), known = substitutesFor(food.name, { dishes: meals.map(({ name }) => name), limits }), grams = meals.reduce((sum, { old }) => sum + old.amount, 0);
   const onList = matcherFor(list.map((one) => ({ ...one, id: one.key, key: one.name }))), isAtHome = atHomeIn(pantry), inDish = matcherFor(meals.flatMap(({ items }) => items.map(({ key }) => ({ key }))));
 
@@ -124,7 +124,7 @@ async function swapOptions(question, { log }) {
   }
   const first = ideas.slice(0, MOST_OPTIONS + 2);
 
-  const shop = openShop(store, { log, isOver: isLate }), ready = shop?.start().catch(quiet);
+  const shop = openShop(store, { log, isOver: isLate, postcode }), ready = shop?.start().catch(quiet);
   await ready;
   const isScarce = shop?.calls?.left !== undefined && shop?.calls?.left !== null && shop.calls.left < FEW_CALLS;
   let looked = 0;
@@ -188,13 +188,13 @@ async function swapOptions(question, { log }) {
  * @returns {Promise<{ key: string, result: object|null, meals: object[] }>} meals: [{ id, items, name, description, instructions, water }]
  */
 async function makeSwap(question, { log }) {
-  const { store, food, meals, list, pantry, needs, preferredModel, thinking } = asked(question), { to } = question, startedAt = Date.now(), isLate = () => Date.now() - startedAt > MAKING_MS;
+  const { store, postcode, food, meals, list, pantry, needs, preferredModel, thinking } = asked(question), { to } = question, startedAt = Date.now(), isLate = () => Date.now() - startedAt > MAKING_MS;
   if (typeof to?.name !== 'string' || !to.name.trim() || to.name.length > LONGEST_FOOD) throw refusal('Something is missing in the question.', 400);
   const limits = needsIn(needs), banned = notAllowed(to.name, limits);
   if (banned) throw refusal(`${capital(to.name)} has ${banned.say === to.name ? 'something' : banned.say} in it that you don't have, so nothing was changed.`);
   const idea = { name: to.name, by: ['protein', 'kcal', 'fat', 'weight', 'use'].includes(to.by) ? to.by : 'weight', ratio: Math.min(10, Math.max(0.01, Number(to.ratio) || 1)) }, how = text(to.how);
 
-  const there = list.find(({ key }) => key === to.key), shop = there ? null : openShop(store, { log, isOver: isLate });
+  const there = list.find(({ key }) => key === to.key), shop = there ? null : openShop(store, { log, isOver: isLate, postcode });
   let key = there?.key, result = null, facts = there && (there.numbers || await tableFacts(there.name)), eggGrams = there?.eggGrams;
   try {
     if (!there) {

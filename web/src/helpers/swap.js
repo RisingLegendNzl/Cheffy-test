@@ -29,12 +29,12 @@ function numbersOf(result) {
  * @param {{ mealPlan: object[], results: object }} plan
  * @param {string} key - The food that has to go
  * @param {object[]} at - The meals it has to go from, from placesOf()
- * @param {{ store: string, pantry: string, needs: object|null, preferredModel: string, thinking: string, wish?: string }} about - thinking: how hard the model thinks. wish: a food they'd
+ * @param {{ store: string, postcode?: string, pantry: string, needs: object|null, preferredModel: string, thinking: string, wish?: string }} about - thinking: how hard the model thinks. wish: a food they'd
  *   like instead, which then comes first
  */
-export function swapQuestion({ results }, key, at, { store, pantry, needs = null, preferredModel, thinking, wish }) {
+export function swapQuestion({ results }, key, at, { store, postcode, pantry, needs = null, preferredModel, thinking, wish }) {
   return {
-    ...(wish && { wish }), store: results[key].store || store, pantry: pantry || '', needs, preferredModel, thinking, food: { key, name: results[key].originalIngredient },
+    ...(wish && { wish }), store: results[key].store || store, ...(postcode && { postcode }), pantry: pantry || '', needs, preferredModel, thinking, food: { key, name: results[key].originalIngredient },
     meals: at.map(({ id, meal }) => {
       const part = addUp(meal.items, results)?.parts.find(({ item }) => item.food === key), { type, name, level, instructions = [], items } = meal;
       return { id, type, name, ...(level && { level }), instructions, items, old: part ? { amount: part.item.amount, kcal: part.kcal, protein: part.protein, fat: part.fat } : null };

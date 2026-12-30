@@ -258,7 +258,7 @@ async function fetchPriceData(store, query, page = 1, log = console.log, { inTur
 // --- Vercel Handler ---
 // GET  ?store=&query=&page=  searches a store
 // GET  ?connections=1        how the stores' new APIs are doing, for Settings (utils/shop.js)
-// POST ?connect=Coles        tries one of them
+// POST ?connect=Coles        tries one of them. 'New Zealand' is one for three stores
 // POST ?swap=options         what can take an ingredient's place, and ?swap=make does it (utils/make-swap.js). They're here because
 //                            Vercel's free plan has room for twelve functions, and there are twelve.
 module.exports = async (req, res) => {
@@ -289,7 +289,7 @@ module.exports = async (req, res) => {
         const shopLog = (message, level = 'INFO', tag = 'SHOP') => { console.log(`[${level}] [${tag}] ${message}`); };
         try {
             if (req.query.connect && req.method === 'POST') return res.status(200).json(await checkConnection(req.query.connect, shopLog));
-            return res.status(200).json({ stores: await Promise.all(['Coles', 'Woolworths'].map(connectionOf)) });
+            return res.status(200).json({ stores: await Promise.all(['Coles', 'Woolworths', 'New Zealand'].map(connectionOf)) });
         } catch (error) {
             shopLog(`Connections: ${error.message}`, 'ERROR');
             return res.status(503).json({ message: "The store connections can't be checked right now." });

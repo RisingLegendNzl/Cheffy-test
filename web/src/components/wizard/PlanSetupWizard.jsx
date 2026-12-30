@@ -186,7 +186,7 @@ const PlanSetupWizard = ({
         return <FoodNeedsStep formData={formData} onChange={handleFieldChange} />;
       case 'preferences':
         return (
-          <MealPreferencesStep formData={formData} onChange={handleFieldChange} />
+          <MealPreferencesStep formData={formData} onChange={handleFieldChange} errors={STEP_VALIDATORS.preferences(formData)} />
         );
       case 'inspiration':
         return (

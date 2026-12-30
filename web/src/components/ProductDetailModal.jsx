@@ -34,7 +34,8 @@ const ProductFacts = ({ product, best }) => {
       {product.was > price && <span className="ps-product-per">Was <s>{dollars(product.was)}</s>, save {dollars(product.was - price)}</span>}
       {size && <span className="ps-item-packs">{size}</span>}
       {per100 && <span className="ps-product-per">{per100}</span>}
-      {product.checked_at && <span className="ps-product-per">Price from {shortDay(product.checked_at)}</span>}
+      {product.checked_at && <span className="ps-product-per">Price from {shortDay(product.checked_at)}{product.sold_at && `, ${product.sold_at}`}</span>}
+      {product.card && <span className="ps-product-per">Only with a membership card</span>}
       {deal && <span className="ps-deal is-open">{deal.terms} ({deal.price})</span>}
       {best && <span className="ps-tag" style={{ background: 'var(--ps-basil)', color: '#fff' }}>Cheapest per 100g</span>}
     </div>
@@ -110,7 +111,9 @@ const ProductDetailModal = ({
 
         {isFailed ? (
           <>
-            <p className="ps-note is-bad">We couldn't find this at the store you chose. You may need to pick it up somewhere else{swap ? ', or swap it' : ''}.</p>
+            {result.noAnswer
+              ? <p className="ps-note">{storeName} gave no price for this.{line?.cost > 0 && ` It usually costs about ${dollars(line.cost)} for what you need.`}</p>
+              : <p className="ps-note is-bad">We couldn't find this at the store you chose. You may need to pick it up somewhere else{swap ? ', or swap it' : ''}.</p>}
             {swap}
             {result.facts && nutrition(null)}
           </>
