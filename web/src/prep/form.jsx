@@ -32,11 +32,11 @@ export const Select = ({ label, name, value, onChange, options, error, hint }) =
   </Field>
 );
 
-/** Two or three short choices side by side. `small` sits next to a label. */
-export const Segment = ({ label, options, value, onChange, small = false }) => (
-  <div className={`ps-segment ${small ? 'is-small' : ''}`} role="radiogroup" aria-label={label}>
+/** A few short choices side by side. `small` sits next to a label, and `tight` has longer words or more of them. say: the whole of it, for a screen reader */
+export const Segment = ({ label, options, value, onChange, small = false, tight = false }) => (
+  <div className={`ps-segment ${small ? 'is-small' : ''} ${tight ? 'is-tight' : ''}`} role="radiogroup" aria-label={label}>
     {options.map((option) => (
-      <button key={option.value} type="button" role="radio" aria-checked={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>
+      <button key={option.value} type="button" role="radio" aria-checked={value === option.value} aria-label={option.say} onClick={() => onChange(option.value)}>{option.label}</button>
     ))}
   </div>
 );

@@ -371,7 +371,7 @@ test('a link says which store it is, in both countries', async () => {
     ['Woolworths', 'Woolworths NZ', 'Coles', 'PAK\'nSAVE', 'New World', null]);
 });
 test('a postcode has four digits, or is left out', async () => {
-  const { STEP_VALIDATORS } = await import('../web/src/components/wizard/wizardValidation.js'), check = (postcode, store = 'New World') => Object.keys(STEP_VALIDATORS.preferences({ country: 'NZ', store, postcode }));
+  const { CHECKS } = await import('../web/src/helpers/setupChecks.js'), check = (postcode, store = 'New World') => Object.keys(CHECKS.shop({ country: 'NZ', store, postcode }));
   assert.deepEqual([check(''), check('3204'), check('32'), check('32a4'), check('32', 'Woolworths NZ')], [[], [], ['postcode'], ['postcode'], []]);
 });
 test('the app knows when there were new specials in each country', async () => {

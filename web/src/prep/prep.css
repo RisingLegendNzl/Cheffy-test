@@ -85,7 +85,6 @@
   --ps-nip-rule: #1f3552;
   --ps-nip-edge: #1f3552;
   --ps-nip-line: #d5c9a6;
-  --ps-toast: #1f3552;
   --ps-log: #182b44;
 
   /* Tailwind's greys, for the log panels: see tailwind.config.js */
@@ -168,7 +167,6 @@
     --ps-nip-rule: #6f8fb3;
     --ps-nip-edge: #46607f;
     --ps-nip-line: #35465c;
-    --ps-toast: #2b4059;
     --ps-log: #1b2635;
 
     --tw-gray-300: 201 212 224;
@@ -430,7 +428,7 @@ button.ps-day { cursor: pointer; }
 .ps-day-dot[data-day="Fri"] { background: #247a43; }
 .ps-day-dot[data-day="Sat"] { background: #e5812a; color: #17221d; }
 .ps-day-dot[data-day="Sun"] { background: #20282a; }
-[data-theme="dark"] .ps-day-dot[data-day="Sun"] { background: #45566c; }
+[data-theme="dark"] .ps-day-dot[data-day="Sun"]:not(.is-waiting) { background: #45566c; }
 .ps-day-dot.is-on { width: 45px; height: 45px; border: 3px solid var(--ps-card); outline: 2.5px solid var(--ps-ink); }
 .ps-day-dot.is-waiting { background: transparent; color: var(--ps-muted); border: 1.8px dashed var(--ps-line-strong); box-shadow: none; }
 .ps-day-done { position: absolute; right: -3px; bottom: -3px; padding: 2.5px; border-radius: 50%; background: var(--ps-basil); color: #fff; box-shadow: 0 0 0 2px var(--ps-bench); }
@@ -639,9 +637,9 @@ button.ps-nip-open[aria-expanded="true"] { margin-bottom: 4px; }
    Before anything else runs. `scale`, so it adds to a transform that's there already. A busy or switched-off button stays put. */
 :root { --ps-ease: cubic-bezier(.2, .8, .2, 1); }
 :where(button, a.ps-btn, summary) { -webkit-tap-highlight-color: transparent; }
-:where(button.ps-snap, button.ps-tab, button.ps-day, button.ps-tick, button.ps-choice, button.ps-setup-step, button.ps-step-btn, button.ps-logs-btn, .ps-segment button, .ps-days-pick button, button.ps-option, button.ps-aisle-shut, .ps-meal, .ps-toast button) { transition: scale .12s var(--ps-ease); }
-:is(button, a).ps-btn:active:not(:disabled), .ps-tab:active:not(:disabled), .ps-choice:active, .ps-segment button:active, .ps-days-pick button:active { scale: .97; }
-:is(button.ps-snap, button.ps-day, button.ps-tick, button.ps-setup-step, button.ps-step-btn, button.ps-logs-btn, .ps-toast button):active:not(:disabled) { scale: .92; }
+:where(button.ps-snap, button.ps-tab, button.ps-day, button.ps-tick, button.ps-choice, button.ps-step-btn, button.ps-logs-btn, .ps-segment button, button.ps-option, button.ps-aisle-shut, .ps-meal, .ps-keys button, .ps-inserts button, .ps-prices button, .ps-plates button, .ps-chit-close, .ps-window-unit) { transition: scale .12s var(--ps-ease); }
+:is(button, a).ps-btn:active:not(:disabled), .ps-tab:active:not(:disabled), .ps-choice:active, .ps-segment button:active, :is(.ps-keys, .ps-prices, .ps-plates) button:active { scale: .97; }
+:is(button.ps-snap, button.ps-day, button.ps-tick, button.ps-step-btn, button.ps-logs-btn, .ps-chit-close):active:not(:disabled) { scale: .92; }
 :is(button.ps-option, button.ps-aisle-shut):active, .ps-meal:has(.ps-meal-open:active) { scale: .985; }
 :is(.ps-menu-item, .ps-item-open, .ps-switch-row):active:not(:disabled) { background: var(--ps-chip); }
 :is(.ps-link-btn, .ps-nip-open, .ps-aisle-open, .ps-with-btn button):active:not(:disabled) { opacity: .6; }
@@ -669,7 +667,7 @@ button.ps-nip-open[aria-expanded="true"] { margin-bottom: 4px; }
 }
 
 @media print {
-  .ps-apron, .ps-till-acts, .ps-toast, .ps-noprint { display: none !important; }
+  .ps-apron, .ps-till-acts, .ps-noprint { display: none !important; }
   .ps-bench { background: #fff !important; }
   .ps-card, .ps-enamel { box-shadow: none; border: 1px solid #bbb; }
   .ps-item { break-inside: avoid; }
@@ -801,54 +799,22 @@ button.ps-option[aria-checked="true"] { background: var(--ps-basil-wash); box-sh
 .ps-option-badge { padding: 1px 8px; border-radius: 6px; background: var(--ps-strip); color: var(--ps-strip-strong); font-size: 13px; line-height: 18px; font-weight: 700; }
 .ps-option-dot { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 25px; height: 25px; flex-shrink: 0; border-radius: 50%; border: 2px solid var(--ps-line-strong); color: #fff; }
 button.ps-option[aria-checked="true"] .ps-option-dot { border-color: var(--ps-basil); background: var(--ps-basil); }
-.ps-days-pick { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.ps-days-pick button { height: 48px; padding: 0; border: 0; border-radius: 12px; background: var(--ps-field); color: var(--ps-ink); box-shadow: inset 0 0 0 1.6px var(--ps-line); font: 800 18px var(--ps-slab); cursor: pointer; }
-.ps-days-pick button[aria-checked="true"] { background: linear-gradient(180deg, var(--ps-btn-top), var(--ps-btn-end)); color: #fff; box-shadow: 0 2px 4px rgba(23, 34, 29, .26); }
 
 /* ── Plan setup ── */
-.ps-setup { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 560px; margin: 0 auto; }
-.ps-setup-steps { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
-.ps-setup-steps li { display: flex; align-items: center; flex: 1; }
-.ps-setup-steps li:last-child { flex: 0 0 auto; }
-.ps-setup-steps li:not(:last-child)::after { content: ''; flex: 1; height: 3px; margin: 0 4px; border-radius: 2px; background: var(--ps-line); }
-.ps-setup-steps li.is-done:not(:last-child)::after { background: var(--ps-basil); }
-button.ps-setup-step { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--ps-card); color: var(--ps-muted); box-shadow: inset 0 0 0 2px var(--ps-line-strong); font: 800 17px var(--ps-slab); cursor: pointer; }
-button.ps-setup-step:disabled { cursor: default; }
-@media (max-width: 345px) { button.ps-setup-step { width: 40px; height: 40px; } } /* six of them have to fit */
-.ps-setup-steps .is-done button.ps-setup-step { background: var(--ps-basil); color: #fff; box-shadow: none; }
-.ps-setup-steps .is-now button.ps-setup-step { background: linear-gradient(180deg, var(--ps-btn-top), var(--ps-btn-end)); color: #fff; box-shadow: 0 0 0 3px var(--ps-bench), 0 0 0 5.5px var(--ps-heading); }
-.ps-setup-card { padding: 20px 18px 18px; }
-.ps-setup-head { margin-bottom: 18px; }
-.ps-setup-head p { margin: 5px 0 0; font-size: 15px; line-height: 21px; color: var(--ps-muted); }
 .ps-setup-foot { display: flex; gap: 10px; margin-top: 22px; }
 .ps-setup-foot .ps-btn:last-child { flex: 1; }
 .ps-link-btn { min-height: 32px; margin: -6px -8px -6px 0; padding: 0 8px; border: 0; background: none; color: var(--ps-link); font: 700 15px var(--ps-body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.ps-facts.is-flat { padding: 0 14px; border-radius: 14px; box-shadow: inset 0 0 0 1.6px var(--ps-hair); }
-.ps-facts.is-flat .ps-fact { min-height: 44px; }
-.ps-estimate { display: flex; flex-direction: column; gap: 13px; }
-.ps-estimate-main b { font-size: 28px; line-height: 32px; }
-.ps-readouts.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 
 /* ── Welcome, plan ready, messages ── */
 .ps-gate { position: fixed; inset: 0; z-index: 9999; display: flex; overflow-y: auto; padding: 24px 20px; }
 .ps-gate-card { display: flex; flex-direction: column; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; max-width: 420px; margin: auto; padding: 28px 22px 24px; text-align: center; }
 .ps-gate-card h1, .ps-pop-card h2 { margin: 0; }
-.ps-gate-card > p, .ps-pop-text { margin: 0; font-size: 16px; line-height: 23px; color: var(--ps-muted); }
+.ps-gate-card > p { margin: 0; font-size: 16px; line-height: 23px; color: var(--ps-muted); }
 .ps-gate-card form { width: 100%; text-align: left; }
 .ps-pop { position: fixed; inset: 0; display: flex; overflow-y: auto; padding: 20px; background: rgba(9, 17, 27, .6); font-family: var(--ps-body); }
 .ps-pop-card { display: flex; flex-direction: column; align-items: center; gap: 15px; box-sizing: border-box; width: 100%; max-width: 420px; margin: auto; padding: 24px 20px 22px; text-align: center; }
-.ps-pop-card .ps-readouts { width: 100%; }
 .ps-pop-card .ps-field { text-align: left; }
-.ps-toasts { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom) + var(--ps-dock, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; font-family: var(--ps-body); }
-.ps-toast { display: flex; align-items: center; gap: 10px; box-sizing: border-box; max-width: 440px; width: 100%; padding: 6px 6px 6px 16px; border-radius: 14px; background: var(--ps-toast); color: #fff; box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #93c5f0; pointer-events: auto; animation: ps-in .25s ease-out; }
-.ps-toast p { flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
-.ps-toast .ps-toast-act { flex-shrink: 0; width: auto; padding: 0 12px; background: rgba(255, 255, 255, .14); font: 700 15px/20px var(--ps-body); }
-.ps-toast button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; cursor: pointer; }
-.ps-toast.is-success { box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #5fd397; }
-.ps-toast.is-warning { box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #f2c521; }
-.ps-toast.is-error { box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #ff8e80; }
 
-.ps-toasts.is-above-logs { bottom: calc(54px + env(safe-area-inset-bottom)); }
 
 /* ── Settings and saved plans ── */
 .ps-switch-row { width: 100%; padding: 0; border: 0; background: none; color: var(--ps-ink); font: 600 16px var(--ps-body); text-align: left; cursor: pointer; }
@@ -867,8 +833,7 @@ button.ps-setup-step:disabled { cursor: default; }
 .ps-plan-edit { display: flex; gap: 8px; }
 .ps-plan-edit .ps-input { flex: 1; min-width: 0; }
 button.ps-step-btn.is-out { color: var(--ps-red-ink); }
-@media (prefers-reduced-motion: reduce) { .ps-toast { animation: none; } .ps-switch, .ps-switch::after { transition: none; } }
-.ps-setup { scroll-margin-top: calc(100px + env(safe-area-inset-top)); }
+@media (prefers-reduced-motion: reduce) { .ps-switch, .ps-switch::after { transition: none; } }
 
 /* ── The app's page ── */
 .ps-page { min-height: 100vh; box-sizing: border-box; padding: 14px 20px calc(24px + env(safe-area-inset-bottom)); }

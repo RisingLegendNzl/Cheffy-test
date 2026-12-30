@@ -24,7 +24,7 @@ import TimerDock from './TimerDock';
 import EmojiIcon from './EmojiIcon';
 import ProfileTab from './ProfileTab';
 import SavedPlansModal from './SavedPlansModal';
-import PlanSetupWizard from './wizard/PlanSetupWizard';
+import PlanSetup from './setup/PlanSetup';
 import NewUserProfileGate from './NewUserProfileGate';
 import EmptyTabState from './EmptyTabState';
 
@@ -32,10 +32,12 @@ import Header from './Header';
 import SettingsPanel from './SettingsPanel';
 import SuccessModal from './SuccessModal';
 import ToastContainer from './Toast';
+import MessagesSheet from './MessagesSheet';
 
 
 import { Z_INDEX } from '../constants';
 import { Field } from '../prep/form';
+import { needsLook, unread } from '../helpers/notices';
 
 // Category icon map for shopping list
 const CATEGORY_ICONS = {
@@ -180,6 +182,9 @@ const MainApp = ({
     handleEditProfile,
     handleSignOut,
     showToast,
+    notices = [],
+    noticesSeenAt = 0,
+    markNoticesSeen = () => {},
     
     // Plan Persistence
     savedPlans,
@@ -244,8 +249,14 @@ const MainApp = ({
         return handleGeneratePlan(e);
     };
 
+    // On phones plan setup is a page of its own, which starts at its top
+    useEffect(() => { if (isMenuOpen && isMobile) window.scrollTo({ top: 0, behavior: 'instant' }); }, [isMenuOpen, isMobile]);
+
     // The ingredient that's being swapped: { key, place }
     const [swapping, setSwapping] = useState(null);
+
+    // The messages are open while this has the moment they were last looked at, so the new ones can be marked
+    const [seenBefore, setSeenBefore] = useState(null);
 
     // Local state for SavedPlansModal
     const [showSavedPlansModal, setShowSavedPlansModal] = useState(false);
@@ -374,6 +385,14 @@ const handleEditProfileClean = useCallback(() => {
             <Header 
     userId={userId}
     userName={formData?.name || ''}
+    formData={formData}
+    savedCount={plansState === 'ready' ? savedPlans?.length || 0 : null}
+    unread={unread(notices, noticesSeenAt)}
+    isUrgent={needsLook(notices, noticesSeenAt)}
+    onOpenMessages={() => {
+        setSeenBefore(noticesSeenAt);
+        markNoticesSeen();
+    }}
     onOpenSettings={() => setIsSettingsOpen(true)}
     onNavigateToProfile={() => {
         handleTabChange('profile');
@@ -391,19 +410,19 @@ const handleEditProfileClean = useCallback(() => {
                 <div className="ps-cols">
                     {/* --- Plan setup: the left column, or its own page on phones --- */}
                     <div className={`ps-col-setup ${isMenuOpen ? '' : 'is-shut'}`}>
-                        <PlanSetupWizard
+                        <PlanSetup
                             formData={formData}
                             onChange={handleChange}
-                            onSliderChange={handleSliderChange}
                             onSubmit={handleGenerateAndRedirect}
                             loading={loading}
                             isAuthReady={isAuthReady}
-                            userId={userId}
                             firebaseConfig={firebaseConfig}
                             firebaseInitializationError={firebaseInitializationError}
                             onClose={() => setIsMenuOpen(false)}
                             isMobile={isMobile}
                             measurementUnits={formData.measurementUnits || 'metric'}
+                            isFamiliar={mealPlan?.length > 0 || savedPlans?.length > 0 || nutritionalTargets?.calories > 0}
+                            orderNo={plansState === 'ready' ? (savedPlans?.length || 0) + 1 : null}
                         />
                     </div>
 
@@ -460,13 +479,16 @@ const handleEditProfileClean = useCallback(() => {
                 </div>
             </div>
 
-            <ToastContainer toasts={toasts} onRemoveToast={removeToast} isAboveLogs={hasLogs} />
+            <ToastContainer toasts={toasts} onRemoveToast={removeToast} />
+            {seenBefore !== null && <MessagesSheet notices={notices} seenAt={seenBefore} onClose={() => setSeenBefore(null)} />}
             
                         <SuccessModal
                 isVisible={showSuccessModal}
-                title="Your Plan is Ready!"
-                message={`${Number(mealPlan?.length || formData.days) === 1 ? 'A day' : `${mealPlan?.length || formData.days} days`} of meals, weighed out for your goal.${budget ? ` The shopping comes to about $${Math.round(totalCost)}. Your ${budget.tier} budget is $${budget.from} to $${budget.to}.` : ''}`}
-                stats={planStats}
+                title="Your plan is ready"
+                lines={[
+                    ...planStats.map(({ label, value }) => ({ amount: String(value), says: Number(value) === 1 ? label.toLowerCase().replace(/s$/, '') : label.toLowerCase() })),
+                    ...(budget ? [{ amount: `$${Math.round(totalCost)}`, says: 'for the shopping', more: `Your ${budget.tier} budget is $${budget.from} to $${budget.to}` }] : []),
+                ]}
                 onViewPlan={async (planName) => {
                     // Save the plan using the user-provided name, then navigate
                     if (handleSavePlan) {

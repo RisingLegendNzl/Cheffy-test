@@ -89,7 +89,7 @@ const SavedPlansModal = ({
     const busy = loadingPlan;
 
     return (
-        <Sheet label="My saved plans" onClose={onClose} title={<h2 className="ps-sheet-title">My Saved Plans</h2>}>
+        <Sheet label="Saved plans" onClose={onClose} title={<h2 className="ps-sheet-title">Saved plans</h2>}>
             {plansState === 'failed' && (
                 <div className="ps-note is-bad" role="alert" style={{ marginBottom: 14 }}>
                     <p style={{ margin: 0 }}><b>Your saved plans couldn't be loaded.</b> They're still in your account. Check your connection and try again.</p>

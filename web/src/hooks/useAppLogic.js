@@ -4,6 +4,7 @@ import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import usePlanPersistence from './usePlanPersistence';
 import { authMessage } from '../helpers/authErrors';
+import { withNotice } from '../helpers/notices';
 import { priceList } from '../helpers/packs';
 import { withoutActions } from '../helpers/messages';
 import { STANDARD, formFrom, profileOf } from '../helpers/setupForm';
@@ -194,6 +195,7 @@ const useAppLogic = ({
     const setSelectedModel = useCallback((model) => setAi((prev) => withModel(prev, model)), []), setThinking = useCallback((level) => setAi((prev) => withLevel(prev, level)), []);
 
     const [toasts, setToasts] = useState([]);
+    const [notices, setNotices] = useState([]), [noticesSeenAt, setNoticesSeenAt] = useState(0); // every message since Cheffy was opened: see helpers/notices.js
     const [showSuccessModal, setShowSuccessModal] = useState(false);
     const [planStats, setPlanStats] = useState([]);
 
@@ -374,10 +376,12 @@ const useAppLogic = ({
 
     /** @param {{ label: string, run: Function }} [action] - A button in the message. That one stays until it's closed, or until
      *  something else is said. No message at all takes it away. */
-    const showToast = useCallback((message, type = 'info', duration = 3000, action = null) => {
+    const showToast = useCallback((message, type = 'info', duration = type === 'error' || type === 'warning' ? 6000 : 3000, action = null) => {
         const id = Date.now();
         setToasts(message ? [{ id, message, type, duration: action ? 0 : duration, action }] : []);
+        if (message) setNotices((prev) => withNotice(prev, { id, message, type, at: id }));
     }, []);
+    const markNoticesSeen = useCallback(() => setNoticesSeenAt(Date.now()), []);
     
     const removeToast = useCallback((id) => {
       setToasts(prev => prev.filter(toast => toast.id !== id));
@@ -626,6 +630,7 @@ const useAppLogic = ({
         if (lastUser.current && lastUser.current !== userId) {
             clearScreen();
             setToasts(withoutActions);
+            setNotices([]);
         }
         lastUser.current = userId;
     }, [userId, clearScreen]);
@@ -1465,6 +1470,9 @@ const useAppLogic = ({
         selectedModel,
         thinking,
         toasts,
+        notices,
+        noticesSeenAt,
+        markNoticesSeen,
         showSuccessModal,
         planStats,
         macroDebug, 

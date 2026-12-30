@@ -408,12 +408,12 @@ export const ACTIVITY_LABELS = {
     icon: '🏃',
   },
   active: {
-    label: 'Very Active',
+    label: 'Active',
     description: 'Hard exercise 6-7 days/week',
     icon: '🏋️',
   },
   veryActive: {
-    label: 'Extremely Active',
+    label: 'Very Active',
     description: 'Very hard exercise & physical job',
     icon: '💪',
   },

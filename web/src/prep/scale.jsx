@@ -17,7 +17,7 @@ const at = (cy, r, deg) => {
 const within = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
 /** The window with tick marks, a red band up to `share` (0 to 1) and a pointer at its end. */
-const Dial = ({ top, share, trembling }) => {
+export const Dial = ({ top, share, trembling = false }) => {
   const id = useShapeId();
   const cy = top + 14 + RADIUS, left = CX - DIAL_W / 2, right = CX + DIAL_W / 2, r = RADIUS + 14;
   const drop = r - Math.sqrt(r ** 2 - (DIAL_W / 2 - 14) ** 2);

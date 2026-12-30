@@ -401,6 +401,9 @@ const App = () => {
                     // Toasts
                     toasts={logic.toasts}
                     removeToast={logic.removeToast}
+                    notices={logic.notices}
+                    noticesSeenAt={logic.noticesSeenAt}
+                    markNoticesSeen={logic.markNoticesSeen}
                     
                     // Handlers
                     handleGeneratePlan={logic.handleGeneratePlan}

@@ -163,7 +163,7 @@ export const MealPicture = ({ meal, eaten = false, big = false, className, child
 };
 
 /** Tubs standing on steel shelves, four to a shelf, with their names on the rail. */
-/** onPick: makes the items with `pick` in them buttons, and gets that back. label: what the button does, for a screen reader */
+/** onPick: makes the items with `pick` in them buttons, and gets that back. label: what the button does, for a screen reader. pressed: for one that can be on or off */
 export const Shelves = ({ items, perShelf = 4, className, onPick }) => {
   const rows = [];
   for (let i = 0; i < items.length; i += perShelf) rows.push(items.slice(i, i + perShelf));
@@ -179,7 +179,7 @@ export const Shelves = ({ items, perShelf = 4, className, onPick }) => {
               </>
             );
             return onPick && item.pick
-              ? <li key={item.id}><button type="button" className="ps-shelf-item" aria-label={item.label} onClick={() => onPick(item.pick)}>{inside}</button></li>
+              ? <li key={item.id}><button type="button" className="ps-shelf-item" aria-label={item.label} aria-pressed={item.pressed} onClick={() => onPick(item.pick)}>{inside}</button></li>
               : <li key={item.id} className="ps-shelf-item">{inside}</li>;
           })}
         </ul>

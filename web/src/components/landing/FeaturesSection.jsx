@@ -1,7 +1,7 @@
 // web/src/components/landing/FeaturesSection.jsx
 import React from 'react';
 import { DayDots, MealPicture, Ticket, Tub } from '../../prep/pieces';
-import { Needle } from '../wizard/stepIcons';
+import { Needle } from '../setup/pictures';
 
 const BOWL = { name: 'Chicken rice broccoli', items: [{ key: 'chicken' }, { key: 'rice' }, { key: 'broccoli' }] };
 const PASTA = { name: 'Pasta mince parmesan', items: [{ key: 'pasta' }, { key: 'beef mince' }, { key: 'parmesan' }] };
