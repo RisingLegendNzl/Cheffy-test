@@ -28,8 +28,10 @@ const { modelsFor } = require('./llm-provider.js');
 const { swapCoachPrompt } = require('./plan-prompts');
 const { rewriteRecipe } = require('./recipe-writer');
 const { isLevel } = require('./complexity');
+const { thinkingIn } = require('./thinking');
 
 const SECOND = 1000;
+// It's a short question while somebody waits, so it's answered without much thought. The recipe that comes after it does get that.
 const COACH_AI = { timeoutMs: 16 * SECOND, backupAfterMs: 6 * SECOND };
 const LOOKING_MS = 20 * SECOND, MAKING_MS = 60 * SECOND; // no new searches or labels after that
 const MOST_OPTIONS = 8, MOST_LOOKED_FOR = 4;  // each food that's looked for takes one to three of the month's calls
@@ -52,11 +54,11 @@ const tidied = ({ level, ...meal }) => ({
 });
 
 /** What the app asks, with anything it shouldn't have left out. */
-function asked({ store, food, meals, list, pantry, needs, preferredModel, wish }) {
+function asked({ store, food, meals, list, pantry, needs, preferredModel, thinking, wish }) {
   if (typeof food?.name !== 'string' || food.name.length > LONGEST_FOOD || typeof food.key !== 'string' || !Array.isArray(meals) || meals.length === 0 || typeof store !== 'string') throw refusal('Something is missing in the question.', 400);
   const fine = meals.slice(0, MOST_MEALS).filter((meal) => typeof meal?.id === 'string' && typeof meal.name === 'string' && Array.isArray(meal.items) && meal.items.some((item) => item?.food === food.key) && meal.old?.amount > 0).map(tidied);
   if (fine.length === 0) throw refusal('Something is missing in the question.', 400);
-  return { store, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && one.name.length <= LONGEST_FOOD && typeof one.key === 'string'), pantry: String(pantry || '').slice(0, 1000), needs: needs || null, preferredModel, wish: typeof wish === 'string' ? wish : null };
+  return { store, food, meals: fine, list: (Array.isArray(list) ? list : []).slice(0, MOST_FOODS).filter((one) => typeof one?.name === 'string' && one.name.length <= LONGEST_FOOD && typeof one.key === 'string'), pantry: String(pantry || '').slice(0, 1000), needs: needs || null, preferredModel, thinking, wish: typeof wish === 'string' ? wish : null };
 }
 
 /** Looks for a food at the store and picks the product, like a plan does. Null when it isn't there, or nothing says it's fine. */
@@ -186,7 +188,7 @@ async function swapOptions(question, { log }) {
  * @returns {Promise<{ key: string, result: object|null, meals: object[] }>} meals: [{ id, items, name, description, instructions, water }]
  */
 async function makeSwap(question, { log }) {
-  const { store, food, meals, list, pantry, needs, preferredModel } = asked(question), { to } = question, startedAt = Date.now(), isLate = () => Date.now() - startedAt > MAKING_MS;
+  const { store, food, meals, list, pantry, needs, preferredModel, thinking } = asked(question), { to } = question, startedAt = Date.now(), isLate = () => Date.now() - startedAt > MAKING_MS;
   if (typeof to?.name !== 'string' || !to.name.trim() || to.name.length > LONGEST_FOOD) throw refusal('Something is missing in the question.', 400);
   const limits = needsIn(needs), banned = notAllowed(to.name, limits);
   if (banned) throw refusal(`${capital(to.name)} has ${banned.say === to.name ? 'something' : banned.say} in it that you don't have, so nothing was changed.`);
@@ -211,7 +213,7 @@ async function makeSwap(question, { log }) {
   const models = modelsFor(preferredModel, log);
   const written = await Promise.all(meals.map(async (meal) => {
     const item = itemWith({ key: to.name, food: key }, amountFor(idea, meal.old, facts), facts, { eggGrams }), items = meal.items.map((one) => (one.food === food.key ? item : one));
-    const recipe = await rewriteRecipe({ ...meal, items }, { from: food.name, to: to.name, how, needs, models, log });
+    const recipe = await rewriteRecipe({ ...meal, items }, { from: food.name, to: to.name, how, needs, models, thinking: thinkingIn(thinking, models[0]), log });
     return recipe && { id: meal.id, items, ...recipe };
   }));
   if (written.some((meal) => !meal)) throw refusal(`${meals.length > 1 ? 'The recipes' : 'The recipe'} couldn't be written well with ${to.name}, so nothing was changed. You can try again.`);

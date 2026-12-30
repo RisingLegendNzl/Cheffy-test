@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize.js';
 import { amountOf, describeWater, nameOf, tagOf } from '../helpers/amounts.js';
 import { effortText } from '../helpers/complexity.js';
+import { notesOf } from '../helpers/chefNotes.js';
 import { canPutBack, canSwap, swapsIn } from '../helpers/swap.js';
 import VoiceCookingButton from './voice/VoiceCookingButton.jsx';
 import { shortName } from '../prep/food';
@@ -61,7 +62,7 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
   if (meal.water > 0) items.push({ name: 'Water', amount: describeWater(meal.water) }); // not one of the plan's foods, but it's in the recipe
   const canPick = items.some(({ food }) => food), place = placeOf(mealPlan, meal);
   const steps = meal.instructions || [];
-  const kcal = Math.round(meal.subtotal_kcal || 0), effort = effortText(meal);
+  const kcal = Math.round(meal.subtotal_kcal || 0), effort = effortText(meal), notes = notesOf(meal);
   const readouts = [
     [kcal.toLocaleString(), 'kcal'],
     [`${Math.round(meal.subtotal_protein || 0)}g`, 'Protein'],
@@ -133,6 +134,15 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
               })}
             </ol>
             {finished && <p className="ps-note is-good ps-in" role="status" style={{ marginTop: 12, textAlign: 'center' }}>All done. Enjoy your meal!</p>}
+          </section>
+        )}
+
+        {notes.length > 0 && (
+          <section aria-label="Chef's notes">
+            <div className="ps-aisle-tab"><Tape as="h3" size={18} turn={1.2}>Chef's notes</Tape></div>
+            <dl className="ps-card ps-chef-notes">
+              {notes.map(({ id, label, text }) => <div key={id}><dt>{label}</dt><dd>{text}</dd></div>)}
+            </dl>
           </section>
         )}
 

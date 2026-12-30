@@ -4,6 +4,9 @@
  * What the AI is asked while a plan is made: the dishes to choose from, which foods are worth a better product, and the recipe for one
  * dish. All in Gemini's shape. utils/llm-provider.js translates it for OpenAI's models.
  *
+ * Who cooks, how it thinks about food and how far it goes is in utils/chef.js, and starts every question about dishes. What's here is the
+ * job at hand: what the app needs back, and the rules that it checks. Where those two pull apart, the job comes first (FIRST).
+ *
  * The dishes are asked for in two questions at once, breakfasts with snacks and lunches with dinners, since that's twice as quick.
  */
 
@@ -17,6 +20,9 @@ const { pickStyles, pickBreakfasts, describeStyles, describeBreakfasts, describe
 const { focusIn, describeFocus } = require('./focus');
 const { withoutPrivate } = require('./claims');
 const { asksForIt, isSlow, slowDishLine, SLOW_RECIPE } = require('./slow-cooking');
+const { chefBrain, chefMind, asksForCourses, isCourses, coursesLine, COURSES_RECIPE } = require('./chef');
+const { askForNotes } = require('./chef-notes');
+const { equipmentIn } = require('./equipment');
 
 const MEALS = {
   3: ['Breakfast', 'Lunch', 'Dinner'],
@@ -39,21 +45,29 @@ const BASICS = {
   'Quality Focus': ['free range eggs', 'milk', 'wholegrain bread', 'greek yoghurt', 'seasonal fruit', 'potatoes', 'onions', 'rice', 'pasta'],
 };
 
-const COOK = `You are a chef who cooks for real people at home, and you know what groceries cost. You think up the dishes for one person's meal plan. An app then looks up what every food costs at their supermarket today, picks the dishes that fit the budget and the targets best, sets the exact portions and has the recipes written.
+const COOK = `THE JOB: DISHES FOR ONE PERSON'S MEAL PLAN
+You think up the dishes. An app then looks up what every food costs at their supermarket today, picks the dishes that fit the budget and the targets best, sets the exact portions and has the recipes written.
+
+WHAT COMES FIRST when two things pull apart
+1. What they can't eat, and what's safe.
+2. What they ask for.
+3. How involved each meal may be, the budget, and what the shop has. Your best work fits inside that: a small budget or ten minutes asks for a better idea, not for a poorer dish.
+4. Your own ideas.
 
 A DISH
-- Start from a dish that people really make and love, with a name of its own, and then write down what goes in it. Never the other way around: foods that are cheap, healthy or left over don't make a dish. If you've never seen it on a table or in a cafe, leave it out.
-- Everything in it has a job: the main thing, what goes with it, the sauce, the crunch, the freshness. It all tastes good together.
-- "name": what a good cafe would call it, in 2 to 7 words: how it's cooked or seasoned, the main food, and what comes with it. Only foods that are in it. No "healthy", "power" or "protein".
+- It has a root in something that people really make and love. Find that first, then make it yours, and then write down what goes in it. Never the other way around: foods that are cheap, healthy or left over don't make a dish. If it would puzzle people on a table or in a cafe, leave it out.
+- "name": what a good cafe or restaurant would call it, in 2 to 7 words: how it's cooked or seasoned, the main food, and what comes with it. Only foods that are in it. No "healthy", "power" or "protein".
 - "foods": everything that goes in it for one person and one meal, the main thing first and its seasonings last, with how much of each: grams, or ml for liquids. Rice, pasta, oats and lentils dry, meat and fish raw, canned beans drained. Whole eggs, slices of bread, wraps and pieces of fruit by how many: "free range eggs":2, "wholemeal bread":2, "bananas":1.
+- The sauce, the crunch and the finish are foods too. What isn't in "foods" can't be used by whoever writes the recipe, so put in what the dish needs to be complete: pasta with its sauce, a salad with its dressing, meat with its side, a pie with its topping, porridge with three times as much milk as oats.
 - Name a food the way its supermarket label does: "chicken thigh fillets", "low fat milk", "canned chickpeas", "ground cumin". The same food has the same name in every dish.
-- Each dish is complete: pasta with its sauce, a salad with its dressing, meat with its side, a pie with its topping, porridge with three times as much milk as oats. "olive oil" is what it's fried, roasted or dressed in. Leave out water, salt and pepper, they go without saying. Nobody has anything else at home, unless they say so.
+- "olive oil" is what it's fried, roasted or dressed in. Leave out water, salt and pepper, they go without saying. Nobody has anything else at home, unless they say so.
 
-HOW IT GETS ITS TASTE
-- A savoury dish has something deep (browned onion, garlic, spices, soy sauce, tomato paste, parmesan), something sour (lemon, lime, vinegar, yoghurt, tomatoes) and something fresh, creamy or crunchy. A sweet one has a spice, citrus, cocoa or honey.
-- All the seasonings in a dish come from one kitchen: never soy sauce with oregano, or curry powder with parmesan.
-- For one person: garlic 5 (a clove), fresh ginger 5, a ground spice 1 to 3, a dried herb 1, fresh herbs 5 to 15, soy or fish sauce 10 to 15, lemon, lime or vinegar 10 to 25, curry paste 25, tomato paste 15, stock 150 to 400.
-- Seasonings last for weeks, so a few of them can turn the same basics into very different dishes.`;
+SEASONING, IN AMOUNTS FOR ONE PERSON
+- A savoury dish has something deep, something sour (lemon, lime, vinegar, yoghurt, tomatoes) and something fresh, creamy or crunchy. A sweet one has a spice, citrus, cocoa or honey.
+- All the seasonings in a dish come from one kitchen, or from two that share a border: never soy sauce with oregano, or curry powder with parmesan.
+- Garlic 5 (a clove), fresh ginger 5, a ground spice 1 to 3, a dried herb 1, fresh herbs 5 to 15, soy or fish sauce 10 to 15, lemon, lime or vinegar 10 to 25, curry paste 25, tomato paste 15, stock 150 to 400.
+- Seasonings last for weeks, so a few of them can turn the same basics into very different dishes.
+`;
 
 const EARLY = `
 BREAKFASTS
@@ -95,30 +109,39 @@ Answer with one line of JSON and nothing else. No swaps at all is fine too:
 {"swaps":[{"food":3,"option":2,"why":"..."}]}`;
 
 /**
- * The rules for a recipe, for how involved it is. Without a level it's written like an intermediate one, with nothing said about the time.
- * slowly: it's a braise or a stew that takes hours
+ * The rules for a recipe: the chef, how involved it is, and what the app checks. Without a level it's written like an intermediate one, with
+ * nothing said about the time.
+ * slowly: it's a braise or a stew that takes hours. courses: it's a menu by itself. thinking: from utils/thinking.js
  */
-const chefFor = (level, slowly) => `You are an expert chef who writes clear recipes for home cooks, for food they want to make again.
-${LEVELS[level] ? `
+function chefFor(level, { slowly = false, courses = false, thinking = 'instant' } = {}) {
+  const notes = askForNotes(thinking);
+  return `${chefBrain(thinking, 'recipe')}
+
+THE JOB: ONE RECIPE
+The dish, its ingredients and their amounts are decided, and bought. You make the most of exactly those, for a home cook who wants to make it again. How involved it may be, below, is what they picked themselves: be as good as you can within it, never longer.
+${LEVELS[level] && !courses ? `
 HOW INVOLVED IT IS: ${level.toUpperCase()}
 ${LEVELS[level].recipe}
+` : ''}${courses ? `
+${COURSES_RECIPE}
 ` : ''}${slowly ? `
 ${SLOW_RECIPE}
 ` : ''}
-HOW IT GETS ITS TASTE
+AT THE STOVE
 - Season while cooking, not only at the end: each part of the dish gets its own salt, spice or sauce.
 - Let things brown. A hot pan, meat patted dry, and room between the pieces. Loosen what sticks to the pan with a little of the stock, vinegar, lemon juice or measured water, and keep it as sauce.
 - Ground spices and pastes go in the hot oil for about 30 seconds, until they smell, before anything wet. Dried herbs go in early, and fresh ones at the very end. Garlic burns, so it goes in after the onion.
 - Something sour, such as lemon, lime or vinegar, goes in last, off the heat. Then finish with what's fresh, creamy or crunchy.
 - End by having them taste it, and say which ingredient from the list to add a little more of if it's flat.
+- Use ordinary home equipment: a stove, an oven, pans. When they've said what they have or don't have, use that, with the heat and times that go with it.
 - Only do what suits the dish: a bowl of muesli has nothing to brown.
 
 THE RULES
 - "name": the name you're given. When you're told it doesn't fit, a short new one that names only foods on the ingredient list.
-- "description": one appetising sentence that says how the dish tastes. Mention only foods on the ingredient list.
+- "description": one appetising sentence that says how the dish tastes and what makes it worth making. Mention only foods on the ingredient list.
 - "instructions": the steps in cooking order, each one to three short sentences that say what to do, how hot, how long, and what it should look like.
 - "minutes": how long it takes in all, from the first cut to the table. Leave out hours that nobody stands by for, such as soaking overnight.
-- Use every ingredient on the list in the steps, by its name, and nothing that isn't on it, not even as an option or a garnish. That goes for oil, salt, pepper, herbs, spices and sauces too. Use the amounts listed.
+${notes.rules}- Use every ingredient on the list in the steps, by its name, and nothing that isn't on it, not even as an option or a garnish. That goes for oil, salt, pepper, herbs, spices and sauces too. Use the amounts listed.
 - Only water can be added. Every time you use water, say how much in ml or L: "Simmer the rice in 160ml water", "Boil the pasta in 1L water". Rice, pasta and other grains always get their own amount of water, never "according to the packet". Stock on the list counts as part of it.
 - "water": all the water the steps use together, in ml. 0 when there is none.
 - The amounts of rice, pasta and other grains are dry, unless the list says cooked. Say so in the step: "80g dry rice".
@@ -127,9 +150,13 @@ THE RULES
 - Never tell anyone to wash or rinse raw meat, poultry, fish or eggs: that spreads bacteria. Say to pat meat dry with paper towel if it needs it, and once, right after it's cut or seasoned raw, to wash hands, knife and board. That's for raw meat, poultry and fish only, not for garlic, beans or anything else.
 
 Answer with one line of JSON and nothing else:
-{"name":"...","description":"...","instructions":["...","..."],"minutes":25,"water":160}`;
+{"name":"...","description":"...","instructions":["...","..."],"minutes":25,"water":160${notes.shape}}`;
+}
 
-const SWAP_COACH = `You are an expert chef. Someone wants one ingredient out of the dishes they've planned, and asks what can take its place. You judge a list of ideas for exactly these dishes.
+const SWAP_COACH = `${chefMind}
+
+THE JOB: ANOTHER INGREDIENT
+Someone wants one ingredient out of the dishes they've planned, and asks what can take its place. You judge a list of ideas for exactly these dishes.
 
 - First think of what the ingredient does there: is it the main protein, does it hold the dish together, make it creamy, or give it salt, sourness, sweetness, crunch or bulk? "does": that, in at most 8 plain words.
 - "fit": "close" when they'd hardly notice, "different" when it's good but another dish, and "no" when it ruins the dish: it falls apart, stays raw, splits the sauce or clashes with the rest. Be strict.
@@ -184,13 +211,14 @@ function menuParts(repeats) {
  * @param {object} [ask.ideas] - From ideasFor(): what makes this plan another one than the last
  * @param {{ advice: string, isTight: boolean }} [ask.spend] - From adviceFor() in utils/budget.js: how to shop for the money there is
  * @param {string[]} [ask.wishes] - What they ask for that belongs in these meals, in their words
+ * @param {string} [ask.thinking] - How far the chef goes: a level from utils/thinking.js
  * @param {boolean} [ask.isElsewhere] - What they ask for is all for the other meals
  */
-function menuPrompt({ types, days, formData, perMeal, spend = null, ideas = ideasFor({ days, formData }), wishes = [], isElsewhere = false, now = new Date() }) {
+function menuPrompt({ types, days, formData, perMeal, spend = null, ideas = ideasFor({ days, formData }), wishes = [], isElsewhere = false, thinking = 'instant', now = new Date() }) {
   const { store, costPriority, mealVariety, pantry } = formData, cuisine = withoutPrivate(formData.cuisine), levels = levelsIn(formData), limits = needsIn(formData), isEarly = types.some((type) => EARLY_MEALS.includes(type)), advice = spend?.advice || costPriority, isTight = Boolean(spend?.isTight), isSmall = isTight || advice === 'Extreme Budget';
   const { repeats } = menuSizeFor(costPriority, { variety: mealVariety, days, meals: mealsFor(parseInt(formData.eatingOccasions, 10)) }), { from, to } = budgetFor(costPriority, days), main = types.filter((type) => type !== 'Snack');
   const basics = said(BASICS, advice, 'Best Value').filter((food) => !notAllowed(food, limits)), sizeOf = (type) => (type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main), size = (type) => amounts(sizeOf(type));
-  return payload(`${COOK}${isEarly ? EARLY : MAINS}${ANSWER}`, [
+  return payload(`${chefBrain(thinking, 'menu')}\n\n${COOK}${isEarly ? EARLY : MAINS}\n${ANSWER}`, [
     `Write ${types.map((type) => countOf(type, repeats[type].ask)).join(' and ')} to choose from, your best ideas first. Each is another dish.`,
     ...types.map((type) => `One ${NAMES[type][0]}: about ${size(type)}.`),
     'The app sets the exact portions, so the balance matters more than the numbers.',
@@ -198,6 +226,7 @@ function menuPrompt({ types, days, formData, perMeal, spend = null, ideas = idea
     describeNeeds(limits),
     wishes.length > 0 && `They ask for: ${wishes.join('; ')}. Every one of those is a dish here, whatever the budget is, made the way people know and love it.`,
     wishes.some(asksForIt) && slowDishLine(!notAllowed('diced beef', limits)),
+    ...wishes.filter(asksForCourses).slice(0, 1).map(coursesLine),
     cuisine && !isElsewhere && `What they said they feel like eating: "${cuisine}". The rest suits that too.`,
     ...main.map((type) => levelLine(type, levelOf(levels, type))),
     isSmall && main.some((type) => levels[type] === 'advanced') && 'On this budget an advanced dish is about technique, time and spices, and not about dearer foods.',
@@ -231,13 +260,16 @@ function swapPrompt({ formData, room, foods }) {
   ].join('\n'), 0.3);
 }
 
-const takesHours = ({ name, items }) => isSlow(name, items.map(({ key }) => key));
+const aboutDish = ({ name, items }, thinking) => ({ slowly: isSlow(name, items.map(({ key }) => key)), courses: isCourses(name), thinking });
 
-/** missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js. formData: for what they can't eat */
-function recipePrompt(meal, missing = [], formData = {}) {
+/**
+ * missing: foods in the meal's name that aren't in it, from notInIt() in utils/dish-check.js. formData: for what they can't eat and what they
+ * said about their kitchen. thinking: a level from utils/thinking.js
+ */
+function recipePrompt(meal, missing = [], formData = {}, thinking = 'instant') {
   const needs = describeNeeds(needsIn(formData)), kept = needs ? `\n${needs} So don't mention any of that, not even as an option.` : '';
-  const rename = missing.length > 0 ? `\nThat name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one.` : '';
-  return payload(chefFor(meal.level, takesHours(meal)), `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}${item.aside ? ', on the side' : ''}`).join('\n')}`, 0.4);
+  const rename = missing.length > 0 ? `\nThat name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one.` : '', kitchen = equipmentIn(formData.cuisine), theirs = kitchen ? `\nAbout their kitchen they said: "${kitchen}".` : '';
+  return payload(chefFor(meal.level, aboutDish(meal, thinking)), `Write the recipe for "${meal.name}" (${meal.type}, 1 serving).${rename}${kept}${theirs}\nIngredients:\n${meal.items.map((item) => `- ${describeItem(item)}${item.aside ? ', on the side' : ''}`).join('\n')}`, 0.4);
 }
 
 /** An item of a plan the app has, the way describeItem() reads it. */
@@ -269,9 +301,9 @@ function swapCoachPrompt({ food, meals, ideas, more, needs }) {
  * @param {string[]} [missing] - What the name says that isn't in it anymore
  * @param {string[]} [problems] - What was wrong with the last try
  */
-function swapRecipePrompt(meal, { from, to, how }, { missing = [], problems = [], needs } = {}) {
+function swapRecipePrompt(meal, { from, to, how }, { missing = [], problems = [], needs, thinking = 'instant' } = {}) {
   const cannot = describeNeeds(needsIn(needs));
-  return payload(chefFor(meal.level, takesHours(meal)), [
+  return payload(chefFor(meal.level, aboutDish(meal, thinking)), [
     `Write the recipe for "${meal.name}" (${meal.type}, 1 serving) again, now with ${to} instead of ${from}.`,
     `Keep the dish and its steps as far as they still fit. Change what's different with ${to}: the cutting, the times, the order, and how to tell it's done.${how ? ` ${how}.` : ''} Don't mention ${from}, or that it was replaced.`,
     missing.length > 0 && `That name doesn't fit: there's no ${missing.join(' or ')} in it. Give it a new one that's close to it.`,

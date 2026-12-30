@@ -7,7 +7,7 @@ import { CheffyScale } from '../prep/scale';
 import { DayDots, Icon, Shelves, TapeName, Ticket, Tub } from '../prep/pieces';
 import { shortName } from '../prep/food';
 import { formatIngredientName } from '../helpers/humanize';
-import { EMPTY_PREP, marketDial } from '../helpers/prepProgress';
+import { EMPTY_PREP, marketDial, recipesDial } from '../helpers/prepProgress';
 
 const STEPS = [['targets', 'Targets'], ['market', 'Dishes'], ['planning', 'Portions'], ['recipes', 'Recipes']];
 const STEP_ORDER = [...STEPS.map(([key]) => key), 'complete'];
@@ -86,7 +86,7 @@ const EmptyShelf = ({ slot }) => (
   </section>
 );
 
-const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY_PREP }) => {
+const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY_PREP, thinking }) => {
   const totalDays = parseInt(formData?.days, 10) || 7;
   const store = formData?.store || 'the store';
   const { day, pick } = useShownDay(prep, totalDays);
@@ -105,10 +105,8 @@ const PlanLoading = ({ activeStepKey, formData, nutritionalTargets, prep = EMPTY
       unit: totalDays === 1 ? 'day' : 'days',
       small: kcal > 0 ? `Planned for ${kcal.toLocaleString()} kcal and ${protein}g protein` : 'Choosing your meals',
     },
-    market: marketDial(prep, store),
-    recipes: prep.recipes
-      ? { share: prep.recipes.done / prep.recipes.total, big: `${prep.recipes.done} of ${prep.recipes.total}`, unit: 'recipes', small: 'Writing the steps for each meal' }
-      : { share: 1, big: 'Recipes', small: 'Writing the steps for each meal' },
+    market: marketDial(prep, store, thinking),
+    recipes: recipesDial(prep, thinking),
     complete: { share: 1, big: 'Ready', small: `${totalDays === 1 ? '1 day' : `${totalDays} days`} of meals and your shopping list` },
   }[activeStepKey] || { share: 0.5, big: 'One moment', small: 'Finding the plan you started' };
 

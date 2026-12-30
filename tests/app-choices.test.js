@@ -9,20 +9,58 @@ const { SUPPORTED_MODELS, PRIMARY_MODEL, modelsFor } = require('../utils/llm-pro
 const models = import('../web/src/helpers/aiModels.js'), progress = import('../web/src/helpers/prepProgress.js');
 
 // ── The AI model ──
-test('every model the app offers is one the server knows, and the usual one is the same on both', async () => {
-  const { AI_MODELS, USUAL_MODEL } = await models;
+test('there are three models, and the app and the server say the same about each', async () => {
+  const { AI_MODELS, USUAL_MODEL, REASONING } = await models, server = require('../utils/thinking');
   assert.equal(USUAL_MODEL, PRIMARY_MODEL);
-  assert.ok(AI_MODELS.length >= 2 && AI_MODELS.some(({ value }) => value === USUAL_MODEL));
-  for (const { value, label, description } of AI_MODELS) {
+  assert.deepEqual(AI_MODELS.map(({ tier, name, preset }) => [tier, name, preset]), [['Budget', 'Luna', 'medium'], ['Mid-tier', 'Sol', 'high'], ['Premium', 'Astra', 'xhigh']]);
+  assert.equal(AI_MODELS.find(({ value }) => value === USUAL_MODEL).name, 'Sol');
+  for (const { value, label, tier, preset, description } of AI_MODELS) {
     assert.equal(modelsFor(value)[0], value);
-    assert.equal(label, SUPPORTED_MODELS[value].label);
+    assert.deepEqual([label, tier, preset], [SUPPORTED_MODELS[value].label, SUPPORTED_MODELS[value].tier, SUPPORTED_MODELS[value].preset]);
     assert.ok(description);
   }
+  assert.deepEqual(REASONING.map(({ value, label }) => [value, label]), Object.entries(server.LEVELS).map(([value, { label }]) => [value, label]));
+  assert.ok(REASONING.every(({ description }) => description));
 });
-test('a model that OpenAI took away, or will soon, makes room for the usual one', async () => {
-  const { knownModel, USUAL_MODEL } = await models;
-  for (const old of ['gpt-5.1', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini', 'gemini-2.0-flash', '', null, undefined]) assert.equal(knownModel(old), USUAL_MODEL, String(old));
-  for (const now of ['gpt-6.1-terra', 'gpt-6.3-astra']) assert.equal(knownModel(now), now);
+test('who never chose starts with Sol, and so does who had a model that is gone', async () => {
+  const { savedAi, levelOf, USUAL_MODEL } = await models;
+  for (const nothing of [{}, { now: null, before: null }, { now: 'not json' }, { now: '7' }, { now: '{}' }, { now: '{"model":"gpt-6.1-terra"}' }]) assert.deepEqual(savedAi(nothing), { model: USUAL_MODEL, levels: {} }, JSON.stringify(nothing));
+  // Luna was put there for everyone, chosen or not. Astra can only have been chosen.
+  for (const before of ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-5.1', 'gpt-4.1', '']) assert.equal(savedAi({ before }).model, USUAL_MODEL, before);
+  assert.equal(savedAi({ before: 'gpt-6.3-astra' }).model, 'gpt-6.3-astra');
+  assert.equal(levelOf(savedAi({})), 'high');
+});
+test('a model comes with its own level, until another one is picked for it, and that stays', async () => {
+  const { savedAi, withModel, withLevel, levelOf } = await models, [LUNA, SOL, ASTRA] = ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'];
+  let ai = savedAi({});
+  assert.deepEqual([LUNA, SOL, ASTRA].map((model) => levelOf(withModel(ai, model))), ['medium', 'high', 'xhigh']);
+  ai = withLevel(ai, 'instant');
+  assert.equal(levelOf(ai), 'instant');
+  assert.equal(levelOf(withModel(ai, ASTRA)), 'xhigh'); // that was for Sol
+  assert.equal(levelOf(withModel(withModel(ai, ASTRA), SOL)), 'instant');
+  assert.deepEqual(savedAi({ now: JSON.stringify(ai) }), ai); // after a reload
+  assert.deepEqual(withLevel(ai, 'high').levels, {}); // back to its own
+  assert.equal(withLevel(ai, 'max'), ai); assert.equal(withModel(ai, 'gpt-6.1-terra'), ai);
+  assert.deepEqual(savedAi({ now: JSON.stringify({ model: LUNA, levels: { [LUNA]: 'max', [SOL]: 'medium', other: 'high' } }) }), { model: LUNA, levels: { [SOL]: 'medium' } });
+});
+test('on another device the choice comes from the account, also from before there were levels', async () => {
+  const { aiFromAccount, accountAi } = await models, ai = { model: 'gpt-6-luna', levels: { 'gpt-6-luna': 'high' } };
+  assert.deepEqual(aiFromAccount(accountAi(ai)), ai);
+  assert.equal(aiFromAccount({ selectedModel: 'gpt-6-luna' }).model, 'gpt-6.2-sol'); // from before
+  assert.equal(aiFromAccount({ selectedModel: 'gpt-6-luna', aiLevels: {} }).model, 'gpt-6-luna'); // chosen
+  assert.equal(aiFromAccount({ selectedModel: 'gpt-6.3-astra' }).model, 'gpt-6.3-astra');
+});
+test('the loading screen says it can take a while when the AI thinks hard', async () => {
+  const { EMPTY_PREP, marketDial } = await progress;
+  assert.equal(marketDial(EMPTY_PREP, 'Coles').small, 'Thinking of dishes for you');
+  assert.match(marketDial(EMPTY_PREP, 'Coles', 'high').small, /minute/); assert.match(marketDial(EMPTY_PREP, 'Coles', 'xhigh').small, /two minutes/);
+});
+test('a recipe says how long somebody is busy, and has its notes in order', async () => {
+  const { effortText } = await import('../web/src/helpers/complexity.js'), { notesOf } = await import('../web/src/helpers/chefNotes.js');
+  assert.equal(effortText({ minutes: 60, active: 20, level: 'advanced' }), 'About 1 hr, 20 min of it hands-on, advanced');
+  assert.equal(effortText({ minutes: 35, level: 'intermediate' }), 'About 35 min, intermediate');
+  assert.deepEqual(notesOf({ notes: { why: 'Because.', key: 'Watch it.', other: 'x', plate: 7 } }).map(({ label, text }) => [label, text]), [['Get this right', 'Watch it.'], ['Why it works', 'Because.']]);
+  for (const nothing of [{}, { notes: null }, null]) assert.deepEqual(notesOf(nothing), []);
 });
 
 // ── While a plan is made ──

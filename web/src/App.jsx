@@ -394,6 +394,8 @@ const App = () => {
                     // AI Model
                     selectedModel={logic.selectedModel}
                     setSelectedModel={logic.setSelectedModel}
+                    thinking={logic.thinking}
+                    setThinking={logic.setThinking}
                     
                     // Toasts
                     toasts={logic.toasts}

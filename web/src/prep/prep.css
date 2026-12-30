@@ -604,6 +604,9 @@ button.ps-nip-open[aria-expanded="true"] { margin-bottom: 4px; }
 }
 .ps-readouts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; }
 .ps-steps-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px; list-style: none; }
+.ps-chef-notes { display: grid; gap: 14px; margin: 0; padding: 26px 16px 18px; }
+.ps-chef-notes dt { font: 700 15px/20px var(--ps-body); color: var(--ps-ink); }
+.ps-chef-notes dd { margin: 2px 0 0; font-size: 15px; line-height: 22px; color: var(--ps-ink); }
 button.ps-cook-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 11px; align-items: start; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: 400 15px/21px var(--ps-body); text-align: left; cursor: pointer; }
 button.ps-cook-step[aria-current] { background: var(--ps-chip); }
 .ps-cook-num { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--ps-strong); color: var(--ps-cream); font: 800 15px/1 var(--ps-slab); }

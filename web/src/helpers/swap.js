@@ -29,12 +29,12 @@ function numbersOf(result) {
  * @param {{ mealPlan: object[], results: object }} plan
  * @param {string} key - The food that has to go
  * @param {object[]} at - The meals it has to go from, from placesOf()
- * @param {{ store: string, pantry: string, needs: object|null, preferredModel: string, wish?: string }} about - wish: a food they'd
+ * @param {{ store: string, pantry: string, needs: object|null, preferredModel: string, thinking: string, wish?: string }} about - thinking: how hard the model thinks. wish: a food they'd
  *   like instead, which then comes first
  */
-export function swapQuestion({ results }, key, at, { store, pantry, needs = null, preferredModel, wish }) {
+export function swapQuestion({ results }, key, at, { store, pantry, needs = null, preferredModel, thinking, wish }) {
   return {
-    ...(wish && { wish }), store: results[key].store || store, pantry: pantry || '', needs, preferredModel, food: { key, name: results[key].originalIngredient },
+    ...(wish && { wish }), store: results[key].store || store, pantry: pantry || '', needs, preferredModel, thinking, food: { key, name: results[key].originalIngredient },
     meals: at.map(({ id, meal }) => {
       const part = addUp(meal.items, results)?.parts.find(({ item }) => item.food === key), { type, name, level, instructions = [], items } = meal;
       return { id, type, name, ...(level && { level }), instructions, items, old: part ? { amount: part.item.amount, kcal: part.kcal, protein: part.protein, fat: part.fat } : null };
@@ -97,7 +97,7 @@ const amountsOf = ({ requested_total_g, totalGramsRequired, dayRefs, userQuantit
  */
 export function withSwap(plan, { key, option, made, at }) {
   const from = plan.results[key], results = { ...plan.results, ...(made.result && !plan.results[made.key] && { [made.key]: made.result }) };
-  const change = Object.fromEntries(made.meals.map(({ id, ...next }) => [id, ({ water, minutes, ...meal }) => ({ ...meal, ...next })]));
+  const change = Object.fromEntries(made.meals.map(({ id, ...next }) => [id, ({ water, minutes, active, notes, ...meal }) => ({ ...meal, ...next })]));
   const next = recounted({ ...plan, results, mealPlan: withMeals(plan.mealPlan, results, change) }, [key, made.key]);
   const swaps = [...(plan.about?.swaps || []), {
     id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, from: from.originalIngredient, to: option.name, fromKey: key, toKey: made.key, fit: option.fit,

@@ -156,6 +156,8 @@ const MainApp = ({
     // AI Model
     selectedModel,
     setSelectedModel,
+    thinking,
+    setThinking,
     
     // Toasts
     toasts,
@@ -412,6 +414,7 @@ const handleEditProfileClean = useCallback(() => {
                                 formData={formData}
                                 nutritionalTargets={nutritionalTargets}
                                 prep={prep}
+                                thinking={thinking}
                             />
                         ) : hasInvalidMeals ? (
                             <PlanCalculationErrorPanel />
@@ -502,6 +505,8 @@ const handleEditProfileClean = useCallback(() => {
 
                 selectedModel={selectedModel}
                 onModelChange={setSelectedModel}
+                thinking={thinking}
+                onThinkingChange={setThinking}
                 measurementUnits={formData.measurementUnits || 'metric'}
                 onMeasurementUnitsChange={(units) => {
                     handleChange({ target: { name: 'measurementUnits', value: units } });

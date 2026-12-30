@@ -22,7 +22,9 @@ const { toAsSold, getAbsorbedOil, TRANSFORM_VERSION, normalizeToGramsOrMl } = re
 const { validateDayPlan } = require('../../utils/validation');
 
 // --- [NEW] Import LLM provider abstraction ---
-const { buildLLMRequest, parseLLMResponse, detectProvider, validateChefRecipeShape, PRIMARY_MODEL, FALLBACK_MODEL, SUPPORTED_MODELS } = require('../../utils/llm-provider.js');
+const { buildLLMRequest, parseLLMResponse, detectProvider, validateChefRecipeShape, PRIMARY_MODEL, FALLBACK_MODEL, modelsFor } = require('../../utils/llm-provider.js');
+const { thinkingIn, waitsFor } = require('../../utils/thinking');
+const { chefBrain } = require('../../utils/chef');
 
 // --- [NEW] Grocery Matching Integrations (V13.1) ---
 // Preserved generateFallbackQueries from old preprocessor as it is still used in market run
@@ -44,9 +46,9 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 // Use TRANSFORM_VERSION imported from transforms.js
 const TRANSFORM_CONFIG_VERSION = TRANSFORM_VERSION || 'v13.0-commonjs'; // Use updated version
 
-// --- GPT-5.1 as primary, Gemini as fallback (from llm-provider.js) ---
-const PLAN_MODEL_NAME_PRIMARY = PRIMARY_MODEL;    // defaults to 'gpt-5.1'
-const PLAN_MODEL_NAME_FALLBACK = FALLBACK_MODEL;  // defaults to 'gemini-2.0-flash'
+// --- The models, from llm-provider.js ---
+const PLAN_MODEL_NAME_PRIMARY = PRIMARY_MODEL;
+const PLAN_MODEL_NAME_FALLBACK = FALLBACK_MODEL;
 
 // --- [NEW] Vercel KV Client ---
 const kv = createClient({
@@ -73,7 +75,7 @@ const CACHE_PREFIX = `cheffy:plan:v2:t:${TRANSFORM_CONFIG_VERSION}`;
 const TTL_PLAN_MS = 1000 * 60 * 60 * 24; // 24 hours
 
 const MAX_LLM_RETRIES = 2; // (Change 1.3) Retries specifically for the LLM call
-const LLM_REQUEST_TIMEOUT_MS = 45000; // Increased for GPT-5.1 JSON mode latency
+const LLM_REQUEST_TIMEOUT_MS = 45000; // for an answer without much thought. waitsFor() in utils/thinking.js has the others
 
 // --- [PERF] Add new performance constants ---
 const REQUIRED_WORD_SCORE_THRESHOLD = 0.60;
@@ -291,13 +293,13 @@ async function concurrentlyMap(array, limit, asyncMapper) {
 }
 
 // --- fetchLLMWithRetry (Modified V12.2) ---
-async function fetchLLMWithRetry(url, options, log, attemptPrefix = "LLM") {
+async function fetchLLMWithRetry(url, options, log, attemptPrefix = "LLM", timeoutMs = LLM_REQUEST_TIMEOUT_MS) {
     for (let attempt = 1; attempt <= MAX_LLM_RETRIES; attempt++) {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), LLM_REQUEST_TIMEOUT_MS);
+        const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
         try {
-            log(`${attemptPrefix} Attempt ${attempt}: Fetching from ${url} (Timeout: ${LLM_REQUEST_TIMEOUT_MS}ms)`, 'DEBUG', 'HTTP');
+            log(`${attemptPrefix} Attempt ${attempt}: Fetching from ${url} (Timeout: ${timeoutMs}ms)`, 'DEBUG', 'HTTP');
             const response = await fetch(url, { ...options, signal: controller.signal });
             clearTimeout(timeout);
 
@@ -313,7 +315,7 @@ async function fetchLLMWithRetry(url, options, log, attemptPrefix = "LLM") {
         } catch (error) {
              clearTimeout(timeout);
              if (error.name === 'AbortError') {
-                 log(`${attemptPrefix} Attempt ${attempt}: Fetch timed out after ${LLM_REQUEST_TIMEOUT_MS}ms. Retrying...`, 'WARN', 'HTTP');
+                 log(`${attemptPrefix} Attempt ${attempt}: Fetch timed out after ${timeoutMs}ms. Retrying...`, 'WARN', 'HTTP');
              } else if (!error.message?.startsWith(`${attemptPrefix} call failed with status`)) {
                 log(`${attemptPrefix} Attempt ${attempt}: Fetch failed: ${error.message}. Retrying...`, 'WARN', 'HTTP');
              } else {
@@ -531,8 +533,10 @@ function normalizeStateHintForItem(item, log) {
 /// ===== API-CALLERS-START ===== \\\\
 
 // --- [MODIFIED] Meal Planner Prompt (Solution 3) ---
-const MEAL_PLANNER_SYSTEM_PROMPT = (weight, calories, mealMax, day) => `
-You are an expert dietitian. Your SOLE task is to generate the \`meals\` for ONE day (Day ${day}).
+const MEAL_PLANNER_SYSTEM_PROMPT = (weight, calories, mealMax, day, thinking) => `
+${chefBrain(thinking, 'menu')}
+
+Your SOLE task here is to generate the \`meals\` for ONE day (Day ${day}).
 RULES:
 1.  Generate meals ('meals') & items ('items') used TODAY.
 2.  **CRITICAL PROTEIN CAP: Never exceed 3 g/kg total daily protein (User weight: ${weight}kg).**
@@ -575,16 +579,16 @@ JSON Structure:
 // The prompt function definition has been removed in V13.0 and replaced by the imported version.
 
 // --- tryGenerateLLMPlan (Rewritten V4) ---
-async function tryGenerateLLMPlan(modelName, payload, log, logPrefix, expectedJsonShape) {
+async function tryGenerateLLMPlan(modelName, payload, log, logPrefix, expectedJsonShape, thinking = 'instant') {
     log(`${logPrefix}: Attempting model: ${modelName} (${detectProvider(modelName)})`, 'INFO', 'LLM');
 
-    const req = buildLLMRequest(modelName, payload, { agentType: logPrefix.includes('Grocery') ? 'groceryQuery' : 'mealPlan' });
+    const req = buildLLMRequest(modelName, payload, { agentType: logPrefix.includes('Grocery') ? 'groceryQuery' : 'mealPlan', thinking });
 
     const response = await fetchLLMWithRetry(req.url, {
         method: 'POST',
         headers: req.headers,
         body: req.body,
-    }, log, logPrefix);
+    }, log, logPrefix, waitsFor('menu', thinking).timeoutMs);
 
     const result = await response.json();
     const { text: jsonText, finishReason } = parseLLMResponse(modelName, result);
@@ -620,7 +624,7 @@ async function tryGenerateLLMPlan(modelName, payload, log, logPrefix, expectedJs
 }
 
 // --- generateMealPlan (MODIFIED V4: Added Fallback) ---
-async function generateMealPlan(day, formData, nutritionalTargets, log, primaryModel = PLAN_MODEL_NAME_PRIMARY, fallbackModel = PLAN_MODEL_NAME_FALLBACK) {
+async function generateMealPlan(day, formData, nutritionalTargets, log, primaryModel = PLAN_MODEL_NAME_PRIMARY, fallbackModel = PLAN_MODEL_NAME_FALLBACK, thinking = 'instant') {
     const { name, height, weight, age, gender, goal, dietary, store, eatingOccasions, costPriority, mealVariety, cuisine } = formData;
     const { calories, protein, fat, carbs } = nutritionalTargets;
 
@@ -639,7 +643,7 @@ async function generateMealPlan(day, formData, nutritionalTargets, log, primaryM
     const mealAvg = Math.round(calories / numMeals);
     const mealMax = Math.round(mealAvg * 1.5);
 
-    const systemPrompt = MEAL_PLANNER_SYSTEM_PROMPT(weight, calories, mealMax, day);
+    const systemPrompt = MEAL_PLANNER_SYSTEM_PROMPT(weight, calories, mealMax, day, thinking);
     let userQuery = `Gen plan Day ${day} for ${name||'Guest'}. Profile: ${age}yo ${gender}, ${height}cm, ${weight}kg. Act: ${formData.activityLevel}. Goal: ${goal}. Store: ${store}. Day ${day} Target: ~${calories} kcal (P ~${protein}g, F ~${fat}g, C ~${carbs}g). Dietary: ${dietary}. Meals: ${eatingOccasions} (${Array.isArray(requiredMeals) ? requiredMeals.join(', ') : '3 meals'}). Spend: ${costPriority}. Cuisine: ${cuisineInstruction}.`;
 
     const logPrefix = `MealPlannerDay${day}`;
@@ -659,7 +663,7 @@ async function generateMealPlan(day, formData, nutritionalTargets, log, primaryM
     const expectedShape = { "meals": [] };
     let parsedResult;
     try {
-        parsedResult = await tryGenerateLLMPlan(primaryModel, payload, log, logPrefix, expectedShape);
+        parsedResult = await tryGenerateLLMPlan(primaryModel, payload, log, logPrefix, expectedShape, thinking);
     } catch (primaryError) {
         log(`${logPrefix}: Primary model ${primaryModel} failed: ${primaryError.message}. Falling back to ${fallbackModel}.`, 'WARN', 'LLM_FALLBACK');
         try {
@@ -687,7 +691,7 @@ async function generateMealPlan(day, formData, nutritionalTargets, log, primaryM
 }
 
 // --- generateGroceryQueries (MODIFIED V13.0: Added Preprocessing & Enhanced Prompt) ---
-async function generateGroceryQueries(uniqueIngredientKeys, store, log, primaryModel = 'gpt-5.1', fallbackModel = 'gemini-2.0-flash') {
+async function generateGroceryQueries(uniqueIngredientKeys, store, log, primaryModel = PLAN_MODEL_NAME_PRIMARY, fallbackModel = PLAN_MODEL_NAME_FALLBACK) {
     if (!uniqueIngredientKeys || uniqueIngredientKeys.length === 0) {
         log("generateGroceryQueries called with no ingredients. Returning empty.", 'WARN', 'LLM');
         return { ingredients: [] };
@@ -782,9 +786,11 @@ ${JSON.stringify(llmInput)}`;
     return parsedResult;
 }
 
-// --- Chef AI Prompt (Unchanged) ---
-const CHEF_SYSTEM_PROMPT = (store) => `
-You are an expert chef for ${store} shoppers. You write clear, safe, and appetizing recipes.
+// --- Chef AI Prompt: the chef is in utils/chef.js ---
+const CHEF_SYSTEM_PROMPT = (store, thinking) => `
+${chefBrain(thinking, 'recipe')}
+
+You write for people who shop at ${store}.
 RULES:
 1.  You will be given a meal name and a list of ingredients with quantities.
 2.  Your job is to generate an appetizing 1-sentence 'description' for the meal.
@@ -808,16 +814,16 @@ JSON Structure:
 `;
 
 // --- tryGenerateChefRecipe (Rewritten V4) ---
-async function tryGenerateChefRecipe(modelName, payload, mealName, log) {
+async function tryGenerateChefRecipe(modelName, payload, mealName, log, thinking = 'instant') {
     log(`Chef AI [${mealName}]: Attempting model: ${modelName} (${detectProvider(modelName)})`, 'INFO', 'LLM_CHEF');
 
-    const req = buildLLMRequest(modelName, payload, { agentType: 'chefRecipe' });
+    const req = buildLLMRequest(modelName, payload, { agentType: 'chefRecipe', thinking });
 
     const response = await fetchLLMWithRetry(req.url, {
         method: 'POST',
         headers: req.headers,
         body: req.body,
-    }, log, `Chef-${mealName}`);
+    }, log, `Chef-${mealName}`, waitsFor('chefDish', thinking).timeoutMs);
 
     const result = await response.json();
     const { text: jsonText, finishReason } = parseLLMResponse(modelName, result);
@@ -843,7 +849,7 @@ async function tryGenerateChefRecipe(modelName, payload, mealName, log) {
 }
 
 // --- generateChefInstructions (MODIFIED V4: Added Fallback) ---
-async function generateChefInstructions(meal, store, log, primaryModel = PLAN_MODEL_NAME_PRIMARY, fallbackModel = PLAN_MODEL_NAME_FALLBACK) {
+async function generateChefInstructions(meal, store, log, primaryModel = PLAN_MODEL_NAME_PRIMARY, fallbackModel = PLAN_MODEL_NAME_FALLBACK, thinking = 'instant') {
     const mealName = meal.name || 'Unnamed Meal';
     try {
         // (Change 1.10) Removed chef caching
@@ -853,7 +859,7 @@ async function generateChefInstructions(meal, store, log, primaryModel = PLAN_MO
         // if (cached) return cached;
         // log(`Cache MISS for key: ${cacheKey.split(':').pop()}`, 'INFO', 'CACHE');
 
-        const systemPrompt = CHEF_SYSTEM_PROMPT(store);
+        const systemPrompt = CHEF_SYSTEM_PROMPT(store, thinking);
         const ingredientList = meal.items.map(item => `- ${item.qty_value}${item.qty_unit} ${item.key}`).join('\n');
         const userQuery = `Generate a recipe for "${meal.name}" using only these ingredients:\n${ingredientList}`;
         
@@ -872,7 +878,7 @@ async function generateChefInstructions(meal, store, log, primaryModel = PLAN_MO
 
         let recipeResult;
         try {
-            recipeResult = await tryGenerateChefRecipe(primaryModel, payload, mealName, log);
+            recipeResult = await tryGenerateChefRecipe(primaryModel, payload, mealName, log, thinking);
         } catch (primaryError) {
             log(`Chef AI [${mealName}]: Primary model failed: ${primaryError.message}. Falling back to ${fallbackModel}.`, 'WARN', 'LLM_FALLBACK');
             try {
@@ -959,13 +965,8 @@ module.exports = async (request, response) => {
         const { formData, nutritionalTargets, preferredModel } = request.body; // Added preferredModel
 
         // --- Model Selection ---
-        let requestPrimary = PLAN_MODEL_NAME_PRIMARY;
-        let requestFallback = PLAN_MODEL_NAME_FALLBACK;
-        if (preferredModel && typeof preferredModel === 'string' && SUPPORTED_MODELS[preferredModel]) {
-            requestPrimary = preferredModel;
-            requestFallback = (preferredModel === PRIMARY_MODEL) ? FALLBACK_MODEL : PRIMARY_MODEL;
-            log(`User selected model: ${preferredModel}`, 'INFO', 'MODEL_SELECT');
-        }
+        const [requestPrimary, requestFallback] = modelsFor(preferredModel), thinking = thinkingIn(request.body.thinking, requestPrimary);
+        log(`Model: ${requestPrimary}, thinking ${thinking}`, 'INFO', 'MODEL_SELECT');
 
         if (!formData || typeof formData !== 'object' || Object.keys(formData).length < 5) {
             throw new Error("Missing or invalid 'formData' in request body.");
@@ -980,7 +981,7 @@ module.exports = async (request, response) => {
         log("Phase 1: Generating Day Plan (Meal Planner AI)...", 'INFO', 'PHASE');
         const dietitianStartTime = Date.now();
         // Pass model preferences to generateMealPlan
-        const mealPlanResult = await generateMealPlan(day, formData, nutritionalTargets, log, requestPrimary, requestFallback);
+        const mealPlanResult = await generateMealPlan(day, formData, nutritionalTargets, log, requestPrimary, requestFallback, thinking);
         dietitian_ms = Date.now() - dietitianStartTime; // [PERF] Log time
         
         const { meals: dayMeals = [] } = mealPlanResult;
@@ -997,7 +998,7 @@ module.exports = async (request, response) => {
 
         // Start Chef AI promise with model preferences
         const recipePromise = Promise.allSettled(
-            dayMeals.map(meal => generateChefInstructions(meal, store, log, requestPrimary, requestFallback))
+            dayMeals.map(meal => generateChefInstructions(meal, store, log, requestPrimary, requestFallback, thinking))
         );
 
         // Start Market Run promise (which itself contains the grocery query generation)

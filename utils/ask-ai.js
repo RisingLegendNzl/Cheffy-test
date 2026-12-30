@@ -22,6 +22,8 @@ const forgetWhatWorks = () => { gone.clear(); refused.clear(); };
 const SETTINGS = ['service_tier', 'reasoning_effort', 'stream_options', 'temperature', 'top_p'];
 const IS_GONE = /does not exist|do(?:es)? not have access|not (?:have )?access|deprecated|shut ?down|decommissioned|not found|must be verified/i;
 
+const SECOND = 1000, LONGEST_PAUSE = 8 * SECOND; // before a busy model is asked again, when OpenAI says how long that takes
+const LEAST_TIME = 5 * SECOND;
 const WHILE_WRITING = 2; // times as long again, for a model that has begun
 const final = (message) => Object.assign(new Error(message), { final: true });
 
@@ -48,38 +50,39 @@ async function readAnswer(response, { onText, began }) {
 }
 
 /** One question to one model. Asks again once if the model was busy, never because it was slow. */
-async function askModel(model, payload, { task, timeoutMs, signal, log, label, onText }) {
+async function askModel(model, payload, { task, thinking, timeoutMs, signal, log, label, onText }) {
   const stop = new AbortController(), cancel = () => stop.abort();
   signal?.addEventListener('abort', cancel);
   const timer = setTimeout(cancel, timeoutMs), began = Date.now(), isStream = detectProvider(model) === 'openai';
   try {
     for (let busyTimes = 0; ;) {
-      const not = refused.get(model) || [], request = buildLLMRequest(model, payload, { agentType: task, isFast: true, isStream, not });
-      let busy;
+      const not = refused.get(model) || [], request = buildLLMRequest(model, payload, { agentType: task, thinking, isFast: true, isStream, not });
+      let busy, pause = 600 + Math.random() * 400;
       try {
         const response = await fetch(request.url, { method: 'POST', headers: request.headers, body: request.body, signal: stop.signal });
         if (response.ok) {
           const { text, finishReason, tokens, firstAt } = isStream ? await readAnswer(response, { onText, began }) : parseLLMResponse(model, JSON.parse(await response.text()));
           if (finishReason !== 'STOP') throw final(`stopped early (${finishReason})`);
-          const seconds = (ms) => (ms / 1000).toFixed(1);
+          const seconds = (ms) => (ms / SECOND).toFixed(1);
           log(`${label}: ${model} answered in ${seconds(Date.now() - began)} s${firstAt ? `, from ${seconds(firstAt)} s on` : ''}${tokens ? `, ${tokens} tokens` : ''}`, 'SUCCESS', 'LLM');
           try { return JSON.parse(text); } catch { throw final(`not JSON: "${text.trim().slice(0, 120)}"`); }
         }
         const { status } = response, said = (await response.text()).slice(0, 400);
         const setting = status === 400 && SETTINGS.find((name) => said.includes(name) && request.body.includes(`"${name}":`));
-        if (setting) { refused.set(model, [...not, setting]); log(`${label}: ${model} doesn't take this ${setting}`, 'WARN', 'LLM'); continue; }
+        if (setting) { const tried = setting === 'reasoning_effort' ? `${setting}:${JSON.parse(request.body)[setting]}` : setting; refused.set(model, [...not, tried]); log(`${label}: ${model} doesn't take this ${tried}`, 'WARN', 'LLM'); continue; }
         if ([400, 403, 404].includes(status) && IS_GONE.test(said)) gone.add(model);
         busy = `status ${status}`;
+        pause = Math.max(pause, Math.min(LONGEST_PAUSE, SECOND * (Number(response.headers?.get?.('retry-after')) || 0)));
         if (status !== 429 && status < 500) throw final(`${busy}: ${said}`);
       } catch (error) {
-        if (stop.signal.aborted) throw new Error(signal?.aborted ? 'no longer needed' : `no answer in ${timeoutMs / 1000} s`);
+        if (stop.signal.aborted) throw new Error(signal?.aborted ? 'no longer needed' : `no answer in ${Math.round(timeoutMs / SECOND)} s`);
         if (error.final || busyTimes > 0) throw error;
         busy = error.message;
       }
       if (busyTimes > 0) throw new Error(busy);
       busyTimes += 1;
       log(`${label}: ${model} is busy (${busy}). Asking again.`, 'WARN', 'LLM');
-      await wait(600 + Math.random() * 400);
+      await wait(pause);
     }
   } finally {
     clearTimeout(timer);
@@ -90,22 +93,25 @@ async function askModel(model, payload, { task, timeoutMs, signal, log, label, o
 /**
  * @param {object} question
  * @param {string[]} question.models - The first is asked right away, the next once it fails or hasn't said anything in backupAfterMs
+ * @param {string} [question.thinking] - How hard the first one thinks, a level from utils/thinking.js. The others answer at once: they're there
+ *   because it's late
  * @param {object} question.payload - In Gemini's shape, see utils/llm-provider.js
  * @param {string} question.task - What it's for: sets how much it may write
  * @param {(answer: object) => void} question.check - Throws if the answer can't be used
  * @param {number} question.timeoutMs - The most any one model gets
  * @param {number} question.backupAfterMs
+ * @param {number} [question.endsAt] - When there has to be an answer. No other model is asked after that
  * @param {(text: string, model: string) => void} [question.onText] - Hears what's there so far of an answer that isn't finished. It can
  *   come from any of the models, and it can still turn out to be no good
  * @returns {Promise<object>} The first usable answer
  */
-function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, label, onText }) {
+function askAI({ models, thinking = 'instant', payload, task, check, timeoutMs, backupAfterMs, endsAt = Infinity, log, label, onText }) {
   const all = [...new Set(models.filter(Boolean))], known = all.filter((model) => !gone.has(model)), queue = known.length > 0 ? known : all;
   return new Promise((resolve, reject) => {
     const asked = [], problems = [], isWriting = new Set(); let waiting = 0, done = false, timer = null;
     const askNext = () => {
       clearTimeout(timer);
-      const model = queue.shift(), stop = new AbortController();
+      const model = queue.shift(), stop = new AbortController(), level = asked.length === 0 ? thinking : 'instant';
       asked.push(stop); waiting += 1;
       const wait = (ms, isLast) => {
         timer = setTimeout(() => {
@@ -114,8 +120,8 @@ function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, la
         }, ms);
       };
       if (queue.length > 0) wait(backupAfterMs);
-      log(`${label}: asking ${model}`, 'INFO', 'LLM');
-      askModel(model, payload, { task, timeoutMs, signal: stop.signal, log, label, onText: (text) => { isWriting.add(model); if (!done) onText?.(text, model); } })
+      log(`${label}: asking ${model}${level === 'instant' ? '' : `, thinking ${level}`}`, 'INFO', 'LLM');
+      askModel(model, payload, { task, thinking: level, timeoutMs: Math.max(LEAST_TIME, Math.min(timeoutMs, endsAt - Date.now())), signal: stop.signal, log, label, onText: (text) => { isWriting.add(model); if (!done) onText?.(text, model); } })
         .then((answer) => { check(answer); return answer; })
         .then((answer) => {
           if (done) return;
@@ -128,7 +134,7 @@ function askAI({ models, payload, task, check, timeoutMs, backupAfterMs, log, la
           if (done) return;
           problems.push(`${model}: ${error.message}`);
           log(`${label}: ${model} failed: ${error.message}`, 'WARN', 'LLM_FALLBACK');
-          if (queue.length > 0) askNext();
+          if (queue.length > 0 && Date.now() < endsAt) askNext();
           else if (waiting === 0) { done = true; reject(new Error(problems.join('; '))); }
         });
     };

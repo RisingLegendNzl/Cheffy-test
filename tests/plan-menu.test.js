@@ -25,7 +25,7 @@ async function plan(more = {}, kitchen = {}, shopBy = (usual) => usual) {
   answer.axios = shopBy(answer.axios);
   const shop = openShop('Coles', {}), ready = shop.start();
   const result = await planMenu({
-    days, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: ideasFor({ days, formData, random: () => 0.4 }), models: ['gpt-6-luna', 'gpt-6.1-terra'],
+    days, formData, targets: EATS, perMeal: { main: part(0.28), snack: part(0.16) }, limits, focus: focusIn(formData), levels: levelsIn(formData), ideas: ideasFor({ days, formData, random: () => 0.4 }), models: ['gpt-6-luna', 'gpt-6.2-sol'],
     store: 'Coles', shop, ready, isLate: () => false, log: (text) => said.push(text), sendEvent: (event, data) => events.push({ event, ...data }), random: () => 0.5,
   });
   return { ...result, said, events, asked: opened.asked, dishes: result.menu.flat(), names: result.menu.flat().map(({ name }) => name), foodNames: result.foods.map(({ name }) => name) };

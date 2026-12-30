@@ -15,7 +15,7 @@ const GOOD = { name: 'Eggs on Toast', description: 'Soft eggs on crisp toast.', 
 async function write(meals, recipe) {
   const asked = [], said = [];
   answer.ai = (prompt, { model }) => { asked.push({ prompt, model }); return recipe(asked.length, prompt); };
-  const events = [], writeRecipe = recipeWriter(meals.length, { formData: {}, limits: needsIn({}), models: ['gpt-6-luna', 'gpt-6.1-terra'], log: (text) => said.push(text), sendEvent: (name, data) => events.push(data), giveUpAt: Date.now() + 60000 });
+  const events = [], writeRecipe = recipeWriter(meals.length, { formData: {}, limits: needsIn({}), models: ['gpt-6-luna', 'gpt-6.2-sol'], log: (text) => said.push(text), sendEvent: (name, data) => events.push(data), startedAt: Date.now() });
   await Promise.all(meals.map(writeRecipe));
   return { asked, said, events, meals };
 }
@@ -33,7 +33,7 @@ test('a step too many is no reason to wait for another recipe, a food that isn\'
   assert.equal(first.asked.length, 1);
   assert.equal(first.meals[0].instructions.length, 8);
   const second = await write([TOAST()], (count) => (count === 1 ? { ...GOOD, instructions: [...GOOD.instructions, 'Top it with grated parmesan.'] } : GOOD));
-  assert.deepEqual(second.asked.map(({ model }) => model), ['gpt-6-luna', 'gpt-6.1-terra']);
+  assert.deepEqual(second.asked.map(({ model }) => model), ['gpt-6-luna', 'gpt-6.2-sol']);
   assert.ok(!/parmesan/.test(second.meals[0].instructions.join(' ')));
 });
 test('salt and pepper that the steps forgot are put in, without asking again', async () => {

@@ -91,7 +91,7 @@ async function houseFor(meals, { limits, levels, isSmall, random }) {
  *   needed: the least the calories and macros take with these dishes, in dollars. Null when they can't reach them.
  *   wished: what they asked for and gets. notThere: foods the shop hasn't got. standIns: [{ food, instead, changes }]
  */
-async function planMenu({ days, formData, targets, perMeal, limits, focus, levels, ideas, models, store, shop, ready, isLate, log, sendEvent, random = Math.random }) {
+async function planMenu({ days, formData, targets, perMeal, limits, focus, levels, ideas, models, thinking, store, shop, ready, isLate, log, sendEvent, random = Math.random }) {
   const meals = mealsFor(parseInt(formData.eatingOccasions, 10)), size = menuSizeFor(formData.costPriority, { variety: formData.mealVariety, days, meals }), slots = Array.from({ length: days }, (_, d) => meals.map((type) => ({ day: d + 1, type }))).flat();
   const spend = adviceFor(formData.costPriority, { days, calories: targets.calories }), isSmall = spend.isTight || spend.advice === 'Extreme Budget', form = { ...formData, costPriority: isSmall ? 'Extreme Budget' : spend.advice }; // form: how they'd shop with the money there is
   const wishes = wishesIn(formData.cuisine, limits), groups = daysOf(focus, { limits, formData: form, days });
@@ -101,7 +101,7 @@ async function planMenu({ days, formData, targets, perMeal, limits, focus, level
 
   // ── 1. What the AI thinks of ──
   const expected = basket.expect([...USUAL, ...(USUAL_ON[form.costPriority] || []), ...likelyFor(focus, { limits, formData: form }), ...STAPLES.map(([name]) => name)]);
-  const writing = writeMenu({ days, formData, limits, perMeal, ideas, repeats: size.repeats, spend, wishes, models, log, onDish: basket.add });
+  const writing = writeMenu({ days, formData, limits, perMeal, ideas, repeats: size.repeats, spend, wishes, models, thinking, log, onDish: basket.add });
   const cooking = expected.then(() => houseFor(meals, { limits, levels, isSmall, random })); // while the AI thinks and the shop looks
   const [written, house] = await Promise.all([writing, cooking]);
   const named = written.filter((dish) => dish.asked && !wishes.some(({ isMet }) => isMet(dish))); // dishes they asked for that Cheffy has no word for

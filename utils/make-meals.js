@@ -14,6 +14,7 @@ const { formOf } = require('./dish-kinds');
 const { isSweet } = require('./goes-together');
 const { pieceFor } = require('./pieces');
 const { levelOf } = require('./complexity');
+const { isCourses } = require('./chef');
 const { normalizeStateHintForItem } = require('./state-hint');
 const { OLIVE_OIL } = require('./food-names');
 const { notInIt } = require('./dish-check');
@@ -73,7 +74,7 @@ function mealsFrom({ menu, foods, levels, kcalFor, log = () => {} }) {
       // Recipes and ticked-off meals are kept by name, so two the same on a day would share them
       const name = taken.has(dish.name.toLowerCase()) ? `${dish.name} (${type.toLowerCase()})` : dish.name;
       taken.add(name.toLowerCase());
-      return { type, name, dish: dish.id, level: levelOf(levels, type), items };
+      return { type, name, dish: dish.id, level: isCourses(dish.name) ? 'advanced' : levelOf(levels, type), items }; // a menu with courses is never a quick one
     });
     if (oil && !chosen.some(({ items }) => items.some(({ normalizedKey }) => normalizedKey === oil.key))) {
       const mains = chosen.filter(({ type }) => isMain(type)), dry = mains.filter(({ items }) => !items.some(({ key }) => FRIED_IN.test(key))), meal = dry.at(-1) || mains.at(-1);

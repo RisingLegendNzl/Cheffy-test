@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const { createClient } = require('@vercel/kv');
 
 const { modelsFor } = require('../../utils/llm-provider.js');
+const { thinkingIn, limitsFor } = require('../../utils/thinking');
 const { askAI } = require('../../utils/ask-ai');
 const { budgetFor, menuSizeFor } = require('../../utils/budget');
 const { ideasFor, swapPrompt, mealsFor } = require('../../utils/plan-prompts');
@@ -42,9 +43,9 @@ const { weightsOf, itemForApp } = require('../../utils/nutrition-facts');
 // ============================================================================
 
 // Vercel stops a run after 300 seconds, plan or no plan. Nothing new starts late in a run, so it always gets to finish:
-// a food not looked for by then isn't on the menu, and a meal without a recipe says so.
+// a food not looked for by then isn't on the menu, and a meal without a recipe says so. How late goes by how hard the AI
+// thinks: limitsFor() in utils/thinking.js.
 const SECOND = 1000;
-const LAST_SEARCH_AT = 90 * SECOND, LAST_LABEL_AT = 150 * SECOND, LAST_RECIPE_AT = 200 * SECOND; // from the start
 
 const SWAPS_AI = { task: 'mealPlan', timeoutMs: 15 * SECOND, backupAfterMs: 5 * SECOND };
 const ROOM_FOR_BETTER = 1.5;  // dollars that have to be left before better products are looked at
@@ -372,6 +373,9 @@ module.exports = async (request, response) => {
     const record = keepRunRecord(run_id, log);
     record.running('start');
     sendEvent('plan:start', { run_id });
+    // Nothing may happen for a minute while the AI thinks, and a silent line gets cut on the way. The app reads over these.
+    const awake = setInterval(() => { if (!response.writableEnded && !response.destroyed) { try { response.write(': still cooking\n\n'); } catch { /* the app is gone */ } } }, 15 * SECOND);
+    awake.unref?.();
 
     // Closing the app doesn't stop the plan. It's picked up from the copy later.
     response.on('close', () => {
@@ -391,9 +395,9 @@ module.exports = async (request, response) => {
         return result;
     };
 
-    let shop = null, giveUpAt = startedAt + LAST_SEARCH_AT; // no new searches after this
+    let shop = null, giveUpAt = Infinity; // no new searches after this
     try {
-        const { formData, nutritionalTargets, preferredModel } = request.body || {};
+        const { formData, nutritionalTargets, preferredModel, thinking: picked } = request.body || {};
         if (!formData || typeof formData !== 'object' || Object.keys(formData).length < 5) {
             throw new Error("Missing or invalid 'formData' in request body.");
         }
@@ -405,23 +409,24 @@ module.exports = async (request, response) => {
         if (!store) throw new Error("'store' missing in formData.");
 
         const days = Math.min(7, Math.max(1, parseInt(formData.days, 10) || 7));
-        const models = modelsFor(preferredModel, log);
+        const models = modelsFor(preferredModel), thinking = thinkingIn(picked, models[0]), { searchMs, labelMs } = limitsFor(thinking);
+        giveUpAt = startedAt + searchMs;
         const limits = needsIn(formData); // what they can't have
         const focus = focusIn(formData); // what the menu is about, if anything
         const levels = levelsIn(formData); // how involved each meal is
         const ideas = ideasFor({ days, formData, recent: recentIn(request.body.recent) }); // what makes this plan another one than the last
         const perMeal = targetsPerMeal(targets, parseInt(formData.eatingOccasions, 10) || 3, focus);
         const occasions = mealsFor(parseInt(formData.eatingOccasions, 10)), budget = budgetFor(formData.costPriority, days), { top } = menuSizeFor(formData.costPriority, { variety: formData.mealVariety, days, meals: occasions });
-        log(`Planning ${days} days on the ${budget.tier} budget ($${budget.from} to $${budget.to}) with ${models.join(', then ')}. Run ${run_id}`, 'INFO', 'SYSTEM');
+        log(`Planning ${days} days on the ${budget.tier} budget ($${budget.from} to $${budget.to}) with ${models.join(', then ')}, thinking ${thinking}. Run ${run_id}`, 'INFO', 'SYSTEM');
         log(`Breakfast ${levels.Breakfast}, lunch ${levels.Lunch}, dinner ${levels.Dinner}. Flavours: ${ideas.styles.map(({ name }) => name).join(', ')}`, 'INFO', 'FLAVOUR');
 
-        const isOver = () => Date.now() > startedAt + LAST_LABEL_AT;
+        const isOver = () => Date.now() > startedAt + labelMs;
         shop = openShop(store, { log, isOver });
         const ready = shop?.start().catch(() => {}); // its categories
 
         // 1. A dish for every meal, and the foods for those
         const filled = await phase('market', `Thinking of dishes, and checking prices at ${store}...`, () => planMenu({
-            days, formData, targets, perMeal, limits, focus, levels, ideas, models, store, shop, ready, isLate: () => Date.now() > giveUpAt, log, sendEvent,
+            days, formData, targets, perMeal, limits, focus, levels, ideas, models, thinking, store, shop, ready, isLate: () => Date.now() > giveUpAt, log, sendEvent,
         }).catch((error) => { throw /^no dishes/.test(error.message) ? failed("Cheffy couldn't put a menu together. Please try again in a minute.") : error; }));
         const kcalFor = (type) => (type === 'Snack' ? perMeal.snack : (type === 'Dinner' && perMeal.dinner) || perMeal.main).calories;
         const chosenDays = mealsFrom({ menu: filled.menu, foods: filled.foods, levels, kcalFor, log });
@@ -472,7 +477,7 @@ module.exports = async (request, response) => {
         const left = shop?.leave(); // what was found is saved while the recipes are written
 
         // 4. Recipes
-        const meals = dayPlans.flatMap((day) => day.meals), writeRecipe = recipeWriter(meals.length, { formData, limits, models, log, sendEvent, giveUpAt: startedAt + LAST_RECIPE_AT });
+        const meals = dayPlans.flatMap((day) => day.meals), writeRecipe = recipeWriter(meals.length, { formData, limits, models, thinking, log, sendEvent, startedAt });
         await phase('writer', 'Writing the recipes...', () => Promise.all([...meals.map(writeRecipe), left]));
 
         // 5. The plan
@@ -522,6 +527,7 @@ module.exports = async (request, response) => {
         sendError(error.message, code);
         await Promise.all([record.finish('failed', { error: error.message, code }), shop?.leave()]);
     } finally {
+        clearInterval(awake);
         flush(); // Vercel may stop everything once the response has ended
         if (!response.writableEnded) {
             try { response.end(); } catch { /* the app is gone */ }
