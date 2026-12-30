@@ -1,0 +1,201 @@
+/* web/src/prep/cook.css
+   Cooking a recipe: the bench seen from above (Method.jsx), the screen it's cooked from (CookMode.jsx) and the timers (TimerDock.jsx).
+   Every place in the kitchen is a surface with its own colours. By night the light over the bench is down, and the hob stays black. */
+
+/* ── The surfaces ── */
+.is-board { --s: #dca763; --s-ink: #281706; --s-soft: #4f3214; --s-line: rgba(60, 32, 6, .32); --s-lift: rgba(255, 240, 214, .5); --s-btn: #281706; --s-btn-ink: #fdf1de; --s-ring: #281706; --s-grain: repeating-linear-gradient(91deg, transparent 0 37px, rgba(94, 52, 12, .13) 37px 38px, transparent 38px 61px, rgba(255, 236, 200, .16) 61px 62px, transparent 62px 93px); }
+.is-hob { --s: #1f272d; --s-ink: #f8f3e6; --s-soft: #c1cacf; --s-line: rgba(240, 246, 250, .24); --s-lift: rgba(240, 246, 250, .1); --s-btn: #fbf5e6; --s-btn-ink: #1f272d; --s-ring: #ffe9c4; --s-grain: none; }
+.is-oven { --s: #7a2f14; --s-ink: #fff1e2; --s-soft: #f6cfb2; --s-line: rgba(255, 226, 200, .3); --s-lift: rgba(255, 226, 200, .13); --s-btn: #fff1e2; --s-btn-ink: #5e2009; --s-ring: #ffd08a; --s-grain: none; }
+.is-bowl, .is-blender, .is-bench { --s: #f3ead3; --s-ink: #1f3552; --s-soft: #45546a; --s-line: rgba(31, 53, 82, .24); --s-lift: rgba(255, 255, 255, .62); --s-btn: #1f3552; --s-btn-ink: #fbf5e6; --s-ring: #c0342a; --s-grain: none; }
+.is-fridge { --s: #c6dff0; --s-ink: #12304c; --s-soft: #35506a; --s-line: rgba(18, 48, 76, .26); --s-lift: rgba(255, 255, 255, .5); --s-btn: #12304c; --s-btn-ink: #eef7fd; --s-ring: #12304c; --s-grain: none; }
+.is-toaster { --s: #c3ced2; --s-ink: #1b262b; --s-soft: #3d4b51; --s-line: rgba(27, 38, 43, .26); --s-lift: rgba(255, 255, 255, .42); --s-btn: #1b262b; --s-btn-ink: #f4f8fa; --s-ring: #b02d24; --s-grain: repeating-linear-gradient(90deg, rgba(255, 255, 255, .13) 0 1px, transparent 1px 3px); }
+.is-table { --s: #17603f; --s-ink: #fbf5e6; --s-soft: #c9e2d5; --s-line: rgba(233, 248, 240, .3); --s-lift: rgba(233, 248, 240, .13); --s-btn: #fbf5e6; --s-btn-ink: #0f4a30; --s-ring: #ffe9c4; --s-grain: none; }
+[data-theme="dark"] :is(.is-board) { --s: #6b4824; --s-ink: #fdf1de; --s-soft: #ecd3ae; --s-line: rgba(253, 236, 208, .28); --s-lift: rgba(253, 236, 208, .13); --s-btn: #fdf1de; --s-btn-ink: #4a2f12; --s-ring: #ffe2b0; }
+[data-theme="dark"] :is(.is-hob) { --s: #161c21; }
+[data-theme="dark"] :is(.is-oven) { --s: #5a2110; }
+[data-theme="dark"] :is(.is-bowl, .is-blender, .is-bench) { --s: #26364a; --s-ink: #f3f7fb; --s-soft: #c1cfde; --s-line: rgba(214, 230, 248, .26); --s-lift: rgba(214, 230, 248, .11); --s-btn: #f3f7fb; --s-btn-ink: #1f3552; --s-ring: #ff9d90; }
+[data-theme="dark"] :is(.is-fridge) { --s: #1c4360; --s-ink: #ecf6fd; --s-soft: #bcd7e9; --s-line: rgba(214, 238, 255, .28); --s-lift: rgba(214, 238, 255, .12); --s-btn: #ecf6fd; --s-btn-ink: #12304c; --s-ring: #d9efff; }
+[data-theme="dark"] :is(.is-toaster) { --s: #3a464c; --s-ink: #f2f6f8; --s-soft: #c8d3d8; --s-line: rgba(230, 240, 245, .26); --s-lift: rgba(230, 240, 245, .12); --s-btn: #f2f6f8; --s-btn-ink: #1b262b; --s-ring: #ff9d90; --s-grain: none; }
+[data-theme="dark"] :is(.is-table) { --s: #104a30; }
+
+/* ── A step's picture ── */
+.ps-scene { position: relative; display: block; aspect-ratio: 128 / 116; }
+.ps-scene > img, .ps-scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.ps-scene.is-dish { aspect-ratio: 120 / 95; }
+.ps-scene .ps-dish { width: 100%; height: 100%; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.ps-scene .ps-dish img { left: 0; top: 0; width: 100%; height: 100%; }
+.ps-ring-track { stroke: var(--s-line); stroke-width: 4.4; }
+.ps-ring { stroke: var(--s-ring); stroke-width: 4.4; stroke-linecap: round; transition: stroke-dasharray .3s linear; }
+
+/* ── The bench on a recipe ── */
+.ps-method-go { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.ps-method-go .ps-note { align-self: stretch; margin: 0; text-align: center; }
+.ps-worktop { margin: 16px 0 0; padding: 0; list-style: none; border-radius: 22px; overflow: hidden; box-shadow: 0 3px 7px var(--ps-shadow); }
+.ps-top { position: relative; padding: 20px 18px 22px; background-color: var(--s); background-image: var(--s-grain); color: var(--s-ink); }
+.ps-top::after { content: ''; display: block; clear: both; }
+.ps-top.is-same { padding-top: 2px; }
+.ps-top.is-same::before { content: ''; display: block; height: 1.5px; margin-bottom: 20px; background: var(--s-line); }
+/* The words run along the edge of the pan */
+button.ps-top-open { float: right; width: 168px; margin: -6px -34px 4px 4px; padding: 0; border: 0; background: none; cursor: pointer; shape-outside: circle(43% at 48% 50%); shape-margin: 8px; transition: scale .12s var(--ps-ease); }
+.is-board > button.ps-top-open { width: 150px; margin-right: -22px; }
+.is-oven > button.ps-top-open, .is-toaster > button.ps-top-open { shape-outside: none; width: 154px; margin-right: -26px; margin-left: 12px; }
+.is-table > button.ps-top-open { width: 172px; margin-right: -26px; }
+button.ps-top-open:active { scale: .97; }
+.ps-top .ps-tape { display: inline-flex; align-items: center; gap: 5px; }
+.ps-top h4 small { display: block; margin-bottom: 1px; font: 600 15px/20px var(--ps-body); letter-spacing: 0; color: var(--s-soft); }
+.ps-top h4 { margin: 12px 0 8px; font: 800 23px/27px var(--ps-slab); letter-spacing: -.01em; color: var(--s-ink); text-wrap: balance; overflow-wrap: anywhere; }
+.ps-top p { margin: 0 0 7px; font: 400 16px/25px var(--ps-body); color: var(--s-ink); }
+.ps-top p:last-child { margin-bottom: 0; }
+.ps-top b { font-weight: 700; }
+button.ps-top-time { display: inline; margin: 0; padding: 3px 7px 4px; border: 0; border-radius: 8px; background: var(--s-lift); box-shadow: inset 0 0 0 1.4px var(--s-line); color: inherit; font: 700 16px/20px var(--ps-body); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+button.ps-top-time.is-on { background: var(--s-btn); color: var(--s-btn-ink); }
+button.ps-top-time.is-over { background: var(--ps-red); color: #fff; box-shadow: none; }
+.ps-top.is-done > :is(h4, p, .ps-top-open) { opacity: .76; }
+.ps-top :focus-visible, .ps-cook :focus-visible { outline: 3px solid var(--s-ink); outline-offset: 3px; }
+
+/* ── The cooking screen ── */
+.ps-cook { position: fixed; inset: 0; display: flex; flex-direction: column; background-color: var(--s); color: var(--s-ink); font-family: var(--ps-body); transition: background-color .22s linear; overflow: hidden; }
+.ps-cook:focus { outline: none; }
+.ps-cook-head { flex-shrink: 0; }
+.ps-cook-top { display: flex; align-items: center; gap: 12px; flex-shrink: 0; padding: calc(10px + env(safe-area-inset-top)) 16px 8px; }
+.ps-cook-top p { margin: 0; font: 700 16px/20px var(--ps-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ps-cook-far { display: flex; flex: 1; gap: 4px; }
+.ps-cook-far i { flex: 1; height: 6px; border-radius: 3px; background: var(--s-line); transition: background .2s; }
+.ps-cook-far i:is(.is-past, .is-now) { background: var(--s-ink); }
+.ps-cook-others { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; padding: 2px 16px 8px; }
+.ps-cook-others button { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%; padding: 0 14px; border: 0; border-radius: 12px; background: var(--s-lift); box-shadow: inset 0 0 0 1.4px var(--s-line); color: inherit; font: 600 16px/20px var(--ps-body); cursor: pointer; }
+.ps-cook-others span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-cook-others b { font: 800 18px/22px var(--ps-slab); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ps-cook-others button.is-over { background: var(--ps-red); color: #fff; box-shadow: none; }
+
+.ps-cook-track { display: flex; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior: contain; scrollbar-width: none; }
+.ps-cook-track::-webkit-scrollbar { display: none; }
+.ps-cook-step { flex: 0 0 100%; box-sizing: border-box; height: 100%; overflow: hidden auto; overscroll-behavior-y: contain; scroll-snap-align: start; scroll-snap-stop: always; background-color: var(--s); background-image: var(--s-grain); color: var(--s-ink); }
+.ps-cook-in { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100%; max-width: 600px; margin: 0 auto; padding: 0 20px 20px; }
+.ps-cook-in > .ps-scene { flex-shrink: 0; align-self: center; width: var(--room, 300px); margin: 0 0 10px; }
+.ps-cook-step.is-here .ps-scene { animation: ps-set-down .34s var(--ps-ease, ease-out); }
+@keyframes ps-set-down { from { transform: scale(1.09) rotate(-5deg); } to { transform: none; } } /* the pan is put on the hob */
+.ps-cook h2 { margin: 0 0 12px; font: 800 31px/35px var(--ps-slab); letter-spacing: -.015em; text-wrap: balance; overflow-wrap: anywhere; }
+.ps-cook h2 small { display: block; margin-bottom: 3px; font: 700 16px/21px var(--ps-body); letter-spacing: 0; color: var(--s-soft); }
+.ps-needs { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 12px 6px; margin: 0 0 14px; padding: 0; list-style: none; }
+.ps-needs li { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.ps-needs .ps-ticket { margin-top: -13px; }
+.ps-needs li > span:last-child { margin-top: 4px; font: 600 14px/17px var(--ps-body); overflow-wrap: anywhere; }
+.ps-cook-lines { margin: 0 -8px; padding: 0; list-style: none; }
+.ps-cook-lines button { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: 500 20px/29px var(--ps-body); text-align: left; cursor: pointer; transition: opacity .2s; }
+.ps-cook-lines b { font-weight: 800; }
+.ps-cook-tick { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 28px; height: 28px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--s-soft); }
+.ps-cook-lines button[aria-checked="true"] { opacity: .74; }
+.ps-cook-lines button[aria-checked="true"] .ps-cook-tick { border-color: var(--s-ink); background: var(--s-ink); color: var(--s); }
+.ps-cook-note { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--s-lift); font: 500 17px/25px var(--ps-body); }
+.ps-cook-note b { font-weight: 800; }
+
+.ps-cook-foot { flex-shrink: 0; padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -1.5px 0 var(--s-line); }
+.ps-cook-timers, .ps-cook-go { display: flex; flex-wrap: wrap; gap: 8px; max-width: 600px; margin: 0 auto; }
+.ps-cook-timers { margin-bottom: 10px; }
+button.ps-cook-start { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; min-height: 52px; padding: 6px 10px; border: 0; border-radius: 14px; background: var(--s-lift); box-shadow: inset 0 0 0 1.8px var(--s-ink); color: var(--s-ink); font: 600 17px/21px var(--ps-body); cursor: pointer; }
+.ps-cook-start svg { flex-shrink: 0; }
+.ps-cook-start b { font-weight: 800; white-space: nowrap; }
+.ps-clock { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; min-height: 60px; }
+.ps-clock p { display: flex; flex: 1; flex-direction: column; min-width: 0; margin: 0; }
+.ps-clock p b { font: 800 42px/42px var(--ps-slab); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.ps-clock p span { font: 600 15px/19px var(--ps-body); color: var(--s-soft); }
+button.ps-clock-more { flex-shrink: 0; min-height: 46px; padding: 0 13px; border: 0; border-radius: 23px; background: var(--s-lift); box-shadow: inset 0 0 0 1.6px var(--s-ink); color: var(--s-ink); font: 700 16px/20px var(--ps-body); white-space: nowrap; cursor: pointer; }
+.ps-clock.is-over { padding: 8px 10px 8px 16px; border-radius: 16px; background: var(--ps-red); color: #fff; }
+.ps-clock.is-over p b { font-size: 27px; line-height: 31px; }
+.ps-clock.is-over p span { color: #ffe4df; }
+.ps-clock.is-over .ps-clock-more { background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 1.6px #fff; color: #fff; }
+button.ps-cook-back { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 64px; min-height: 64px; padding: 0; border: 0; border-radius: 18px; background: var(--s-lift); box-shadow: inset 0 0 0 1.8px var(--s-line); color: var(--s-ink); cursor: pointer; }
+button.ps-cook-back:disabled { display: none; }
+.ps-cook-timers:has(.ps-clock) .ps-cook-start { min-height: 44px; font-size: 16px; }
+button.ps-cook-next { display: flex; flex: 1; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; min-height: 64px; padding: 8px 20px; border: 0; border-radius: 18px; background: var(--s-btn); color: var(--s-btn-ink); font: 800 19px/23px var(--ps-slab); text-align: left; cursor: pointer; }
+.ps-cook-next small { font: 600 14px/17px var(--ps-body); opacity: .85; }
+.ps-cook-next span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+:is(.ps-cook-start, .ps-cook-back, .ps-cook-next, .ps-clock-more):active:not(:disabled) { scale: .97; }
+
+/* A step with a lot to say */
+@media (max-width: 699px) {
+  .ps-cook-step[data-tight] .ps-cook-in { display: block; padding-top: 2px; }
+  .ps-cook-step[data-tight] .ps-scene { float: right; width: min(47vw, 220px); margin: -8px -44px 6px 6px; shape-outside: circle(43% at 48% 50%); shape-margin: 6px; }
+  .ps-cook-step[data-tight].is-oven .ps-scene, .ps-cook-step[data-tight].is-toaster .ps-scene { margin-right: -34px; margin-left: 12px; shape-outside: none; }
+  .ps-cook-step[data-tight] h2 { padding-top: 14px; font-size: 28px; line-height: 32px; }
+  .ps-cook-step[data-tight] :is(.ps-needs:not(.is-few), .ps-cook-lines) { clear: right; }
+  .ps-cook-step[data-tight] .ps-needs { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px 4px; margin-bottom: 8px; }
+  .ps-cook-step[data-tight] .ps-needs svg.ps-tub { width: 48px; height: 43px; }
+  .ps-cook-step[data-tight] .ps-needs li > span:last-child { font-size: 13px; line-height: 16px; }
+  .ps-cook-step[data-tight] .ps-cook-lines button { padding: 6px 8px; font-size: 19px; line-height: 27px; }
+}
+
+@media (max-width: 699px) and (max-height: 690px) {
+  .ps-cook-foot { padding-top: 8px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .ps-cook-timers { margin-bottom: 8px; }
+  button.ps-cook-start { min-height: 44px; font-size: 16px; }
+  .ps-clock { min-height: 48px; }
+  .ps-clock p b { font-size: 34px; line-height: 34px; }
+  button.ps-cook-back, button.ps-cook-next { min-height: 54px; padding-top: 5px; padding-bottom: 5px; border-radius: 15px; }
+  button.ps-cook-next { font-size: 17px; line-height: 20px; }
+}
+
+/* The phone on its side, a tablet, a laptop on the bench: the pan on the left and the words next to it */
+@media (min-width: 700px) {
+  .ps-cook-in { flex-direction: row; align-items: center; gap: clamp(20px, 4vw, 56px); max-width: 1080px; padding: 8px 32px 24px; }
+  .ps-cook-in > .ps-scene { position: sticky; top: 8px; align-self: center; width: min(42vw, 62vh, 460px); }
+  .ps-cook-words { flex: 1; min-width: 0; padding: 8px 0; }
+  .ps-cook-timers, .ps-cook-go { max-width: 1016px; flex-wrap: nowrap; }
+}
+/* On its side there's little height, so the bars are one row each */
+@media (min-width: 560px) and (max-height: 500px) {
+  .ps-cook-head { display: flex; align-items: center; }
+  .ps-cook-top { flex: 1; padding: calc(6px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left)); }
+  .ps-cook-top .ps-snap { width: 40px; height: 40px; }
+  .ps-cook-others { flex-wrap: nowrap; max-width: 55%; padding: calc(6px + env(safe-area-inset-top)) 16px 4px 0; }
+  .ps-cook-others button { min-height: 40px; min-width: 0; }
+  .ps-cook-in { flex-direction: row; align-items: flex-start; gap: 24px; max-width: none; padding: 2px max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left)); }
+  .ps-cook-in > .ps-scene { position: sticky; top: 2px; align-self: flex-start; width: min(33vw, 58vh); margin: 0; }
+  .ps-cook-words { flex: 1; min-width: 0; padding: 4px 0 0; }
+  .ps-cook h2 { margin-bottom: 8px; font-size: 26px; line-height: 30px; }
+  .ps-cook-lines button { padding: 5px 8px; font-size: 19px; line-height: 27px; }
+  .ps-cook-foot { display: flex; align-items: center; gap: 10px; padding: 8px max(16px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .ps-cook-timers, .ps-cook-go { flex: 1; flex-wrap: nowrap; min-width: 0; margin: 0; max-width: none; }
+  button.ps-cook-start { min-height: 52px; }
+  .ps-clock { flex: 1 0 auto; min-height: 52px; }
+  .ps-clock p b { font-size: 32px; line-height: 32px; }
+  .ps-clock ~ .ps-cook-start, .ps-cook-start:has(~ .ps-clock) { flex: 0 1 auto; font-size: 15px; }
+  button.ps-cook-back { width: 52px; }
+  button.ps-cook-back, button.ps-cook-next { min-height: 52px; padding-top: 4px; padding-bottom: 4px; }
+  button.ps-cook-next { padding-left: 16px; font-size: 17px; line-height: 20px; }
+}
+@media (min-width: 900px) and (min-height: 700px) {
+  .ps-cook h2 { font-size: 40px; line-height: 45px; }
+  .ps-cook-lines button { font-size: 23px; line-height: 34px; }
+  .ps-cook-tick { margin-top: 3px; }
+}
+@media (max-width: 359px) {
+  .ps-cook h2 { font-size: 27px; line-height: 31px; }
+  .ps-cook-lines button { font-size: 18px; line-height: 27px; }
+  button.ps-top-open, .is-table > button.ps-top-open { width: 140px; }
+  .is-board > button.ps-top-open, .is-oven > button.ps-top-open, .is-toaster > button.ps-top-open { width: 128px; }
+  .ps-top h4 { font-size: 21px; line-height: 25px; }
+  .ps-clock p b { font-size: 36px; }
+}
+
+/* ── The timers on the other screens ── */
+.ps-dock { position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; font-family: var(--ps-body); }
+.ps-dock-one { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; max-width: 420px; min-height: 52px; padding: 0 6px 0 0; border-radius: 16px; background: #1f272d; color: #f8f3e6; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16), 0 5px 14px rgba(9, 17, 27, .4); pointer-events: auto; }
+.ps-dock-one > :is(button:first-child, p) { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 52px; margin: 0; padding: 0 4px 0 16px; border: 0; background: none; color: inherit; font: 600 16px/20px var(--ps-body); text-align: left; }
+.ps-dock-one > button:first-child { cursor: pointer; }
+.ps-dock-one svg { flex-shrink: 0; }
+.ps-dock-one span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-dock-one b { font: 800 20px/24px var(--ps-slab); font-variant-numeric: tabular-nums; }
+.ps-dock-one .ps-snap { width: 40px; height: 40px; }
+.ps-dock-one.is-over { background: var(--ps-red); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-cook-step.is-here .ps-scene { animation: none; }
+  .ps-cook, .ps-ring, .ps-cook-lines button, .ps-cook-far i { transition: none; }
+}
+@media print {
+  .ps-method-go .ps-btn, .ps-top-open { display: none; }
+  .ps-top { background: none; color: #000; break-inside: avoid; }
+  .ps-top :is(h4, p) { color: #000; }
+}

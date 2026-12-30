@@ -369,4 +369,4 @@ const F = {
 };
 
 export const ART = F;
-export { ball, bean, coin, crumbs, cube, flake, leaf, shreds, wedge };
+export { ball, bean, chunk, coin, crumbs, cube, flake, leaf, shreds, wedge };

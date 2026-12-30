@@ -1,8 +1,8 @@
 // web/src/prep/dishKind.js
 // What a meal is (toast, a smoothie, an omelette, a salad…) and how each of its ingredients looks in it.
 // The name decides first, because that's what the meal is called. The ingredients decide where the name doesn't say.
-import { foodFor, itemName } from './food';
-import { ART } from './dishArt';
+import { foodFor, itemName } from './food.js';
+import { ART } from './dishArt.js';
 
 /* ── Ingredients ── */
 

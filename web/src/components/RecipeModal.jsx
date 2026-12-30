@@ -1,6 +1,6 @@
 // web/src/components/RecipeModal.jsx
 // One meal's recipe: its picture, its calories and macros, the ingredients in tubs with their amounts, the steps, and
-// everything else that's in it. Tapping a step marks where you're up to, and tapping an ingredient is for swapping it.
+// everything else that's in it. Start cooking goes to the full screen, and tapping an ingredient is for swapping it.
 
 import React, { useEffect, useState } from 'react';
 import { formatIngredientName } from '../helpers/humanize.js';
@@ -8,6 +8,10 @@ import { amountOf, describeWater, nameOf, tagOf } from '../helpers/amounts.js';
 import { effortText } from '../helpers/complexity.js';
 import { notesOf } from '../helpers/chefNotes.js';
 import { canPutBack, canSwap, swapsIn } from '../helpers/swap.js';
+import { useCooking } from '../hooks/useCooking';
+import { closeCooking, idOf } from '../helpers/cooking';
+import CookMode from './CookMode';
+import Method from './Method';
 import VoiceCookingButton from './voice/VoiceCookingButton.jsx';
 import { shortName } from '../prep/food';
 import { Icon, MealPicture, Shelves, Tape, TapeName, Ticket, Tub } from '../prep/pieces';
@@ -16,11 +20,6 @@ import { MealNutrition } from './Nutrition';
 import { MealTogether } from './Together';
 
 const MODAL_Z = 9999;
-
-/** A step with its times in bold: "Simmer for **12 minutes**" */
-const StepText = ({ children }) => String(children)
-  .split(/(\d+(?:\s*(?:–|-|to)\s*\d+)?\s*(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b)/i)
-  .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
 
 const getName = (item) => formatIngredientName(nameOf(item));
 const NO_SWAP = /^(?:(?:sea|table|cooking|rock) )*salt$/i;
@@ -52,9 +51,10 @@ function placeOf(mealPlan, meal) {
 }
 
 const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, about, storeName = 'the store', onSwap, onPutBack }) => {
-  const [activeStep, setActiveStep] = useState(-1); // -1 = not started
+  const [isFinished, setFinished] = useState(false), { open } = useCooking(), isCooking = open?.id === idOf(meal);
 
-  useEffect(() => { setActiveStep(-1); }, [meal]);
+  useEffect(() => { setFinished(false); }, [meal]);
+  useEffect(() => () => closeCooking(), []); // the recipe goes, so its full screen does too
 
   if (!meal) return null;
 
@@ -69,7 +69,6 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
     [`${Math.round(meal.subtotal_fat || 0)}g`, 'Fat'],
     [`${Math.round(meal.subtotal_carbs || 0)}g`, 'Carbs'],
   ];
-  const finished = steps.length > 0 && activeStep >= steps.length - 1;
 
   return (
     <Sheet label={meal.name} onClose={onClose} zIndex={MODAL_Z} banner>
@@ -112,30 +111,7 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
 
         <MealTogether meal={meal} results={results} />
 
-        {steps.length > 0 && (
-          <section aria-label="Steps">
-            <div className="ps-aisle-tab"><Tape as="h3" size={18} turn={-1.4}>Method</Tape></div>
-            <ol className="ps-card ps-steps-list" style={{ paddingTop: 18 }}>
-              {steps.map((step, i) => {
-                const isDone = i < activeStep || (finished && i === activeStep);
-                return (
-                  <li key={i}>
-                    <button
-                      type="button"
-                      className={`ps-cook-step ${isDone ? 'is-done' : ''}`}
-                      aria-current={i === activeStep && !finished ? 'step' : undefined}
-                      onClick={() => setActiveStep(i === activeStep ? -1 : i)}
-                    >
-                      <span className="ps-cook-num">{isDone ? <Icon name="check" size={16} strokeWidth={4} /> : i + 1}</span>
-                      <span><StepText>{step}</StepText></span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-            {finished && <p className="ps-note is-good ps-in" role="status" style={{ marginTop: 12, textAlign: 'center' }}>All done. Enjoy your meal!</p>}
-          </section>
-        )}
+        <Method meal={meal} isFinished={isFinished} />
 
         {notes.length > 0 && (
           <section aria-label="Chef's notes">
@@ -150,6 +126,7 @@ const RecipeModal = ({ meal, results, nutritionalTargets, onClose, mealPlan, abo
 
         <MealNutrition meal={meal} results={results} targets={nutritionalTargets} describeItem={amountOf} />
       </div>
+      {isCooking && steps.length > 0 && <CookMode meal={meal} onFinish={() => setFinished(true)} />}
     </Sheet>
   );
 };

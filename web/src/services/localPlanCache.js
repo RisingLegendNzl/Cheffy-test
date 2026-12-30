@@ -27,6 +27,7 @@ const KEYS = {
     TARGETS:      'cheffy:cache:targets',
     NEEDS:        'cheffy:cache:needs',          // diet, allergies and foods to leave out, for before the profile is there
     RECENT:       'cheffy:cache:recent',         // the dishes and flavours of the last plans, see helpers/recentDishes.js
+    COOKING:      'cheffy:cache:cooking',        // where they are in a recipe, and its timers, see helpers/cooking.js
 };
 
 const MAX_LOG_ENTRIES = 500;

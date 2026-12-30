@@ -20,6 +20,7 @@ import ProductMatchLogViewer from './ProductMatchLogViewer';
 import MacroDebugLogViewer from './MacroDebugLogViewer';
 import RecipeModal from './RecipeModal';
 import SwapSheet from './SwapSheet';
+import TimerDock from './TimerDock';
 import EmojiIcon from './EmojiIcon';
 import ProfileTab from './ProfileTab';
 import SavedPlansModal from './SavedPlansModal';
@@ -566,6 +567,8 @@ const handleEditProfileClean = useCallback(() => {
                     {showMacroDebugLog && <MacroDebugLogViewer macroDebug={macroDebug} onDownload={handleDownloadMacroDebugLogs} />}
                 </div>
             )}
+
+            <TimerDock mealPlan={mealPlan} onOpenMeal={setSelectedMeal} />
 
             {selectedMeal && (
                 <RecipeModal 

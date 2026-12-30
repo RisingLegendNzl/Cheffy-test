@@ -40,8 +40,8 @@ export const Sheet = ({ label, onClose, zIndex = Z_INDEX.modal, banner = false, 
     const opener = document.activeElement, own = {};
     open.push(own);
     panelRef.current?.focus({ preventScroll: true });
-    // Only the one on top. The hands-free cooking screen sits over a recipe and closes on its own.
-    const onKey = (e) => { if (e.key === 'Escape' && open.at(-1) === own && !document.querySelector('.ps-voice')) closeRef.current?.(); };
+    // Only the one on top. The two cooking screens sit over a recipe and close on their own.
+    const onKey = (e) => { if (e.key === 'Escape' && open.at(-1) === own && !document.querySelector('.ps-voice, .ps-cook')) closeRef.current?.(); };
     window.addEventListener('keydown', onKey);
     return () => {
       open.splice(open.indexOf(own), 1);

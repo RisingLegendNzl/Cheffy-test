@@ -1,8 +1,8 @@
 // web/src/prep/dishes.js
 // The picture of a meal: the dish it is, made with its own ingredients. "Avocado Egg Sourdough" is two slices of
 // sourdough with avocado, egg and tomato on them. Drawn on the spot from the plan, so it costs nothing and never waits.
-import { ART, at, circ, darker, dice, lighter, line, mix, oval, path, rect } from './dishArt';
-import { readMeal } from './dishKind';
+import { ART, at, circ, darker, dice, lighter, line, mix, oval, path, rect } from './dishArt.js';
+import { readMeal } from './dishKind.js';
 
 const n = (v) => Math.round(v * 10) / 10;
 const CX = 60, CY = 45, TAU = Math.PI * 2;
@@ -743,7 +743,10 @@ function aside(r, foods) {
   return shown.map((f, i) => { const [x, y] = spots[i], big = 1.18, few = f.r > 6.4 ? 2 : 3; return Array.from({ length: few }, (_, k) => at(x + [0, f.r * 1.5, f.r * 0.7][k] * (x < 0 ? -1 : 1), y + [0, 2.5, -f.r * 1.5][k], turnOf(r, f) * 0.5, big, f.draw(r, k))).join(''); }).join('');
 }
 
-const image = (inner, wide) => `data:image/svg+xml,${`<svg xmlns='http://www.w3.org/2000/svg' viewBox='${wide ? '-54 -3 228 98' : '0 -3 120 95'}'>${inner}</svg>`.replace(/"/g, "'").replace(/ \/>/g, '/>').replace(/(\.\d*?[1-9])0+(?=\D)|\.0+(?=\D)/g, '$1').replace(/%/g, '%25').replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E')}`;
+/** A drawing as the address of an image. `box` is the part of it that's shown. */
+export const imageOf = (inner, box) => `data:image/svg+xml,${`<svg xmlns='http://www.w3.org/2000/svg' viewBox='${box}'>${inner}</svg>`.replace(/"/g, "'").replace(/ \/>/g, '/>').replace(/(\.\d*?[1-9])0+(?=\D)|\.0+(?=\D)/g, '$1').replace(/%/g, '%25').replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E')}`;
+
+const image = (inner, wide) => imageOf(inner, wide ? '-54 -3 228 98' : '0 -3 120 95');
 
 const MOST = 120, made = new Map();
 const signature = (meal, wide) => JSON.stringify([wide, meal?.name, meal?.description, (meal?.items || meal?.ingredients || []).map((i) => (typeof i === 'string' ? i : [i?.key || i?.name || i?.ingredient, i?.qty_value ?? i?.qty ?? i?.quantity, i?.unit || i?.qty_unit]))]);
@@ -770,3 +773,6 @@ export function pictureOf(meal, { wide = false } = {}) {
   made.set(key, picture);
   return picture;
 }
+
+// For the pictures of the steps: see stepArt.js
+export { bedOf, blend, bowl, inBox, inCircle, inOval, onlyWhites, pan, pieceFoods, put, scatter, sections, shadow, slice, sprinkle, swirl };

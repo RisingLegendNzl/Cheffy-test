@@ -597,21 +597,15 @@ button.ps-nip-open[aria-expanded="true"] { margin-bottom: 4px; }
 /* ── Recipe ── */
 .ps-sheet { position: fixed; inset: 0; display: flex; justify-content: center; background: var(--ps-shade); }
 .ps-sheet-body { display: flex; flex-direction: column; width: 100%; max-width: 560px; height: 100%; overflow: hidden; }
-.ps-sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 18px 20px calc(24px + env(safe-area-inset-bottom)); }
+.ps-sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 18px 20px calc(24px + env(safe-area-inset-bottom) + var(--ps-dock, 0px)); }
 @media (min-width: 672px) {
   .ps-sheet { align-items: center; padding: 24px; }
   .ps-sheet-body { height: auto; max-height: 92vh; border-radius: 22px; box-shadow: 0 0 0 1px var(--ps-raised-edge); }
 }
 .ps-readouts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; }
-.ps-steps-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px; list-style: none; }
 .ps-chef-notes { display: grid; gap: 14px; margin: 0; padding: 26px 16px 18px; }
 .ps-chef-notes dt { font: 700 15px/20px var(--ps-body); color: var(--ps-ink); }
 .ps-chef-notes dd { margin: 2px 0 0; font-size: 15px; line-height: 22px; color: var(--ps-ink); }
-button.ps-cook-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 11px; align-items: start; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: 400 15px/21px var(--ps-body); text-align: left; cursor: pointer; }
-button.ps-cook-step[aria-current] { background: var(--ps-chip); }
-.ps-cook-num { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--ps-strong); color: var(--ps-cream); font: 800 15px/1 var(--ps-slab); }
-button.ps-cook-step.is-done { color: var(--ps-faint); }
-button.ps-cook-step.is-done .ps-cook-num { background: var(--ps-basil); color: #fff; }
 
 /* ── Notes and lists of facts ── */
 .ps-note { padding: 14px 16px; border-radius: 14px; background: var(--ps-amber-wash); color: var(--ps-amber-ink); font-size: 15px; line-height: 21px; font-weight: 600; }
@@ -645,11 +639,11 @@ button.ps-cook-step.is-done .ps-cook-num { background: var(--ps-basil); color: #
    Before anything else runs. `scale`, so it adds to a transform that's there already. A busy or switched-off button stays put. */
 :root { --ps-ease: cubic-bezier(.2, .8, .2, 1); }
 :where(button, a.ps-btn, summary) { -webkit-tap-highlight-color: transparent; }
-:where(button.ps-snap, button.ps-tab, button.ps-day, button.ps-tick, button.ps-choice, button.ps-setup-step, button.ps-step-btn, button.ps-logs-btn, .ps-segment button, .ps-days-pick button, button.ps-option, button.ps-aisle-shut, .ps-meal, button.ps-cook-step, .ps-toast button) { transition: scale .12s var(--ps-ease); }
+:where(button.ps-snap, button.ps-tab, button.ps-day, button.ps-tick, button.ps-choice, button.ps-setup-step, button.ps-step-btn, button.ps-logs-btn, .ps-segment button, .ps-days-pick button, button.ps-option, button.ps-aisle-shut, .ps-meal, .ps-toast button) { transition: scale .12s var(--ps-ease); }
 :is(button, a).ps-btn:active:not(:disabled), .ps-tab:active:not(:disabled), .ps-choice:active, .ps-segment button:active, .ps-days-pick button:active { scale: .97; }
 :is(button.ps-snap, button.ps-day, button.ps-tick, button.ps-setup-step, button.ps-step-btn, button.ps-logs-btn, .ps-toast button):active:not(:disabled) { scale: .92; }
 :is(button.ps-option, button.ps-aisle-shut):active, .ps-meal:has(.ps-meal-open:active) { scale: .985; }
-:is(.ps-menu-item, .ps-item-open, .ps-switch-row, .ps-cook-step):active:not(:disabled) { background: var(--ps-chip); }
+:is(.ps-menu-item, .ps-item-open, .ps-switch-row):active:not(:disabled) { background: var(--ps-chip); }
 :is(.ps-link-btn, .ps-nip-open, .ps-aisle-open, .ps-with-btn button):active:not(:disabled) { opacity: .6; }
 .ps-menu-item:disabled { cursor: progress; }
 
@@ -845,7 +839,7 @@ button.ps-setup-step:disabled { cursor: default; }
 .ps-pop-card { display: flex; flex-direction: column; align-items: center; gap: 15px; box-sizing: border-box; width: 100%; max-width: 420px; margin: auto; padding: 24px 20px 22px; text-align: center; }
 .ps-pop-card .ps-readouts { width: 100%; }
 .ps-pop-card .ps-field { text-align: left; }
-.ps-toasts { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; font-family: var(--ps-body); }
+.ps-toasts { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom) + var(--ps-dock, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; font-family: var(--ps-body); }
 .ps-toast { display: flex; align-items: center; gap: 10px; box-sizing: border-box; max-width: 440px; width: 100%; padding: 6px 6px 6px 16px; border-radius: 14px; background: var(--ps-toast); color: #fff; box-shadow: 0 0 0 1px var(--ps-raised-edge), 0 6px 18px rgba(9, 17, 27, .35), inset 5px 0 0 #93c5f0; pointer-events: auto; animation: ps-in .25s ease-out; }
 .ps-toast p { flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
 .ps-toast .ps-toast-act { flex-shrink: 0; width: auto; padding: 0 12px; background: rgba(255, 255, 255, .14); font: 700 15px/20px var(--ps-body); }
