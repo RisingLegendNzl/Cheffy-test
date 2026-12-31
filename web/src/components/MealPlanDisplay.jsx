@@ -11,6 +11,7 @@ import { MissingLabels } from './MissingLabels';
 import { NotChecked } from './PlanNeeds';
 import { DayTogether } from './Together';
 import { Button, useAction } from '../prep/Button';
+import { useTurn } from '../prep/motion';
 
 const NO_MEALS = [];
 
@@ -83,6 +84,7 @@ const MealPlanDisplay = ({
         return false;
     });
 
+    const turn = useTurn(selectedDay);
     const dayData = mealPlan?.[selectedDay - 1];
     const dayMeals = Array.isArray(dayData?.meals) ? dayData.meals : NO_MEALS;
     const eatenToday = eatenMeals?.[`day${selectedDay}`];
@@ -124,7 +126,7 @@ const MealPlanDisplay = ({
             <NotChecked about={about} formData={formData} />
             <MissingLabels results={results} onReadLabel={onReadLabel} />
 
-            <ul className="ps-meals">
+            <ul key={selectedDay} className={`ps-meals ${turn}`}>
                 {dayMeals.map((meal, index) => (meal && meal.name ? (
                     <MealCard
                         key={`${selectedDay}-${meal.name}-${index}`}

@@ -1,6 +1,8 @@
 // web/src/prep/order.jsx
 // How an order travels through the kitchen: the docket it's written on, the steel rail it hangs from, and the small chits for messages.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { give, isFlung } from '../helpers/motion';
+import { useLeave } from './motion';
 import { Icon } from './pieces';
 
 /** One line of a docket: the quantity, the red rule, and what it is. onPick makes it a button that goes to where it's changed. */
@@ -34,49 +36,54 @@ export const Chit = ({ type = 'info', message, children }) => (
   </>
 );
 
-const GONE = 220; // ms, the same as in order.css
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-/** A message that hangs from the rail until its time is up, or until it's closed or swiped up. It waits while somebody holds or points at it. */
-export const HangingChit = ({ message, type = 'info', duration = 3000, action, onClose }) => {
-  const [isLeaving, setIsLeaving] = useState(false), [isHeld, setIsHeld] = useState(false), [up, setUp] = useState(0);
-  const from = useRef(null), closing = useRef(null), latest = useRef(onClose);
+/** A message that hangs from the rail until its time is up, or until it's closed or flicked up. It waits while somebody holds or points at it. */
+export const HangingChit = ({ message, type = 'info', duration = 3000, action, onClose, over }) => {
+  const [isHeld, setIsHeld] = useState(false), slot = useRef(null), grip = useRef(null), latest = useRef(onClose);
   latest.current = onClose;
-  const leave = useCallback(() => {
-    if (closing.current) return;
-    setIsLeaving(true);
-    closing.current = setTimeout(() => latest.current?.(), calm() ? 0 : GONE);
-  }, []);
-  useEffect(() => () => clearTimeout(closing.current), []);
+  useLeave(slot, { part: '.ps-chit', to: { transform: 'translateY(-105%)' }, ms: 280, over });
   useEffect(() => {
     if (!(duration > 0) || isHeld) return undefined;
-    const timer = setTimeout(leave, duration);
+    const timer = setTimeout(() => latest.current?.(), duration);
     return () => clearTimeout(timer);
-  }, [duration, isHeld, leave]);
+  }, [duration, isHeld]);
 
-  const drop = () => {
-    if (from.current === null) return;
-    from.current = null;
+  // The paper follows the finger, and springs back when it's let go too soon
+  const hold = (e) => {
+    if (e.pointerType === 'mouse' || grip.current || e.target.closest('button')) return;
+    grip.current = { id: e.pointerId, y: e.clientY, at: e.timeStamp, moved: 0 };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    Object.assign(e.currentTarget.style, { animation: 'none', transition: 'none' });
+    setIsHeld(true);
+  };
+  const follow = (e) => {
+    if (grip.current?.id !== e.pointerId) return;
+    grip.current.moved = e.clientY - grip.current.y;
+    e.currentTarget.style.transform = `translateY(${give(grip.current.moved)}px)`;
+  };
+  const drop = (e) => {
+    if (grip.current?.id !== e.pointerId) return;
+    const { moved, at } = grip.current;
+    grip.current = null;
+    if (isFlung(moved, e.timeStamp - at)) { latest.current?.(); return; }
+    Object.assign(e.currentTarget.style, { transition: '', transform: '' });
     setIsHeld(false);
-    if (up < -22) leave(); else setUp(0);
   };
   return (
-    <div className="ps-chit-slot">
+    <div ref={slot} className="ps-chit-slot">
       <div
-        className={`ps-chit ${isLeaving ? 'is-leaving' : ''} ${up ? 'is-held' : ''}`}
-        style={up ? { transform: `translateY(${up}px)` } : undefined}
+        className="ps-chit"
         role={type === 'error' ? 'alert' : 'status'}
         onMouseEnter={() => setIsHeld(true)}
         onMouseLeave={() => setIsHeld(false)}
         onFocus={() => setIsHeld(true)}
         onBlur={() => setIsHeld(false)}
-        onPointerDown={(e) => { if (e.pointerType !== 'mouse' && !e.target.closest('button')) { from.current = e.clientY; setIsHeld(true); } }}
-        onPointerMove={(e) => { if (from.current !== null) setUp(Math.min(0, e.clientY - from.current)); }}
+        onPointerDown={hold}
+        onPointerMove={follow}
         onPointerUp={drop}
         onPointerCancel={drop}
       >
         <Chit type={type} message={message}>{action && <button type="button" className="ps-chit-act" onClick={() => { onClose?.(); action.run(); }}>{action.label}</button>}</Chit>
-        <button type="button" className="ps-chit-close" onClick={leave} aria-label="Close message"><Icon name="close" size={18} strokeWidth={2.8} /></button>
+        <button type="button" className="ps-chit-close" onClick={() => onClose?.()} aria-label="Close message"><Icon name="close" size={18} strokeWidth={2.8} /></button>
       </div>
     </div>
   );

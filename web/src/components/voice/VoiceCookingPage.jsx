@@ -41,6 +41,7 @@ import { COOKING_VOICES, DEFAULT_VOICE_ID } from '../../lib/voiceConfig.js';
 import TranscriptPanel from './TranscriptPanel.jsx';
 import { Cheffy } from '../../prep/brand.jsx';
 import { Icon, Snap } from '../../prep/pieces.jsx';
+import { useLeave } from '../../prep/motion.jsx';
 
 const STATUS = {
   idle: { label: 'Ready to cook', dot: '#b9c4cb' },
@@ -123,6 +124,8 @@ const VoiceCookingPage = ({ meal: mealProp, onClose }) => {
     connect();
   }, [connect]);
 
+  const root = useRef(null);
+  useLeave(root, { to: { transform: 'translateY(100%)' }, ms: 340 });
   const isIdle = status === 'idle';
   const isConnected = status === 'connected';
   const isError = status === 'error';
@@ -130,7 +133,7 @@ const VoiceCookingPage = ({ meal: mealProp, onClose }) => {
   const now = STATUS[status] || STATUS.idle;
 
   return (
-    <div className="ps-voice ps-bench" role="dialog" aria-modal="true" aria-label="Hands-free cooking">
+    <div ref={root} className="ps-voice ps-bench" role="dialog" aria-modal="true" aria-label="Hands-free cooking">
       <div className="ps-sheet-head" style={{ justifyContent: 'space-between' }}>
         <span className="ps-status" role="status" style={{ '--dot': now.dot }}>{isConnected && isSpeaking ? 'Cheffy is talking…' : now.label}</span>
         <Snap icon="close" label="Close hands-free cooking" onClick={handleClose} />

@@ -5,6 +5,7 @@
 import React from 'react';
 import { describeNeeds, needsRows, notCheckedFor } from '../helpers/needs';
 import { Icon } from '../prep/pieces';
+import { Fold } from '../prep/motion';
 
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 
@@ -23,7 +24,7 @@ export const PlanNeeds = ({ about }) => {
   const rows = needsRows(about);
   if (!rows) return null;
   return (
-    <details className="ps-card ps-budget-more ps-noprint">
+    <Fold className="ps-card ps-budget-more ps-noprint">
       <summary>
         <b>Diet and allergies</b>
         <span>{describeNeeds(about.needs)}</span>
@@ -34,7 +35,7 @@ export const PlanNeeds = ({ about }) => {
           <div key={id} className="ps-fact"><dt>{label}{note && <small>{note}</small>}</dt><dd>{value}</dd></div>
         ))}
       </dl>
-    </details>
+    </Fold>
   );
 };
 

@@ -7,24 +7,21 @@ import { Z_INDEX } from '../constants';
 import { Cheffy } from '../prep/brand';
 import { DocketLine, Rail, TapeInput } from '../prep/order';
 import { useScrollLock } from '../prep/Sheet';
+import { useLeave } from '../prep/motion';
 import { Button } from '../prep/Button';
 
 /** lines: [{ amount: '28', says: 'meals', more }] */
-const SuccessModal = ({ isVisible, title, lines = [], onViewPlan }) => {
+const Ready = ({ title, lines = [], onViewPlan }) => {
   const [planName, setPlanName] = useState(''), [nameError, setNameError] = useState(''), [isSubmitting, setIsSubmitting] = useState(false);
-  const inputRef = useRef(null), id = useId(), name = planName.trim();
-  useScrollLock(isVisible);
+  const root = useRef(null), inputRef = useRef(null), id = useId(), name = planName.trim();
+  useScrollLock();
+  useLeave(root, { part: '.ps-ready-in', to: { transform: 'translateY(-112vh)' }, ms: 420 });
 
-  // Every time it opens it starts empty, and the box is ready to type in once the docket hangs still
+  // The box is ready to type in once the docket hangs still
   useEffect(() => {
-    if (!isVisible) return undefined;
-    setPlanName('');
-    setNameError('');
-    setIsSubmitting(false);
     const timer = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 700);
     return () => clearTimeout(timer);
-  }, [isVisible]);
-  if (!isVisible) return null;
+  }, []);
 
   const view = async (e) => {
     e.preventDefault();
@@ -45,7 +42,7 @@ const SuccessModal = ({ isVisible, title, lines = [], onViewPlan }) => {
   };
 
   return (
-    <div className="ps-ready" style={{ zIndex: Z_INDEX.modal }}>
+    <div ref={root} className="ps-ready" style={{ zIndex: Z_INDEX.modal }}>
       <div className="ps-ready-in" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
         <Cheffy size={128} lifting className="ps-ready-who" />
         <Rail>
@@ -76,5 +73,7 @@ const SuccessModal = ({ isVisible, title, lines = [], onViewPlan }) => {
     </div>
   );
 };
+
+const SuccessModal = ({ isVisible, ...rest }) => (isVisible ? <Ready {...rest} /> : null);
 
 export default SuccessModal;

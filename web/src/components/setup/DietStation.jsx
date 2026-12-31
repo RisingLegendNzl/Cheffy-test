@@ -33,7 +33,7 @@ const DietStation = ({ formData, onChange }) => {
           onPick={flip}
           items={ALLERGIES.map(({ id, label }) => {
             const isOff = chosen.includes(id);
-            return { id, pick: id, pressed: isOff, label: `No ${label.toLowerCase()}`, name: NAMES[id] || label, faint: isOff, tub: <Tub key={isOff ? 'off' : 'on'} drawing={DRAWINGS[id]} ghost={isOff} className={isOff ? 'is-off' : 'is-back'} />, tag: isOff && <Tape size={15} turn={-6}>No</Tape> };
+            return { id, pick: id, pressed: isOff, label: `No ${label.toLowerCase()}`, name: NAMES[id] || label, faint: isOff, tub: <span className={`ps-take ${isOff ? 'is-off' : ''}`}><Tub ghost /><Tub drawing={DRAWINGS[id]} /></span>, tag: isOff && <Tape size={15} turn={-6}>No</Tape> };
           })}
         />
       </div>

@@ -9,6 +9,7 @@ import { Snap } from '../prep/pieces';
 import { Spinner } from '../prep/Button';
 import { ApronCloth, Pocket } from '../prep/Apron';
 import { Stamp } from '../prep/order';
+import { Thumb } from '../prep/motion';
 import { headline } from '../helpers/order';
 
 const TABS = [
@@ -62,7 +63,7 @@ const Header = ({
 
   const closeMenu = () => {
     // Back to the button that opened it, unless something else has it already
-    if (headerRef.current?.querySelector('.ps-bib')?.contains(document.activeElement)) headerRef.current.querySelector('.ps-snap')?.focus({ preventScroll: true });
+    if (headerRef.current?.querySelector('.ps-drop')?.contains(document.activeElement)) headerRef.current.querySelector('.ps-snap')?.focus({ preventScroll: true });
     setIsMenuOpen(false);
   };
 
@@ -123,6 +124,7 @@ const Header = ({
         {!tabsHidden && (
           <div className="ps-tabs-bar">
             <nav aria-label="Sections" className={`ps-tabs ${tabsDisabled ? 'is-off' : ''}`}>
+              <Thumb />
               {TABS.map(({ id, label }) => (
                 <button
                   key={id}
@@ -140,7 +142,7 @@ const Header = ({
         )}
       </header>
 
-      {isMenuOpen && <div className="ps-shade" style={{ zIndex: Z_INDEX.sticky - 1 }} onClick={closeMenu} />}
+      <div className={`ps-shade ${isMenuOpen ? 'is-on' : ''}`} style={{ zIndex: Z_INDEX.sticky - 1 }} onClick={closeMenu} />
 
       <div className="ps-noprint" aria-hidden="true" style={{ height: `calc(${APRON_HEIGHT + (tabsHidden ? 0 : TABS_HEIGHT)}px + env(safe-area-inset-top))` }} />
     </>

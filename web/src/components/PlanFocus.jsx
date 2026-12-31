@@ -5,6 +5,7 @@
 import React from 'react';
 import { focusName, focusRows } from '../helpers/focus';
 import { Icon } from '../prep/pieces';
+import { Fold } from '../prep/motion';
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -13,7 +14,7 @@ export const PlanFocus = ({ about, mealPlan, results }) => {
   if (!rows) return null;
   const name = capital(focusName({ focus: 'own', focusParts: about.focus.parts }));
   return (
-    <details className="ps-card ps-budget-more ps-noprint">
+    <Fold className="ps-card ps-budget-more ps-noprint">
       <summary>
         <b>Menu focus</b>
         <span>{about.focus.id === 'mix' ? 'A balanced mix' : name}</span>
@@ -26,6 +27,6 @@ export const PlanFocus = ({ about, mealPlan, results }) => {
         ))}
       </dl>
       <p className="ps-smallprint ps-focus-about">These foods belong in a healthy way of eating. They're no treatment, and no promise about how you'll feel.</p>
-    </details>
+    </Fold>
   );
 };

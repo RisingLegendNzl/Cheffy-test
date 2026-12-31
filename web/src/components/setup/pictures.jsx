@@ -6,7 +6,7 @@ const RED = '#c0342a';
 // From the collar outwards: how tall and wide each plate is
 const PLATES = [[74, 15], [62, 13], [50, 11], [38, 9]];
 
-/** A barbell with 0 to 4 plates on each side. They slide on and off the bar. */
+/** A barbell with 0 to 4 plates on each side. They slide on and off the bar one after the other. */
 export const Barbell = ({ plates }) => {
   let out = 74; // how far from the middle the next plate goes
   return (
@@ -18,7 +18,7 @@ export const Barbell = ({ plates }) => {
         const x = out;
         out += wide + 2;
         return [1, -1].map((side) => (
-          <g key={`${i} ${side}`} className="ps-plate" style={{ '--off': `${side * 60}px`, opacity: i < plates ? 1 : 0, transform: i < plates ? 'none' : undefined }}>
+          <g key={`${i} ${side}`} className="ps-plate" style={{ '--off': `${side * 60}px`, opacity: i < plates ? 1 : 0, transform: i < plates ? 'none' : undefined, transitionDelay: `${(i < plates ? i : 3 - i) * 45}ms` }}>
             <rect x={side > 0 ? 160 + x : 160 - x - wide} y={42 - tall / 2} width={wide} height={tall} rx="3.5" fill={RED} />
             <rect x={side > 0 ? 160 + x + 2.5 : 160 - x - wide + 2.5} y={42 - tall / 2 + 5} width="2" height={tall - 10} rx="1" fill="#fff" opacity=".28" />
           </g>

@@ -4,6 +4,7 @@ import './animations.css';
 import './prep/prep.css';
 import './prep/cook.css';
 import './prep/order.css';
+import './prep/motion.css';
 import './tailwind.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';

@@ -8,6 +8,7 @@ import { addUp, amountIn, countedRows, describeAmount, inKcal, inKj, isLess, row
 import { hasLabels } from '../helpers/countries';
 import { describeSmall, mostOf, vitaminsIn, vitaminsOf, worthListing } from '../helpers/vitamins';
 import { Icon } from '../prep/pieces';
+import { Fold } from '../prep/motion';
 
 const None = () => <span aria-hidden="true">–</span>;
 
@@ -220,7 +221,7 @@ const VitaminsAdded = ({ items, days = 1, results }) => {
   if (!sum) return null;
   const { without } = sum, rows = sum.rows.filter(({ id }) => id !== 'sodium'); // that's in the table above
   return (
-    <details className="ps-card ps-budget-more ps-noprint">
+    <Fold className="ps-card ps-budget-more ps-noprint">
       <summary><b>Vitamins and minerals</b><span>{days > 1 ? 'A day, estimated' : 'Estimated'}</span><Icon name="down" size={20} strokeWidth={2.8} /></summary>
       <div className="ps-together-in">
         <table className="ps-spread">
@@ -232,7 +233,7 @@ const VitaminsAdded = ({ items, days = 1, results }) => {
         </p>
         <p className="ps-smallprint">% of a day is for an average adult, by the Food Standards Code. It has none for potassium. This is about what's in the food, not how much of it your body takes in.</p>
       </div>
-    </details>
+    </Fold>
   );
 };
 

@@ -1,0 +1,61 @@
+/* web/src/prep/motion.css
+   The curves and the shared movements. What moves by script is in motion.jsx.
+   --ps-ease answers a press. --ps-glide is for anything that travels: it leaves fast and lands softly. --ps-spring is for small, light
+   things that settle: tape, stamps, paper on a rail. */
+:root { --ps-glide: cubic-bezier(.32, .72, 0, 1); --ps-spring: cubic-bezier(.3, 1.3, .5, 1); }
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --ps-spring: linear(0, .043, .146, .28, .423, .561, .685, .79, .874, .938, .984, 1.015, 1.034, 1.043, 1.046, 1.044, 1.039, 1.033, 1.027, 1.02, 1.014, 1.01, 1.006, 1.003, 1); }
+}
+
+@keyframes ps-from-right { from { transform: translateX(100%); } }
+@keyframes ps-from-below { from { transform: translateY(100%); } }
+@keyframes ps-from-side { from { opacity: 0; transform: translateX(var(--side)); } }
+@keyframes ps-rise { from { opacity: 0; transform: translateY(28px); } }
+@keyframes ps-settle { from { opacity: 0; transform: scale(.97); } }
+@keyframes ps-shade-in { from { background-color: rgba(9, 17, 27, 0); } }
+@keyframes ps-stick { from { opacity: 0; scale: .8; } }
+
+/* On its way out: see useLeave */
+[data-gone], [data-gone] * { animation: none !important; transition: none !important; pointer-events: none !important; }
+
+/* ── Pages over the app ── */
+.ps-sheet { animation: ps-shade-in .3s ease-out; }
+.ps-sheet-body { animation: ps-from-right .4s var(--ps-glide); }
+.ps-cook, .ps-voice { animation: ps-from-below .44s var(--ps-glide); }
+.ps-pop { animation: ps-shade-in .2s ease-out; }
+.ps-pop-card.ps-in { animation: ps-settle .24s var(--ps-glide); }
+@media (min-width: 600px) { .ps-sheet-body { animation: ps-settle .24s var(--ps-glide); } }
+
+/* ── Going to the next or the one before ── */
+.ps-page { overflow-x: clip; }
+.ps-from-next { --side: 26px; } .ps-from-back { --side: -26px; }
+.ps-from-next, .ps-from-back { animation: ps-from-side .28s var(--ps-glide); }
+
+/* ── The chosen one in a row ── */
+:is(.ps-segment, .ps-tabs, .ps-keys, .ps-inserts) { position: relative; }
+.ps-thumb { position: absolute; z-index: 0; opacity: 0; transform-origin: 0 0; border-radius: 10px; background: var(--ps-on); box-shadow: 0 1.5px 3px rgba(23, 34, 29, .28); pointer-events: none; }
+:is(.ps-segment, .ps-tabs, .ps-keys) > button { position: relative; z-index: 1; transition: color .2s ease, scale .12s var(--ps-ease); }
+:is(.ps-segment, .ps-tabs, .ps-keys) > button:is([aria-checked="true"], [aria-current]) { background: transparent; box-shadow: none; }
+.ps-segment.is-small > .ps-thumb { border-radius: 9px; }
+
+/* ── What turns on or off where it is ── */
+button.ps-option, button.ps-choice { transition: background-color .18s ease, color .18s ease, box-shadow .18s ease, scale .12s var(--ps-ease); }
+.ps-option-dot { transition: background-color .18s ease, border-color .18s ease; }
+.ps-option-dot > svg { animation: ps-stick .3s var(--ps-spring); }
+button.ps-tick > svg { scale: .84; transition: scale .5s var(--ps-spring); }
+button.ps-tick[aria-pressed="true"] > svg { scale: 1; }
+.ps-day-done { animation: ps-stick .5s var(--ps-spring); }
+.ps-field-error, .ps-form > .ps-note { animation: ps-fade .2s ease-out; }
+
+@media (max-width: 767.98px) {
+  /* Plan setup is a page of its own there. It comes up as the menu goes, with its docket last. */
+  .ps-col-setup { animation: ps-rise .36s var(--ps-glide); }
+  .ps-col-setup .ps-order { animation: ps-from-below .46s var(--ps-glide); }
+  .ps-col-plan { animation: ps-fade .22s ease-out; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-sheet, .ps-pop, .ps-option-dot > svg, .ps-day-done, .ps-col-setup .ps-order { animation: none; }
+  .ps-sheet-body, .ps-cook, .ps-voice, .ps-pop-card.ps-in, .ps-from-next, .ps-from-back, .ps-col-setup { animation: ps-fade .16s linear; }
+  button.ps-tick > svg, .ps-budget-more summary svg { transition: none; }
+}

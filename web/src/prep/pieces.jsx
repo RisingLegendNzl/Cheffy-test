@@ -238,5 +238,5 @@ export const Icon = ({ name, size = 22, strokeWidth = 2.2, className }) => (
 
 /** A round metal button, like the snap on an apron. */
 export const Snap = ({ icon, label, size = 22, className, ...rest }) => (
-  <button type="button" aria-label={label} className={cx('ps-snap', className)} {...rest}><Icon name={icon} size={size} strokeWidth={2.4} /></button>
+  <button type="button" aria-label={label} className={cx('ps-snap', className)} {...rest}><Icon key={icon} name={icon} size={size} strokeWidth={2.4} /></button>
 );

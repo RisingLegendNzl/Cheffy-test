@@ -5,13 +5,14 @@
 import React from 'react';
 import { budgetRows } from '../helpers/budget';
 import { Icon } from '../prep/pieces';
+import { Fold } from '../prep/motion';
 
 export const BudgetSummary = ({ budget, about, results, mealPlan }) => {
   const rows = budgetRows({ budget, about, results, mealPlan });
   if (!rows) return null;
   const valueOf = (id) => rows.find((row) => row.id === id).value;
   return (
-    <details className="ps-card ps-budget-more ps-noprint">
+    <Fold className="ps-card ps-budget-more ps-noprint">
       <summary>
         <b>Your budget</b>
         <span>{valueOf('total')} of {valueOf('range')}</span>
@@ -25,6 +26,6 @@ export const BudgetSummary = ({ budget, about, results, mealPlan }) => {
           </div>
         ))}
       </dl>
-    </details>
+    </Fold>
   );
 };

@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { Icon, Snap, Ticket, Tub } from '../prep/pieces';
 import { Scene } from '../prep/Scene';
 import { useScrollLock } from '../prep/Sheet';
+import { useLeave } from '../prep/motion';
 import { shortName } from '../prep/food';
 import { useAwake, useCooking, useTimers } from '../hooks/useCooking';
 import { clock, closeCooking, finish, goTo, idOf, isTicked, moreTime, pauseTimer, resumeTimer, startTimer, stepIn, stopTimer, tick } from '../helpers/cooking';
@@ -115,6 +116,8 @@ const CookMode = ({ meal, onFinish }) => {
   const id = idOf(meal), steps = useMemo(() => readSteps(meal), [meal]), notes = useMemo(() => notesOf(meal).map((note) => ({ ...note, at: stepOfNote(note, steps) })), [meal, steps]);
   const timers = useTimers(), root = useRef(null), track = useRef(null), last = steps.length - 1, at = Math.min(last, stepIn(id) ?? 0), atRef = useRef(at);
   atRef.current = at;
+
+  useLeave(root, { to: { transform: 'translateY(100%)' }, ms: 340 });
 
   const show = useCallback((n, isNow = false) => {
     const el = track.current, to = Math.max(0, Math.min(last, n));

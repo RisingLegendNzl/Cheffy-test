@@ -1,5 +1,5 @@
 // web/src/components/MainApp.jsx
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useDeferredValue, useEffect } from 'react';
 import { Zap, AlertTriangle, CheckCircle, Package, DollarSign, ExternalLink, Calendar, Users, Menu, X, ChevronsDown, ChevronsUp, ShoppingBag, BookOpen, ChefHat, Tag, Soup, Replace, Target, FileText, Terminal, Loader, ChevronRight, GripVertical, Flame, Droplet, Wheat, ChevronDown, ChevronUp, Download, ListX, Save, FolderDown, User, Check, ListChecks, ListOrdered, Utensils } from 'lucide-react';
 
 // --- Component Imports ---
@@ -37,6 +37,8 @@ import MessagesSheet from './MessagesSheet';
 
 import { Z_INDEX } from '../constants';
 import { Field } from '../prep/form';
+import { Pop } from '../prep/Sheet';
+import { Fold, useTurn } from '../prep/motion';
 import { needsLook, unread } from '../helpers/notices';
 
 // Category icon map for shopping list
@@ -72,10 +74,11 @@ const CATEGORY_ICONS = {
  */
 /** Fades a tab in when you go to it, but not the first one: that would only make Cheffy look slower to open. */
 let hasShownTab = false;
-const TabFade = ({ children }) => {
+const TABS = ['profile', 'meals', 'ingredients'];
+const TabFade = ({ turn, children }) => {
     const [isFading] = useState(hasShownTab);
     useEffect(() => { hasShownTab = true; }, []);
-    return <div className={isFading ? 'ps-tab-in' : undefined}>{children}</div>;
+    return <div className={isFading ? turn || 'ps-tab-in' : undefined}>{children}</div>;
 };
 
 const MainApp = ({
@@ -258,6 +261,9 @@ const MainApp = ({
     // The messages are open while this has the moment they were last looked at, so the new ones can be marked
     const [seenBefore, setSeenBefore] = useState(null);
 
+    // The tab itself answers at once, and what's on it is made right after: see activeTab on the Header
+    const tab = useDeferredValue(contentView), turn = useTurn(TABS.indexOf(tab)); // turn: which side it comes from
+
     // Local state for SavedPlansModal
     const [showSavedPlansModal, setShowSavedPlansModal] = useState(false);
     const [savePlanName, setSavePlanName] = useState('');
@@ -439,21 +445,21 @@ const handleEditProfileClean = useCallback(() => {
                         ) : hasInvalidMeals ? (
                             <PlanCalculationErrorPanel />
                         ) : (
-                            <TabFade key={contentView}>
+                            <TabFade key={tab} turn={turn}>
                                 {error && (
                                     <div className="ps-screen" style={{ marginBottom: 16 }}>
                                         <div className="ps-note is-bad" role="alert">
                                             <b>Your plan couldn't be made.</b> Something went wrong on the way. Your answers are still here, so you can try again.
-                                            <details className="ps-note-why">
+                                            <Fold className="ps-note-why">
                                                 <summary>What went wrong</summary>
                                                 <p>{error}</p>
-                                            </details>
+                                            </Fold>
                                             <button type="button" className="ps-btn is-red" disabled={loading} onClick={() => handleGenerateAndRedirect({ preventDefault: () => {} })}>Try again</button>
                                         </div>
                                     </div>
                                 )}
 
-                                {contentView === 'profile' && (
+                                {tab === 'profile' && (
                                     <ProfileTab
                                         formData={formData}
                                         nutritionalTargets={nutritionalTargets}
@@ -466,12 +472,12 @@ const handleEditProfileClean = useCallback(() => {
                                     />
                                 )}
 
-                                {contentView === 'meals' && mealPlan?.length > 0 && mealPlanContent}
+                                {tab === 'meals' && mealPlan?.length > 0 && mealPlanContent}
 
-                                {contentView === 'ingredients' && Object.keys(results)?.length > 0 && shoppingListContent}
+                                {tab === 'ingredients' && Object.keys(results)?.length > 0 && shoppingListContent}
 
-                                {(contentView === 'meals' || contentView === 'ingredients') && (!results || Object.keys(results).length === 0) && (
-                                    <EmptyTabState tab={contentView} onStart={() => setIsMenuOpen(true)} />
+                                {(tab === 'meals' || tab === 'ingredients') && (!results || Object.keys(results).length === 0) && (
+                                    <EmptyTabState tab={tab} onStart={() => setIsMenuOpen(true)} />
                                 )}
                             </TabFade>
                         )}
@@ -540,30 +546,28 @@ const handleEditProfileClean = useCallback(() => {
 
             {/* Save Plan Prompt */}
             {showSavePlanPrompt && (
-                <div className="ps-pop" style={{ zIndex: Z_INDEX.modal }} onClick={(e) => { if (e.target === e.currentTarget) setShowSavePlanPrompt(false); }}>
-                    <div className="ps-card ps-pop-card ps-in" role="dialog" aria-modal="true" aria-label="Save this plan">
-                        <div style={{ width: '100%' }}>
-                            <Field label="Name this plan" optional>
-                                {(box) => <input {...box} type="text" value={savePlanName} onChange={(e) => setSavePlanName(e.target.value)} placeholder="Week 1 cut" />}
-                            </Field>
-                        </div>
-                        <div className="ps-setup-foot" style={{ width: '100%', marginTop: 0 }}>
-                            <button type="button" className="ps-btn is-plain" onClick={() => setShowSavePlanPrompt(false)}>Cancel</button>
-                            <button
-                                type="button"
-                                className="ps-btn"
-                                disabled={savingPlan}
-                                onClick={async () => {
-                                    await handleSavePlan(savePlanName || undefined);
-                                    setShowSavePlanPrompt(false);
-                                    setSavePlanName('');
-                                }}
-                            >
-                                {savingPlan ? 'Saving…' : 'Save'}
-                            </button>
-                        </div>
+                <Pop label="Save this plan" onClose={() => setShowSavePlanPrompt(false)}>
+                    <div style={{ width: '100%' }}>
+                        <Field label="Name this plan" optional>
+                            {(box) => <input {...box} type="text" value={savePlanName} onChange={(e) => setSavePlanName(e.target.value)} placeholder="Week 1 cut" />}
+                        </Field>
                     </div>
-                </div>
+                    <div className="ps-setup-foot" style={{ width: '100%', marginTop: 0 }}>
+                        <button type="button" className="ps-btn is-plain" onClick={() => setShowSavePlanPrompt(false)}>Cancel</button>
+                        <button
+                            type="button"
+                            className="ps-btn"
+                            disabled={savingPlan}
+                            onClick={async () => {
+                                await handleSavePlan(savePlanName || undefined);
+                                setShowSavePlanPrompt(false);
+                                setSavePlanName('');
+                            }}
+                        >
+                            {savingPlan ? 'Saving…' : 'Save'}
+                        </button>
+                    </div>
+                </Pop>
             )}
 
             {/* Saved Plans Modal */}

@@ -6,6 +6,7 @@ import React, { useMemo } from 'react';
 import { formatIngredientName } from '../helpers/humanize';
 import { dayTogether, pairsIn } from '../helpers/pairing';
 import { Icon, Tape, Tub } from '../prep/pieces';
+import { Fold } from '../prep/motion';
 
 const nameOf = (results, key) => formatIngredientName(results[key]?.originalIngredient || key);
 
@@ -45,7 +46,7 @@ export const DayTogether = ({ day, results, about, onSwap }) => {
   if (!found || (found.pairs.length === 0 && found.sources.length === 0)) return null;
   const { pairs, meals, protein: allProtein, isEven, fibre, sources, ideas, tea } = found;
   return (
-    <details className="ps-card ps-budget-more ps-together ps-noprint">
+    <Fold className="ps-card ps-budget-more ps-together ps-noprint">
       <summary>
         <b>The day together</b>
         <span>{[pairs.length > 0 && count(pairs.length, 'good pair'), ideas.length > 0 && count(ideas.length, 'idea')].filter(Boolean).join(', ') || `${fibre.grams}g fibre`}</span>
@@ -90,6 +91,6 @@ export const DayTogether = ({ day, results, about, onSwap }) => {
 
         <p className="ps-smallprint">Food Standards Australia New Zealand's tables have these foods as a source, in the amounts of your meals. Something that isn't listed can still be in your day. This is general information about food: it doesn't measure what your body takes in, and it isn't medical advice.</p>
       </div>
-    </details>
+    </Fold>
   );
 };

@@ -3,7 +3,10 @@
 // shrinks with the screen; the words sit on top in the same units (see --u in prep.css).
 import React from 'react';
 import { Cheffy } from './brand';
+import { Count } from './motion';
 import { Tape, Tub, useShapeId } from './pieces';
+
+const TURN = 700; // ms the needle and the tubs take, the same as in prep.css
 
 const NAVY = '#1f3552', RED = '#c0342a';
 const SWEEP = 53, RADIUS = 300; // the dial's arc in degrees, and its radius
@@ -113,11 +116,11 @@ export const DayScale = ({ eaten, target }) => {
         {MACROS.map((m) => (
           <React.Fragment key={m.key}>
             <span className="ps-at ps-at-center" style={{ '--x': m.cx - 52, '--y': 42, '--w': 104 }}><Tape turn={m.turn} className="ps-scale-tape">{m.label}</Tape></span>
-            <span className="ps-at ps-at-center ps-pane" style={{ '--x': m.cx - 46, '--y': 129, '--w': 92 }}><b>{left(m.key)}g</b> left</span>
+            <span className="ps-at ps-at-center ps-pane" style={{ '--x': m.cx - 46, '--y': 129, '--w': 92 }}><b><Count ms={TURN}>{`${left(m.key)}g`}</Count></b> left</span>
           </React.Fragment>
         ))}
-        <span className="ps-at ps-at-center ps-dial-big" style={{ '--x': 16, '--y': 214, '--w': 318 }}><b>{left('calories').toLocaleString()}</b> kcal left</span>
-        <span className="ps-at ps-dial-ends" style={{ '--x': 30, '--y': 259, '--w': 290 }}><span className="is-red">{eaten.calories.toLocaleString()} eaten</span><span>Target {target.calories.toLocaleString()}</span></span>
+        <span className="ps-at ps-at-center ps-dial-big" style={{ '--x': 16, '--y': 214, '--w': 318 }}><b><Count ms={TURN}>{left('calories').toLocaleString()}</Count></b> kcal left</span>
+        <span className="ps-at ps-dial-ends" style={{ '--x': 30, '--y': 259, '--w': 290 }}><span className="is-red"><Count ms={TURN}>{eaten.calories.toLocaleString()}</Count> eaten</span><span>Target {target.calories.toLocaleString()}</span></span>
       </div>
     </section>
   );
@@ -136,7 +139,7 @@ export const CheffyScale = ({ share = 0, big, unit, small, lifting = false, trem
         <svg x="-2" y="2" width="127" height="115.5" viewBox="-6 0 132 120" overflow="visible"><Cheffy bare lifting={lifting} /></svg>
       </svg>
       <div className="ps-at ps-say">{children}</div>
-      <p className={`ps-at ps-at-center ps-dial-big is-cheffy ${/\d/.test(big) ? '' : 'is-words'}`} style={{ '--x': 16, '--y': 183, '--w': 318 }}><b>{big}</b> {unit}</p>
+      <p className={`ps-at ps-at-center ps-dial-big is-cheffy ${/\d/.test(big) ? '' : 'is-words'}`} style={{ '--x': 16, '--y': 183, '--w': 318 }}><b><Count ms={TURN}>{big}</Count></b> {unit}</p>
       <p className="ps-at ps-at-center ps-dial-small" style={{ '--x': 24, '--y': 224, '--w': 302 }}>{small}</p>
     </div>
   </section>

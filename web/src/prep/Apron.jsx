@@ -1,22 +1,14 @@
 // web/src/prep/Apron.jsx
 // The banner is the top of an apron. Opening the menu lets the rest of it down, with what's in its pockets.
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 
 /**
- * The cloth, with `row` always in sight and `children` below it once it's down. It's as long as what's on it, and scrolls when the
- * screen is shorter than that. Escape puts it back up.
+ * The banner with `row` in it, and behind it the rest of the apron, which slides down with `children` on it. It's as long as what's on it,
+ * and scrolls when the screen is shorter than that. Escape puts it back up.
  */
 export const ApronCloth = ({ row, isDown, onUp, children }) => {
-  const inner = useRef(null), up = useRef(onUp), [length, setLength] = useState(0);
+  const up = useRef(onUp);
   up.current = onUp;
-  useLayoutEffect(() => {
-    if (!inner.current) return undefined;
-    const measure = () => setLength(inner.current?.offsetHeight || 0);
-    measure();
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(inner.current);
-    return () => watcher.disconnect();
-  }, []);
   useEffect(() => {
     if (!isDown) return undefined;
     const onKey = (e) => { if (e.key === 'Escape') up.current(); };
@@ -24,10 +16,10 @@ export const ApronCloth = ({ row, isDown, onUp, children }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isDown]);
   return (
-    <div className="ps-apron-cloth" style={{ '--ps-down': `${length}px` }}>
-      <div className="ps-apron-row">{row}</div>
-      <div className="ps-bib"><div ref={inner} className="ps-bib-in">{children}</div></div>
-    </div>
+    <>
+      <div className="ps-apron-cloth"><div className="ps-apron-row">{row}</div></div>
+      <div className="ps-drop"><div className="ps-drop-in"><div className="ps-bib">{children}</div></div></div>
+    </>
   );
 };
 

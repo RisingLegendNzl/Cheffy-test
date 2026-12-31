@@ -2,6 +2,7 @@
 // Labels, boxes and choices for every form.
 import React, { useId } from 'react';
 import { Icon } from './pieces';
+import { Thumb } from './motion';
 
 /** A labelled box. `children` is a function given the props that tie the box to its label and error. */
 export const Field = ({ label, optional = false, error, hint, side, children }) => {
@@ -35,6 +36,7 @@ export const Select = ({ label, name, value, onChange, options, error, hint }) =
 /** A few short choices side by side. `small` sits next to a label, and `tight` has longer words or more of them. say: the whole of it, for a screen reader */
 export const Segment = ({ label, options, value, onChange, small = false, tight = false }) => (
   <div className={`ps-segment ${small ? 'is-small' : ''} ${tight ? 'is-tight' : ''}`} role="radiogroup" aria-label={label}>
+    <Thumb />
     {options.map((option) => (
       <button key={option.value} type="button" role="radio" aria-checked={value === option.value} aria-label={option.say} onClick={() => onChange(option.value)}>{option.label}</button>
     ))}

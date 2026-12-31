@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { Icon, Snap, Tape } from '../../prep/pieces';
 import { DocketLine } from '../../prep/order';
 import { Button } from '../../prep/Button';
+import { Count, Thumb, calm, useGrow, useTurn } from '../../prep/motion';
 import { STATIONS, firstProblem, headline, orderLines } from '../../helpers/order';
 import { CHECKS } from '../../helpers/setupChecks';
 import YouStation from './YouStation';
@@ -16,16 +17,17 @@ import TasteStation from './TasteStation';
 
 const SCREENS = { you: YouStation, goal: GoalStation, diet: DietStation, meals: MealsStation, shop: ShopStation, taste: TasteStation };
 const SENT = 340; // ms the docket takes to go up, the same as in order.css
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /** isFamiliar: they made a plan before, so they don't have to go past every station first. orderNo: which plan this will be */
 const PlanSetup = ({ formData, measurementUnits, onChange, onSubmit, loading, isAuthReady, firebaseConfig, firebaseInitializationError, onClose, isMobile, isFamiliar = false, orderNo }) => {
   const [station, setStation] = useState('you'), [seen, setSeen] = useState(() => new Set(['you'])), [tried, setTried] = useState(() => new Set());
   const [isOpen, setIsOpen] = useState(false), [isSent, setIsSent] = useState(false), [looks, setLooks] = useState(0); // looks: counts up to take them to what's missing
-  const root = useRef(null), panel = useRef(null), sending = useRef(null), moved = useRef(false);
+  const root = useRef(null), panel = useRef(null), paper = useRef(null), sending = useRef(null), moved = useRef(false);
   useEffect(() => () => clearTimeout(sending.current), []);
 
   const at = STATIONS.findIndex(({ id }) => id === station), next = STATIONS[at + 1], Screen = SCREENS[station], lines = orderLines(formData);
+  const turn = useTurn(at);
+  useGrow(paper, isOpen);
   const errors = tried.has(station) || station === 'shop' ? CHECKS[station](formData) : {}; // a postcode is only wrong once it's half typed
   const needs = (id) => tried.has(id) && Object.keys(CHECKS[id](formData)).length > 0;
   const canGenerate = isFamiliar || !next || seen.size === STATIONS.length;
@@ -84,13 +86,14 @@ const PlanSetup = ({ formData, measurementUnits, onChange, onSubmit, loading, is
 
       <div className="ps-box">
         <nav className="ps-inserts" aria-label="Plan setup">
+          <Thumb />
           {STATIONS.map(({ id, label }) => {
             const isBad = needs(id);
             return <button key={id} type="button" aria-current={id === station ? 'step' : undefined} aria-label={isBad ? `${label}, something's missing` : undefined} className={isBad ? 'is-bad' : seen.has(id) ? 'is-seen' : ''} onClick={() => go(id)}>{label}</button>;
           })}
         </nav>
         <section ref={panel} tabIndex={-1} className="ps-station" aria-labelledby="ps-station-title">
-          <div key={station} className={seen.size > 1 ? 'ps-tab-in' : undefined}>
+          <div key={station} className={turn || undefined}>
             <h3 id="ps-station-title" className="ps-title">{STATIONS[at].title}</h3>
             <Screen formData={formData} onChange={onChange} errors={errors} measurementUnits={measurementUnits} onGo={go} />
           </div>
@@ -100,11 +103,11 @@ const PlanSetup = ({ formData, measurementUnits, onChange, onSubmit, loading, is
       <div className={`ps-order ${isOpen ? 'is-open' : ''} ${isSent ? 'is-sent' : ''}`}>
         <div className="ps-docket">
           <button type="button" className="ps-docket-top" aria-expanded={isOpen} aria-controls="ps-docket-lines" aria-label={isOpen ? 'Fold the order' : 'Show the whole order'} onClick={() => setIsOpen(!isOpen)}>
-            {isOpen ? <span className="ps-docket-who">Order for {formData.name?.trim() || 'you'}</span> : headline(formData).map(({ value, label }) => <span key={label.replace(/s$/, '')} className="ps-docket-num"><b key={value} className="ps-ink">{value}</b>{label}</span>)}
+            {isOpen ? <span className="ps-docket-who">Order for {formData.name?.trim() || 'you'}</span> : headline(formData).map(({ value, label }) => <span key={label.replace(/s$/, '')} className="ps-docket-num"><b><Count>{value}</Count></b>{label}</span>)}
             {isOpen && orderNo && <span className="ps-docket-no">No. {orderNo}</span>}
             <Icon name="down" size={20} strokeWidth={2.8} />
           </button>
-          <div id="ps-docket-lines" className="ps-lines">
+          <div ref={paper} id="ps-docket-lines" className="ps-lines">
             {isOpen ? lines.map((line, i) => <DocketLine key={line.station} {...line} label={`${STATIONS[i].label}: ${line.amount} ${line.says}. Change`} onPick={() => go(line.station)} />)
               : <DocketLine amount={lines[at].amount} says={lines[at].says} />}
           </div>
